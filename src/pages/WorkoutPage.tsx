@@ -300,13 +300,18 @@ export function WorkoutPage() {
         />
       </label>
 
-      <button
-        type="button"
-        onClick={() => setDeleteOpen(true)}
-        className="mx-auto block pt-1 text-xs font-medium text-quiet underline-offset-4 transition-colors hover:text-danger hover:underline"
-      >
-        Удалить тренировку
-      </button>
+      <div className="pt-1">
+        <Button
+          type="button"
+          variant="destructive"
+          size="lg"
+          className="w-full"
+          onClick={() => setDeleteOpen(true)}
+        >
+          <Trash2 size={17} />
+          Удалить тренировку
+        </Button>
+      </div>
 
       <ExercisePicker open={pickerOpen} onClose={() => setPickerOpen(false)} onPick={handlePick} />
 

@@ -9,8 +9,6 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
-import { buttonVariants } from "@/components/ui/button"
-import { cn } from "@/lib/utils"
 
 interface ConfirmDialogProps {
   open: boolean
@@ -58,20 +56,14 @@ export function ConfirmDialog({
         {children ? <div className="mt-4">{children}</div> : null}
         <AlertDialogFooter className="mt-5 flex-row gap-2">
           {!hideCancel ? (
-            <AlertDialogCancel
-              className={cn(buttonVariants({ variant: "secondary" }), "flex-1")}
-            >
+            <AlertDialogCancel variant="secondary" className="flex-1">
               {cancelLabel}
             </AlertDialogCancel>
           ) : null}
           {onConfirm ? (
             <AlertDialogAction
-              className={cn(
-                buttonVariants({
-                  variant: confirmVariant === "danger" ? "destructive" : "default",
-                }),
-                "flex-1",
-              )}
+              variant={confirmVariant === "danger" ? "destructive" : "default"}
+              className="flex-1"
               onClick={() => onConfirm()}
             >
               {confirmLabel}
