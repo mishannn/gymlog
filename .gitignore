@@ -1,0 +1,11 @@
+node_modules
+dist
+dist-ssr
+*.local
+.env
+.DS_Store
+*.log
+.playwright-cli
+
+# Личные выгрузки тренировок
+gymlog-import-*.csv

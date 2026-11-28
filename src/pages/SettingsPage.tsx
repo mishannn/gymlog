@@ -1,0 +1,224 @@
+import { useState } from 'react';
+import { Link } from 'react-router-dom';
+import { ChevronRight, Download, Info, RotateCcw, Sparkles, Upload } from 'lucide-react';
+import { toast } from 'sonner';
+import { Button } from '@/components/ui/button';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
+import { useAllExercisesIncludingHidden, useWorkoutCount } from '../lib/queries';
+import { generateDemoData } from '../lib/demo';
+import { clearAllData } from '../lib/db';
+import { downloadCsvFile } from '../lib/csv';
+import { exportWorkoutsCsv } from '../lib/transfer';
+import { plural } from '../lib/utils';
+
+export function SettingsPage() {
+  const exercises = useAllExercisesIncludingHidden();
+  const workoutCount = useWorkoutCount();
+  const [demoOpen, setDemoOpen] = useState(false);
+  const [resetOpen, setResetOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [exporting, setExporting] = useState(false);
+
+  const customCount = exercises?.filter((exercise) => exercise.source === 'custom').length ?? 0;
+  const totalCount = exercises?.length ?? 0;
+
+  const handleExport = async () => {
+    if (exporting) return;
+    setExporting(true);
+    try {
+      const result = await exportWorkoutsCsv();
+      if (!result.workouts) {
+        toast.error('Пока нет тренировок для экспорта.');
+        return;
+      }
+      downloadCsvFile(result.filename, result.content);
+      toast.success(
+        `Экспортировано ${result.workouts} ${plural(result.workouts, ['тренировка', 'тренировки', 'тренировок'])}.`,
+      );
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Не удалось экспортировать данные.');
+    } finally {
+      setExporting(false);
+    }
+  };
+
+  const runDemo = async () => {
+    setDemoOpen(false);
+    setBusy(true);
+    try {
+      const added = await generateDemoData();
+      toast.success(`Добавлено ${added} демо-тренировок.`);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Не удалось добавить демо-данные.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleDemoClick = () => {
+    if (workoutCount && workoutCount > 0) setDemoOpen(true);
+    else void runDemo();
+  };
+
+  const runReset = async () => {
+    setResetOpen(false);
+    await clearAllData();
+    window.location.reload();
+  };
+
+  return (
+    <div className="space-y-5">
+      <header>
+        <h1 className="text-2xl font-semibold tracking-tight">Настройки</h1>
+      </header>
+
+      <section className="rounded-2xl border border-line bg-panel">
+        <Link
+          to="/manage"
+          className="flex items-center justify-between gap-3 px-4 py-3.5 transition-colors hover:bg-ink/[0.03]"
+        >
+          <div>
+            <p className="text-sm font-semibold">Упражнения</p>
+            <p className="mt-0.5 text-xs text-quiet tnum">
+              {totalCount.toLocaleString('ru-RU')} в каталоге · своих: {customCount}
+            </p>
+          </div>
+          <span className="flex items-center gap-1 text-xs font-medium text-quiet">
+            Управление
+            <ChevronRight size={16} />
+          </span>
+        </Link>
+      </section>
+
+      <section className="rounded-2xl border border-line bg-panel p-4">
+        <div className="flex items-center gap-2 text-sm font-semibold">
+          <Download size={15} className="text-brand" />
+          Данные
+        </div>
+        <div className="mt-3 grid grid-cols-2 gap-2">
+          <Button
+            variant="secondary"
+            className="w-full"
+            onClick={handleExport}
+            disabled={exporting}
+          >
+            {exporting ? (
+              <span className="h-4 w-4 animate-spin rounded-full border-2 border-quiet border-t-transparent" />
+            ) : (
+              <Download size={15} />
+            )}
+            {exporting ? 'Готовим…' : 'Скачать CSV'}
+          </Button>
+          <Button variant="secondary" className="w-full" asChild>
+            <Link to="/import">
+              <Upload size={15} />
+              Импорт CSV
+            </Link>
+          </Button>
+        </div>
+      </section>
+
+      <section className="rounded-2xl border border-line bg-panel p-4">
+        <div className="flex items-start gap-3">
+          <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-brand/10 text-brand">
+            <Sparkles size={17} />
+          </span>
+          <div className="min-w-0 flex-1">
+            <p className="text-sm font-semibold">Демо-история</p>
+            <p className="mt-0.5 text-xs leading-relaxed text-quiet">
+              8 тренировок за 4 недели.
+            </p>
+          </div>
+        </div>
+        <Button
+          size="default"
+          variant="secondary"
+          className="mt-3 w-full"
+          onClick={handleDemoClick}
+          disabled={busy}
+        >
+          <Sparkles size={15} />
+          Добавить демо-историю
+        </Button>
+
+        <div className="mt-4 border-t border-line pt-4">
+          <div className="flex items-start gap-3">
+            <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-danger/10 text-danger">
+              <RotateCcw size={17} />
+            </span>
+            <div className="min-w-0 flex-1">
+              <p className="text-sm font-semibold">Стереть все данные</p>
+              <p className="mt-0.5 text-xs leading-relaxed text-quiet">
+                Удалятся все тренировки, свои упражнения и настройки.
+              </p>
+            </div>
+          </div>
+          <Button
+            size="default"
+            variant="destructive"
+            className="mt-3 w-full"
+            onClick={() => setResetOpen(true)}
+            disabled={busy}
+          >
+            <RotateCcw size={15} />
+            Стереть все данные
+          </Button>
+        </div>
+      </section>
+
+      <section className="rounded-2xl border border-line bg-panel p-4">
+        <div className="flex items-center gap-2 text-sm font-semibold">
+          <Info size={15} className="text-brand" />
+          О приложении
+        </div>
+        <p className="mt-2 text-xs leading-relaxed text-quiet">
+          Gymlog 0.1.0 · {totalCount.toLocaleString('ru-RU')}{' '}
+          {plural(totalCount, ['упражнение', 'упражнения', 'упражнений'])}.
+        </p>
+        <ul className="mt-3 space-y-2 text-xs leading-relaxed">
+          <li>
+            <a
+              href="https://github.com/hasaneyldrm/exercises-dataset"
+              target="_blank"
+              rel="noreferrer"
+              className="font-medium text-brand underline underline-offset-2 hover:text-brand-strong"
+            >
+              exercises-dataset
+            </a>{' '}
+            <span className="text-quiet">— MIT</span>
+          </li>
+          <li>
+            <a
+              href="https://gymvisual.com/"
+              target="_blank"
+              rel="noreferrer"
+              className="font-medium text-brand underline underline-offset-2 hover:text-brand-strong"
+            >
+              Gym visual
+            </a>{' '}
+            <span className="text-quiet">— медиа</span>
+          </li>
+        </ul>
+      </section>
+
+      <ConfirmDialog
+        open={demoOpen}
+        onClose={() => setDemoOpen(false)}
+        title="Добавить демо-тренировки?"
+        description="Добавятся 8 тренировок за прошлые недели."
+        confirmLabel="Добавить"
+        onConfirm={runDemo}
+      />
+
+      <ConfirmDialog
+        open={resetOpen}
+        onClose={() => setResetOpen(false)}
+        title="Стереть все данные?"
+        description="Удалятся все тренировки, упражнения и настройки."
+        confirmLabel="Стереть"
+        confirmVariant="danger"
+        onConfirm={runReset}
+      />
+    </div>
+  );
+}

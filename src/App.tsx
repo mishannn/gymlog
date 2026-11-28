@@ -1,0 +1,123 @@
+import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
+import { BrowserRouter, Route, Routes, useLocation } from 'react-router-dom';
+import { Dumbbell, RefreshCw } from 'lucide-react';
+import { ensureSeeded } from './lib/db';
+import { AppShell } from './components/AppShell';
+import { Toaster } from '@/components/ui/sonner';
+import { Button } from '@/components/ui/button';
+import { PageLoading, PageNotFound } from './components/ui/PageState';
+import { HomePage } from './pages/HomePage';
+import { WorkoutPage } from './pages/WorkoutPage';
+import { HistoryPage } from './pages/HistoryPage';
+import { ExercisesPage } from './pages/ExercisesPage';
+import { ManagePage } from './pages/ManagePage';
+import { SettingsPage } from './pages/SettingsPage';
+
+const ExerciseDetailPage = lazy(() =>
+  import('./pages/ExerciseDetailPage').then((module) => ({ default: module.ExerciseDetailPage })),
+);
+
+const ImportPage = lazy(() =>
+  import('./pages/ImportPage').then((module) => ({ default: module.ImportPage })),
+);
+
+const basename = import.meta.env.BASE_URL.replace(/\/+$/, '') || '/';
+
+function ScrollToTop() {
+  const location = useLocation();
+  useEffect(() => {
+    window.scrollTo(0, 0);
+  }, [location.pathname]);
+  return null;
+}
+
+function Splash() {
+  return (
+    <div className="grid min-h-dvh place-items-center bg-canvas">
+      <div className="flex flex-col items-center gap-4">
+        <span className="grid h-14 w-14 place-items-center rounded-2xl bg-brand text-brand-ink">
+          <Dumbbell size={27} strokeWidth={2.4} />
+        </span>
+        <p className="text-sm font-medium text-quiet">Загружаем каталог упражнений…</p>
+        <div className="h-1 w-40 overflow-hidden rounded-full bg-panel-2">
+          <div className="h-full w-1/2 animate-pulse rounded-full bg-brand" />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function LoadError({ message, onRetry }: { message: string; onRetry: () => void }) {
+  return (
+    <div className="grid min-h-dvh place-items-center px-6">
+      <div className="max-w-sm text-center">
+        <span className="mx-auto grid h-12 w-12 place-items-center rounded-2xl bg-danger/10 text-danger">
+          <RefreshCw size={22} />
+        </span>
+        <h1 className="mt-4 text-lg font-semibold">Не удалось загрузить каталог</h1>
+        <p className="mt-1.5 text-sm leading-relaxed text-quiet">{message}</p>
+        <Button className="mt-5" onClick={onRetry}>
+          Попробовать снова
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+export default function App() {
+  const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading');
+  const [error, setError] = useState('');
+
+  const load = useCallback(() => {
+    setStatus('loading');
+    ensureSeeded()
+      .then(() => setStatus('ready'))
+      .catch((reason: unknown) => {
+        setError(reason instanceof Error ? reason.message : 'Неизвестная ошибка');
+        setStatus('error');
+      });
+  }, []);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  if (status === 'loading') return <Splash />;
+  if (status === 'error') return <LoadError message={error} onRetry={load} />;
+
+  return (
+    <>
+      <BrowserRouter basename={basename}>
+        <ScrollToTop />
+        <Routes>
+          <Route element={<AppShell />}>
+            <Route path="/" element={<HomePage />} />
+            <Route path="/workout/:id" element={<WorkoutPage />} />
+            <Route path="/history" element={<HistoryPage />} />
+            <Route path="/exercises" element={<ExercisesPage />} />
+            <Route
+              path="/exercises/:id"
+              element={
+                <Suspense fallback={<PageLoading />}>
+                  <ExerciseDetailPage />
+                </Suspense>
+              }
+            />
+            <Route path="/manage" element={<ManagePage />} />
+            <Route path="/settings" element={<SettingsPage />} />
+            <Route
+              path="/import"
+              element={
+                <Suspense fallback={<PageLoading />}>
+                  <ImportPage />
+                </Suspense>
+              }
+            />
+            <Route path="*" element={<PageNotFound message="Страница не найдена" />} />
+          </Route>
+        </Routes>
+      </BrowserRouter>
+      <Toaster position="top-center" offset={68} />
+    </>
+  );
+}

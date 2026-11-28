@@ -1,0 +1,190 @@
+import { useMemo, useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import { ChevronDown, Plus, Search, SlidersHorizontal } from 'lucide-react';
+import { useAllExercises } from '../lib/queries';
+import { createWorkoutWithExercise } from '../lib/repo';
+import {
+  CATEGORY_ORDER,
+  EQUIPMENT_ORDER,
+  categoryLabel,
+  equipmentLabel,
+} from '../lib/labels';
+import type { Exercise } from '../lib/types';
+import { cn, plural } from '../lib/utils';
+import { ExerciseListItem } from '../components/ExerciseListItem';
+import { Input } from '@/components/ui/input';
+import { PageLoading } from '../components/ui/PageState';
+
+const RESULT_LIMIT = 200;
+
+export function ExercisesPage() {
+  const exercises = useAllExercises();
+  const navigate = useNavigate();
+  const [query, setQuery] = useState('');
+  const [category, setCategory] = useState('all');
+  const [equipment, setEquipment] = useState('all');
+  const [addingId, setAddingId] = useState<string | null>(null);
+
+  const equipmentOptions = useMemo(() => {
+    const present = new Set((exercises ?? []).map((exercise) => exercise.equipment));
+    const ordered = EQUIPMENT_ORDER.filter((value) => present.has(value));
+    const extra = [...present]
+      .filter((value) => !(EQUIPMENT_ORDER as readonly string[]).includes(value))
+      .sort((a, b) => equipmentLabel(a).localeCompare(equipmentLabel(b)));
+    return [...ordered, ...extra];
+  }, [exercises]);
+
+  const filtered = useMemo(() => {
+    const normalized = query.trim().toLowerCase().replace(/ё/g, 'е');
+    return (exercises ?? []).filter((exercise) => {
+      if (category !== 'all' && exercise.category !== category) return false;
+      if (equipment !== 'all' && exercise.equipment !== equipment) return false;
+      if (normalized && !exercise.searchText.includes(normalized)) return false;
+      return true;
+    });
+  }, [exercises, query, category, equipment]);
+
+  const visible = filtered.slice(0, RESULT_LIMIT);
+
+  const handleQuickAdd = async (exercise: Exercise) => {
+    if (addingId) return;
+    setAddingId(exercise.id);
+    try {
+      const workoutId = await createWorkoutWithExercise(exercise.id);
+      navigate(`/workout/${workoutId}`);
+    } finally {
+      setAddingId(null);
+    }
+  };
+
+  if (exercises === undefined) return <PageLoading />;
+
+  return (
+    <div className="space-y-4">
+      <header className="flex items-start justify-between gap-3">
+        <div>
+          <p className="text-[13px] font-medium text-quiet tnum">
+            {exercises.length.toLocaleString('ru-RU')}{' '}
+            {plural(exercises.length, ['упражнение', 'упражнения', 'упражнений'])}
+          </p>
+          <h1 className="mt-1 text-2xl font-semibold tracking-tight">Каталог</h1>
+        </div>
+        <Link
+          to="/manage"
+          aria-label="Управление упражнениями"
+          className="grid h-10 w-10 place-items-center rounded-xl border border-line bg-panel-2 text-quiet transition-colors hover:text-ink"
+        >
+          <SlidersHorizontal size={17} />
+        </Link>
+      </header>
+
+      <div className="relative">
+        <Search
+          size={17}
+          className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-quiet"
+        />
+        <Input
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+          placeholder="Поиск по названию…"
+          className="h-11 rounded-xl border-border bg-card pl-9"
+        />
+      </div>
+
+      <div className="no-scrollbar -mx-4 flex gap-1.5 overflow-x-auto px-4">
+        <button
+          type="button"
+          onClick={() => setCategory('all')}
+          className={cn(
+            'h-8 shrink-0 rounded-full border px-3 text-xs font-medium transition-colors',
+            category === 'all'
+              ? 'border-brand bg-brand text-brand-ink'
+              : 'border-line bg-panel-2 text-quiet hover:text-ink',
+          )}
+        >
+          Все
+        </button>
+        {CATEGORY_ORDER.map((value) => (
+          <button
+            key={value}
+            type="button"
+            onClick={() => setCategory(value)}
+            className={cn(
+              'h-8 shrink-0 rounded-full border px-3 text-xs font-medium transition-colors',
+              category === value
+                ? 'border-brand bg-brand text-brand-ink'
+                : 'border-line bg-panel-2 text-quiet hover:text-ink',
+            )}
+          >
+            {categoryLabel(value)}
+          </button>
+        ))}
+      </div>
+
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-xs text-quiet tnum">
+          {filtered.length.toLocaleString('ru-RU')}{' '}
+          {plural(filtered.length, ['совпадение', 'совпадения', 'совпадений'])}
+        </span>
+        <div className="relative w-44">
+          <select
+            value={equipment}
+            onChange={(event) => setEquipment(event.target.value)}
+            className="h-9 w-full appearance-none rounded-lg border border-line bg-panel-2 px-3 pr-8 text-xs text-ink outline-none focus:border-line-strong"
+          >
+            <option value="all">Любой снаряд</option>
+            {equipmentOptions.map((value) => (
+              <option key={value} value={value}>
+                {equipmentLabel(value)}
+              </option>
+            ))}
+          </select>
+          <ChevronDown
+            size={14}
+            className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-quiet"
+          />
+        </div>
+      </div>
+
+      {visible.length ? (
+        <div className="divide-y divide-line/60">
+          {visible.map((exercise) => {
+            const adding = addingId === exercise.id;
+            return (
+              <ExerciseListItem
+                key={exercise.id}
+                exercise={exercise}
+                onClick={() => navigate(`/exercises/${exercise.id}`)}
+                trailing={
+                  <button
+                    type="button"
+                    onClick={() => handleQuickAdd(exercise)}
+                    aria-label="Новая тренировка с упражнением"
+                    disabled={Boolean(addingId)}
+                    className="grid h-9 w-9 place-items-center rounded-lg border border-line bg-panel-2 text-quiet transition-colors hover:text-ink disabled:opacity-40"
+                  >
+                    {adding ? (
+                      <span className="h-4 w-4 animate-spin rounded-full border-2 border-quiet border-t-transparent" />
+                    ) : (
+                      <Plus size={16} />
+                    )}
+                  </button>
+                }
+              />
+            );
+          })}
+        </div>
+      ) : (
+        <p className="px-2 py-12 text-center text-sm text-quiet">
+          Ничего не нашлось. Попробуй другое название или фильтр.
+        </p>
+      )}
+
+      {filtered.length > RESULT_LIMIT ? (
+        <p className="px-2 text-center text-[11px] text-quiet">
+          Показаны первые {RESULT_LIMIT} из {filtered.length.toLocaleString('ru-RU')}. Уточни поиск.
+        </p>
+      ) : null}
+    </div>
+  );
+}

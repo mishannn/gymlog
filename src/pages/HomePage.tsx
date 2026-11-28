@@ -1,0 +1,114 @@
+import { useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import { CalendarPlus, Plus } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { EmptyState } from '../components/ui/EmptyState';
+import { WorkoutSummaryCard } from '../components/WorkoutSummaryCard';
+import { useWeekStats, useWorkoutSummaries } from '../lib/queries';
+import { createWorkout } from '../lib/repo';
+import {
+  capitalize,
+  formatDate,
+  formatVolume,
+  todayKey,
+} from '../lib/utils';
+
+export function HomePage() {
+  const navigate = useNavigate();
+  const week = useWeekStats();
+  const summaries = useWorkoutSummaries(3);
+  const [date, setDate] = useState(todayKey);
+  const [creating, setCreating] = useState(false);
+
+  const handleCreate = async () => {
+    if (!date) return;
+    setCreating(true);
+    try {
+      const id = await createWorkout(date);
+      navigate(`/workout/${id}`);
+    } finally {
+      setCreating(false);
+    }
+  };
+
+  return (
+    <div className="space-y-6">
+      <header>
+        <p className="text-[13px] font-medium text-quiet">
+          {capitalize(formatDate(Date.now(), 'weekday'))}
+        </p>
+        <h1 className="mt-1 text-2xl font-semibold tracking-tight">Дневник тренировок</h1>
+      </header>
+
+      <section className="relative overflow-hidden rounded-3xl bg-brand p-5 text-brand-ink">
+        <div className="pointer-events-none absolute -right-12 -top-16 h-44 w-44 rounded-full bg-white/20 blur-2xl" />
+        <div className="relative">
+          <h2 className="text-[26px] font-bold leading-[1.15] tracking-tight">
+            Новая тренировка
+          </h2>
+          <div className="mt-4 flex flex-col gap-2 sm:flex-row">
+            <Input
+              type="date"
+              value={date}
+              onChange={(event) => setDate(event.target.value)}
+              aria-label="Дата тренировки"
+              className="h-12 min-w-0 flex-1 rounded-xl border-brand-ink/15 bg-white/25 text-[15px] font-semibold text-brand-ink shadow-none [color-scheme:light] focus-visible:border-brand-ink/40 focus-visible:ring-brand-ink/20"
+            />
+            <Button
+              variant="dark"
+              size="lg"
+              className="shrink-0"
+              onClick={handleCreate}
+              disabled={creating || !date}
+            >
+              <CalendarPlus size={18} />
+              Создать
+            </Button>
+          </div>
+        </div>
+      </section>
+
+      <section className="grid grid-cols-3 gap-2.5">
+        <div className="rounded-2xl border border-line bg-panel px-3 py-3.5">
+          <p className="text-xl font-semibold tracking-tight tnum">
+            {week ? week.workouts : '—'}
+          </p>
+          <p className="mt-0.5 text-[11px] font-medium text-quiet">Тренировки</p>
+        </div>
+        <div className="rounded-2xl border border-line bg-panel px-3 py-3.5">
+          <p className="text-xl font-semibold tracking-tight tnum">{week ? week.sets : '—'}</p>
+          <p className="mt-0.5 text-[11px] font-medium text-quiet">Подходы</p>
+        </div>
+        <div className="rounded-2xl border border-line bg-panel px-3 py-3.5">
+          <p className="text-xl font-semibold tracking-tight tnum">
+            {week ? formatVolume(week.volume) : '—'}
+          </p>
+          <p className="mt-0.5 text-[11px] font-medium text-quiet">Объём</p>
+        </div>
+      </section>
+
+      <section>
+        <div className="mb-2.5 flex items-center justify-between">
+          <h2 className="text-sm font-semibold text-quiet">Последние тренировки</h2>
+          {summaries && summaries.length > 0 ? (
+            <Link to="/history" className="text-xs font-semibold text-brand">
+              Вся история
+            </Link>
+          ) : null}
+        </div>
+        {summaries === undefined ? (
+          <div className="h-24 animate-pulse rounded-2xl border border-line bg-panel" />
+        ) : summaries.length ? (
+          <div className="space-y-2.5">
+            {summaries.map((summary) => (
+              <WorkoutSummaryCard key={summary.workout.id} summary={summary} />
+            ))}
+          </div>
+        ) : (
+          <EmptyState icon={Plus} title="История пока пуста" />
+        )}
+      </section>
+    </div>
+  );
+}

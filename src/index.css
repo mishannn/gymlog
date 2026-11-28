@@ -1,0 +1,126 @@
+@import 'tailwindcss';
+@import 'tw-animate-css';
+
+:root {
+  --radius: 0.75rem;
+
+  /* shadcn/ui semantic tokens */
+  --background: #0b0c0b;
+  --foreground: #f1f3ee;
+  --card: #141614;
+  --card-foreground: #f1f3ee;
+  --popover: #1b1e1a;
+  --popover-foreground: #f1f3ee;
+  --primary: #c6f24e;
+  --primary-foreground: #11150a;
+  --secondary: #1b1e1a;
+  --secondary-foreground: #f1f3ee;
+  --muted: #1b1e1a;
+  --muted-foreground: #98a194;
+  --accent: #1b1e1a;
+  --accent-foreground: #f1f3ee;
+  --destructive: #ff6f61;
+  --destructive-foreground: #11150a;
+  --border: #262b24;
+  --input: #262b24;
+  --ring: #c6f24e;
+}
+
+@theme {
+  /* Проектные токены */
+  --color-canvas: #0b0c0b;
+  --color-panel: #141614;
+  --color-panel-2: #1b1e1a;
+  --color-line: #262b24;
+  --color-line-strong: #3a4036;
+  --color-ink: #f1f3ee;
+  --color-quiet: #98a194;
+  --color-brand: #c6f24e;
+  --color-brand-strong: #d7ff6b;
+  --color-brand-ink: #11150a;
+  --color-danger: #ff6f61;
+  --color-warn: #f2c94c;
+
+  --font-sans: 'Inter Variable', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+
+  --radius-4xl: 1.75rem;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+}
+
+@layer base {
+  html {
+    color-scheme: dark;
+  }
+
+  body {
+    background: var(--color-canvas);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    -webkit-tap-highlight-color: transparent;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  ::selection {
+    background: var(--color-brand);
+    color: var(--color-brand-ink);
+  }
+
+  input[type='number']::-webkit-outer-spin-button,
+  input[type='number']::-webkit-inner-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+  }
+
+  input[type='number'] {
+    -moz-appearance: textfield;
+  }
+
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--color-line-strong) transparent;
+  }
+}
+
+@layer utilities {
+  .tnum {
+    font-variant-numeric: tabular-nums;
+  }
+
+  .no-scrollbar {
+    scrollbar-width: none;
+  }
+
+  .no-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
+
+  .safe-bottom {
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+}
