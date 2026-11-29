@@ -237,6 +237,25 @@ function estimateOneRepMax(weight: number, reps: number) {
   return weight * (1 + reps / 30);
 }
 
+/**
+ * Сравнивать e1RM «своего веса» и веса с отягощением нельзя:
+ * у bodyweight-подхода 0 кг — это не нулевая нагрузка. Поэтому
+ * переход 0 ↔ вес считаем отдельно, а не по формуле e1RM.
+ */
+function exerciseTrend(previous: SessionTop | undefined, last: SessionTop): Trend {
+  if (!previous) return 'flat';
+  if (previous.weight <= 0 && last.weight <= 0) {
+    if (last.reps > previous.reps) return 'up';
+    if (last.reps < previous.reps) return 'down';
+    return 'flat';
+  }
+  if (previous.weight <= 0) return 'up';
+  if (last.weight <= 0) return 'down';
+  if (last.e1rm > previous.e1rm * 1.02) return 'up';
+  if (last.e1rm < previous.e1rm * 0.97) return 'down';
+  return 'flat';
+}
+
 function isBarbell(equipment: string) {
   return ['barbell', 'olympic barbell', 'ez barbell', 'smith machine', 'trap bar'].includes(
     equipment,
@@ -325,6 +344,38 @@ function buildExerciseSignal(
     };
   }
 
+  const previousBodyweight = previous ? previous.weight <= 0 : false;
+  const lastBodyweight = last.weight <= 0;
+  if (previous && previousBodyweight !== lastBodyweight) {
+    if (lastBodyweight) {
+      return {
+        signal: 'hold' as ExerciseSignal,
+        signalLabel: 'Держи',
+        suggestion: enoughReps
+          ? `Вернулся к своему весу: ${last.reps} повт. Закрепи результат.`
+          : `Вернулся к своему весу. Добери до ${threshold} повт.`,
+        nextWeight: undefined,
+        increment: undefined,
+      };
+    }
+    if (enoughReps) {
+      return {
+        signal: 'hold' as ExerciseSignal,
+        signalLabel: 'Закрепи вес',
+        suggestion: `Добавил ${formatWeight(last.weight)} кг: ${last.reps} повт. Ещё одна тренировка — и можно двигаться дальше.`,
+        nextWeight: undefined,
+        increment: undefined,
+      };
+    }
+    return {
+      signal: 'reps' as ExerciseSignal,
+      signalLabel: 'Добери повторы',
+      suggestion: `С ${formatWeight(last.weight)} кг пока ${last.reps} повт. Добери до ${threshold}.`,
+      nextWeight: undefined,
+      increment: undefined,
+    };
+  }
+
   if (last.weight <= 0) {
     if (enoughReps && previous && last.reps >= previous.reps) {
       return {
@@ -398,10 +449,13 @@ function buildExerciseSignal(
   }
 
   if (e1rmDown) {
+    const weightDropped = previous ? last.weight < previous.weight - 0.01 : false;
     return {
-      signal: 'deload' as ExerciseSignal,
-      signalLabel: 'Снизь вес',
-      suggestion: 'Вес просел. Снизь на 5–10% и вернись к чистым повторениям.',
+      signal: (weightDropped ? 'deload' : 'hold') as ExerciseSignal,
+      signalLabel: weightDropped ? 'Снизь вес' : 'Держи вес',
+      suggestion: weightDropped
+        ? 'Вес просел. Снизь на 5–10% и вернись к чистым повторениям.'
+        : `Повторы просели: ${last.reps}${previous ? ` после ${previous.reps}` : ''}. Оставь вес и добери повторения.`,
       nextWeight: undefined,
       increment: undefined,
     };
@@ -715,14 +769,7 @@ export function analyzeTraining({
 
       const exerciseDaysSince = Math.max(0, Math.round((todayTs - last.ts) / DAY_MS));
       const signal = buildExerciseSignal(exercise, definition.id, last, previous, exerciseDaysSince);
-      const trend: Trend =
-        !previous
-          ? 'flat'
-          : last.e1rm > previous.e1rm * 1.02
-            ? 'up'
-            : last.e1rm < previous.e1rm * 0.97
-              ? 'down'
-              : 'flat';
+      const trend = exerciseTrend(previous, last);
       if (exerciseDaysSince <= ANALYSIS_WINDOW_DAYS && sessionTops.length >= 2) {
         progressRates.push(trendRate(trend));
       }
