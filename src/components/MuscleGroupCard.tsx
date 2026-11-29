@@ -72,9 +72,6 @@ function ExerciseRow({ exercise }: { exercise: ExerciseInsight }) {
       </div>
       <p className="mt-0.5 text-[11px] text-quiet tnum">
         {exercise.lastSetLabel} · {exercise.lastDateLabel}
-        {exercise.relativeToBodyweight
-          ? ` · ≈${formatNumber(exercise.relativeToBodyweight, 2)}× веса тела`
-          : ''}
       </p>
       <p className="mt-1 text-[11px] leading-relaxed text-ink/75">{exercise.suggestion}</p>
     </div>
@@ -84,7 +81,7 @@ function ExerciseRow({ exercise }: { exercise: ExerciseInsight }) {
 export function MuscleGroupCard({ group, expanded, onToggle }: MuscleGroupCardProps) {
   const panelId = `muscle-panel-${group.id}`;
   const meta = group.hasData
-    ? `${formatNumber(group.weeklySets)} / ${group.targetSets} подх. в нед. · ${group.lastLabel}`
+    ? `${formatNumber(group.weeklySets)} из ${group.targetSets} подх. в нед. · ${group.lastLabel}`
     : 'Пока без подходов';
 
   return (
@@ -130,29 +127,32 @@ export function MuscleGroupCard({ group, expanded, onToggle }: MuscleGroupCardPr
             />
           </div>
         </div>
-        <div className="mt-2.5 flex items-center gap-2">
-          <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-panel-2">
-            <div
-              className={cn('h-full rounded-full transition-[width] duration-300', LEVEL_BAR_CLASSES[group.level])}
-              style={{ width: `${group.hasData ? Math.max(4, group.score) : 0}%` }}
-            />
-          </div>
-          <span className="text-[10px] font-medium text-quiet">
-            {group.targetKind === 'growth' ? 'рост' : 'поддержка'}
-          </span>
+        <div className="mt-2.5 h-1.5 overflow-hidden rounded-full bg-panel-2">
+          <div
+            className={cn('h-full rounded-full transition-[width] duration-300', LEVEL_BAR_CLASSES[group.level])}
+            style={{ width: `${group.hasData ? Math.max(4, group.score) : 0}%` }}
+          />
         </div>
       </button>
 
       {expanded ? (
         <div id={panelId} className="border-t border-line/60 px-4 pb-4 pt-3.5">
-          <div className="grid grid-cols-3 gap-2">
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
             <Stat
               label="Подходы"
-              value={group.hasData ? `${formatNumber(group.weeklySets)} / ${group.targetSets}` : '—'}
+              value={group.hasData ? `${formatNumber(group.weeklySets)} из ${group.targetSets}` : '—'}
             />
             <Stat
               label="Частота"
               value={group.hasData ? `${formatNumber(group.weeklyFrequency)} / нед` : '—'}
+            />
+            <Stat
+              label="Ср. повторы"
+              value={
+                group.hasData && group.lastSessionAvgReps > 0
+                  ? `~${formatNumber(group.lastSessionAvgReps, 0)}`
+                  : '—'
+              }
             />
             <Stat
               label="Тренд"
@@ -161,13 +161,13 @@ export function MuscleGroupCard({ group, expanded, onToggle }: MuscleGroupCardPr
           </div>
 
           <p className="mt-2 text-[11px] leading-relaxed text-quiet">
-            {group.hint}.{' '}
-            {group.targetKind === 'growth'
-              ? group.targetSets === group.growthTarget
-                ? `Цель роста — ${group.growthTarget} подх./нед.`
-                : `Цель роста — ${group.growthTarget} подх./нед., в плане ${group.targetSets}.`
-              : `Поддержка — ${group.targetSets} подх./нед.; уровень считается от цели роста (${group.growthTarget}).`}
+            {group.hint}. Ориентир — {group.targetSets} подх./нед.
           </p>
+          {group.hasData ? (
+            <p className="mt-1 text-[11px] leading-relaxed text-quiet">
+              После последней сессии — около {group.recoveryHours} ч восстановления.
+            </p>
+          ) : null}
 
           {group.actions.length ? (
             <div className="mt-3 space-y-1.5">

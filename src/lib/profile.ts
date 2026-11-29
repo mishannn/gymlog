@@ -1,12 +1,12 @@
 import { db } from './db';
 import { MAX_FOCUS_GROUPS, isMuscleGroupId } from './muscles';
-import type { ExperienceLevel, MuscleGroupId, TrainingGoal, UserProfile } from './types';
+import type { ExperienceLevel, MuscleGroupId, TrainingMode, UserProfile } from './types';
 
 export const PROFILE_KEY = 'profile';
 
 export const DEFAULT_PROFILE: UserProfile = {
   experience: 'intermediate',
-  goal: 'maintain',
+  mode: 'growth',
   daysPerWeek: 4,
   focusGroups: [],
   configured: false,
@@ -14,7 +14,7 @@ export const DEFAULT_PROFILE: UserProfile = {
 };
 
 const EXPERIENCE_LEVELS: ExperienceLevel[] = ['beginner', 'intermediate', 'advanced'];
-const GOALS: TrainingGoal[] = ['gain', 'maintain', 'lean'];
+const TRAINING_MODES: TrainingMode[] = ['growth', 'maintain'];
 
 function clampDays(value: unknown) {
   if (typeof value !== 'number' || !Number.isFinite(value)) return DEFAULT_PROFILE.daysPerWeek;
@@ -24,13 +24,6 @@ function clampDays(value: unknown) {
 export function normalizeProfile(value: unknown): UserProfile {
   if (!value || typeof value !== 'object') return { ...DEFAULT_PROFILE, focusGroups: [] };
   const record = value as Partial<UserProfile>;
-  const weight =
-    typeof record.bodyWeightKg === 'number' &&
-    Number.isFinite(record.bodyWeightKg) &&
-    record.bodyWeightKg >= 25 &&
-    record.bodyWeightKg <= 400
-      ? Math.round(record.bodyWeightKg * 10) / 10
-      : undefined;
   const focusGroups = Array.isArray(record.focusGroups)
     ? [
         ...new Set(
@@ -42,13 +35,12 @@ export function normalizeProfile(value: unknown): UserProfile {
     : [];
 
   return {
-    bodyWeightKg: weight,
     experience: EXPERIENCE_LEVELS.includes(record.experience as ExperienceLevel)
       ? (record.experience as ExperienceLevel)
       : DEFAULT_PROFILE.experience,
-    goal: GOALS.includes(record.goal as TrainingGoal)
-      ? (record.goal as TrainingGoal)
-      : DEFAULT_PROFILE.goal,
+    mode: TRAINING_MODES.includes(record.mode as TrainingMode)
+      ? (record.mode as TrainingMode)
+      : DEFAULT_PROFILE.mode,
     daysPerWeek: clampDays(record.daysPerWeek),
     focusGroups,
     configured: record.configured === true,

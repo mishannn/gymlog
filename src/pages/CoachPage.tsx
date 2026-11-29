@@ -25,13 +25,13 @@ import { useCoachData, useProfile } from '../lib/queries';
 import { createWorkout } from '../lib/repo';
 import {
   EXPERIENCE_LABELS,
-  GOAL_LABELS,
+  MODE_LABELS,
   analyzeTraining,
   type PlanAction,
   type PlanActionKind,
 } from '../lib/training';
 import type { MuscleGroupId } from '../lib/types';
-import { cn, formatNumber } from '../lib/utils';
+import { cn } from '../lib/utils';
 
 const ACTION_META: Record<PlanActionKind, { icon: LucideIcon; tone: string }> = {
   focus: { icon: Target, tone: 'bg-brand/10 text-brand' },
@@ -93,14 +93,13 @@ export function CoachPage() {
   if (!profile || !data || !plan) return <PageLoading />;
 
   const profileParts = [
-    profile.bodyWeightKg ? `${formatNumber(profile.bodyWeightKg)}\u00A0кг` : null,
+    MODE_LABELS[profile.mode],
     EXPERIENCE_LABELS[profile.experience],
-    GOAL_LABELS[profile.goal],
     `${profile.daysPerWeek}\u00A0дн./нед`,
-  ].filter(Boolean);
+  ];
   const profileSummary = profile.configured
     ? profileParts.join(' · ')
-    : 'Заполни вес, опыт и цель — рекомендации станут точнее';
+    : 'Проверь режим, опыт и число тренировок — так рекомендации точнее';
   const focusCount = profile.focusGroups.length;
   const suggestedIds = new Set(plan.suggestedFocus.map((group) => group.id));
   const next = plan.nextSession;
@@ -218,7 +217,9 @@ export function CoachPage() {
           <div>
             <h2 className="text-sm font-semibold">Фокусные группы</h2>
             <p className="mt-0.5 text-[11px] leading-relaxed text-quiet">
-              До {MAX_FOCUS_GROUPS} групп. Им — цель на рост, остальным — поддержка.
+              {profile.mode === 'growth'
+                ? `До ${MAX_FOCUS_GROUPS} групп. Фокус — максимум; чем больше фокусов, тем меньше базы остальным.`
+                : `До ${MAX_FOCUS_GROUPS} групп. Объём — на поддержание, фокус задаёт приоритет.`}
             </p>
           </div>
           <span className="shrink-0 text-[11px] font-medium text-quiet tnum">
@@ -233,7 +234,8 @@ export function CoachPage() {
         >
           {MUSCLE_GROUPS.map((group) => {
             const active = profile.focusGroups.includes(group.id);
-            const suggested = !plan.hasFocus && suggestedIds.has(group.id);
+            const suggested =
+              profile.mode === 'growth' && !plan.hasFocus && suggestedIds.has(group.id);
             return (
               <button
                 key={group.id}
@@ -262,7 +264,9 @@ export function CoachPage() {
         <p className="mt-2 text-[11px] leading-relaxed text-quiet">
           {focusCount
             ? `${plan.focusGroups.map((group) => group.label).join(', ')} — в приоритете.`
-            : 'Пока не выбраны: объём распределяется на поддержку всех групп.'}
+            : profile.mode === 'growth'
+              ? 'Пока не выбраны: все группы на базовом объёме. Выбери фокус для максимального роста.'
+              : 'Пока не выбраны: все группы на поддержании.'}
         </p>
       </section>
 
@@ -296,7 +300,7 @@ export function CoachPage() {
               <div className="mb-2.5 flex items-end justify-between gap-3">
                 <h2 className="text-sm font-semibold">Что дальше</h2>
                 <span className="text-right text-[10px] leading-tight text-quiet">
-                  28 дней · бюджет недели ~{plan.weeklyBudget} подх.
+                  по последним 28 дням
                 </span>
               </div>
               <div className="space-y-2">
@@ -315,7 +319,7 @@ export function CoachPage() {
               <div>
                 <h2 className="text-sm font-semibold">Уровень мышц</h2>
                 <p className="mt-0.5 text-[11px] text-quiet">
-                  Нажми на группу — покажу упражнения и следующий шаг.
+                  Сверху — кому сейчас нужнее нагрузка. Нажми на группу — покажу детали.
                 </p>
               </div>
               <button

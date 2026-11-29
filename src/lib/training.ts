@@ -24,7 +24,9 @@ import {
 const DAY_MS = 86_400_000;
 const ANALYSIS_WINDOW_DAYS = 28;
 const SECONDARY_SET_FACTOR = 0.35;
-const RECOVERY_HOURS = 48;
+const BASE_RECOVERY_HOURS = 48;
+const LONG_RECOVERY_HOURS = 72;
+const SHORT_RECOVERY_HOURS = 36;
 
 const SETS_PER_SESSION: Record<UserProfile['experience'], number> = {
   beginner: 14,
@@ -38,22 +40,15 @@ const EXPERIENCE_MULTIPLIER: Record<UserProfile['experience'], number> = {
   advanced: 1.2,
 };
 
-const GOAL_ADJUSTMENT: Record<UserProfile['goal'], number> = {
-  gain: 1,
-  maintain: 0,
-  lean: -1,
-};
-
 export const EXPERIENCE_LABELS: Record<UserProfile['experience'], string> = {
   beginner: 'Новичок',
   intermediate: 'Средний',
   advanced: 'Опытный',
 };
 
-export const GOAL_LABELS: Record<UserProfile['goal'], string> = {
-  gain: 'Набор массы',
+export const MODE_LABELS: Record<UserProfile['mode'], string> = {
+  growth: 'Рост',
   maintain: 'Поддержание',
-  lean: 'Жиросжигание',
 };
 
 export type MuscleStatus = 'none' | 'recover' | 'overload' | 'lagging' | 'due' | 'ontrack';
@@ -104,7 +99,6 @@ export interface ExerciseInsight {
   suggestion: string;
   nextWeight?: number;
   increment?: number;
-  relativeToBodyweight?: number;
   trend: Trend;
   recentSets: number;
 }
@@ -121,18 +115,18 @@ export interface MuscleInsight {
   statusTone: 'brand' | 'warn' | 'danger' | 'quiet';
   weeklySets: number;
   targetSets: number;
-  growthTarget: number;
-  maintenanceTarget: number;
-  targetKind: 'growth' | 'maintenance';
   weeklyFrequency: number;
   lastTs: number | null;
   daysSince: number | null;
   lastLabel: string;
   lastSessionSets: number;
+  lastSessionAvgReps: number;
+  recoveryHours: number;
   trend: Trend;
   isFocus: boolean;
   actions: string[];
   exercises: ExerciseInsight[];
+  /** Чем выше, тем раньше группу стоит тренировать. */
   priority: number;
   hasData: boolean;
 }
@@ -164,7 +158,6 @@ export interface TrainingPlan {
   actions: PlanAction[];
   hasData: boolean;
   hasFocus: boolean;
-  weeklyBudget: number;
 }
 
 interface StimulusEntry {
@@ -218,6 +211,7 @@ function formatGroupList(groups: MuscleInsight[]) {
   const labels = groups.map((group) => group.label.toLocaleLowerCase('ru-RU'));
   if (!labels.length) return '';
   if (labels.length === 1) return labels[0];
+  if (labels.some((label) => label.includes(' и '))) return labels.join(', ');
   if (labels.length === 2) return `${labels[0]} и ${labels[1]}`;
   return `${labels.slice(0, -1).join(', ')} и ${labels[labels.length - 1]}`;
 }
@@ -423,41 +417,45 @@ function buildExerciseSignal(
 function buildGroupActions(args: {
   status: MuscleStatus;
   isFocus: boolean;
-  targetKind: 'growth' | 'maintenance';
+  mode: UserProfile['mode'];
   weeklySets: number;
+  weeklyFrequency: number;
   targetSets: number;
-  growthTarget: number;
   lastLabel: string;
   lastSessionSets: number;
+  lastSessionAvgReps: number;
   recoveryLeft: number;
   readyExercise?: ExerciseInsight;
 }) {
   const {
     status,
     isFocus,
-    targetKind,
+    mode,
     weeklySets,
+    weeklyFrequency,
     targetSets,
-    growthTarget,
     lastLabel,
     lastSessionSets,
+    lastSessionAvgReps,
     recoveryLeft,
     readyExercise,
   } = args;
   const actions: string[] = [];
   const gap = Math.max(0, Math.ceil(targetSets - weeklySets));
+  const avgRepsLabel =
+    lastSessionAvgReps > 0 ? ` × ~${formatNumber(lastSessionAvgReps, 0)} повт.` : '';
 
   if (status === 'none') {
     actions.push('Добавь 2–3 упражнения на эту группу — и помощник начнёт считать нагрузку.');
     if (isFocus) {
-      actions.push(`Цель фокуса — ${growthTarget} подх. в неделю. Начни с 3–4 подходов.`);
+      actions.push(`Ориентир — ${targetSets} подх. в неделю. Начни с 3–4 подходов.`);
     }
     return actions;
   }
 
   if (status === 'recover') {
     actions.push(
-      `Нагрузка была ${lastLabel}: ${formatNumber(lastSessionSets)} подх. Дай мышце ещё ~${recoveryLeft} ч.`,
+      `Нагрузка была ${lastLabel}: ${formatNumber(lastSessionSets)} подх.${avgRepsLabel}. Дай мышце ещё ~${recoveryLeft} ч.`,
     );
     if (readyExercise) {
       actions.push(
@@ -471,9 +469,9 @@ function buildGroupActions(args: {
 
   if (status === 'overload') {
     actions.push(
-      `За 7 дней ${formatNumber(weeklySets)} подх. — выше рабочего диапазона (${growthTarget}–${Math.round(
-        growthTarget * 1.5,
-      )}).`,
+      `За 7 дней ${formatNumber(weeklySets)} подх. (${formatNumber(
+        weeklyFrequency,
+      )} трен./нед) — больше, чем нужно для текущего режима.`,
     );
     actions.push('Убери 2–3 подхода на следующей неделе: больше объёма уже не даёт роста.');
     if (readyExercise) actions.push(`Вес в «${readyExercise.name}» при этом можно повышать.`);
@@ -491,31 +489,28 @@ function buildGroupActions(args: {
   }
 
   if (status === 'lagging') {
-    if (isFocus) {
-      actions.push(`До цели роста не хватает ${gap} подх./нед. Лучше добрать за 2 тренировки.`);
-    } else {
-      actions.push(
-        `Поддержка проседает: ${formatNumber(weeklySets)} из ${targetSets} подх. Достаточно ${Math.max(
-          2,
-          targetSets - Math.round(weeklySets),
-        )} подх., чтобы не терять.`,
-      );
-    }
+    actions.push(
+      weeklyFrequency >= 2
+        ? `Сейчас ${formatNumber(weeklySets)} из ${targetSets} подх. Добавь ${gap} в текущие тренировки, а не новый день.`
+        : `Сейчас ${formatNumber(weeklySets)} из ${targetSets} подх. До ориентира не хватает ${gap} — хватит 1–2 плотных тренировок.`,
+    );
     if (readyExercise) actions.push(`Можно начать с веса: «${readyExercise.name}».`);
     return actions;
   }
 
   if (readyExercise) {
     actions.push(`Пора добавить вес: «${readyExercise.name}» — ${readyExercise.suggestion}`);
-  } else if (targetKind === 'growth') {
-    actions.push('Объём в норме — прогрессируй в весе, когда верх диапазона повторений закрыт.');
-  } else {
-    actions.push(`Поддержка в норме: ${targetSets} подх./нед. пока хватает.`);
-  }
-  if (isFocus && weeklySets < growthTarget) {
+  } else if (mode === 'growth' && isFocus) {
     actions.push(
-      `До полной цели роста осталось ${formatNumber(growthTarget - weeklySets)} подх./нед.`,
+      weeklyFrequency <= 1.2 && weeklySets >= targetSets * 0.8
+        ? 'Ориентир набран — можно тренировать реже, но плотнее, и прогрессировать в весе.'
+        : 'Ориентир набран — прогрессируй в весе, когда верх диапазона повторений закрыт.',
     );
+  } else {
+    actions.push('Ориентир набран — держи уровень и следи за восстановлением.');
+  }
+  if (isFocus && weeklySets < targetSets) {
+    actions.push(`До ориентира осталось ${formatNumber(targetSets - weeklySets)} подх./нед.`);
   }
   return actions;
 }
@@ -603,7 +598,7 @@ export function analyzeTraining({
   const growthTargets = new Map<MuscleGroupId, number>();
   const maintenanceTargets = new Map<MuscleGroupId, number>();
   for (const group of MUSCLE_GROUPS) {
-    const adjusted = group.growthBase * EXPERIENCE_MULTIPLIER[profile.experience] + GOAL_ADJUSTMENT[profile.goal];
+    const adjusted = group.growthBase * EXPERIENCE_MULTIPLIER[profile.experience];
     const growth = clamp(Math.round(adjusted), 4, 24);
     growthTargets.set(group.id, growth);
     maintenanceTargets.set(group.id, clamp(Math.round(growth * 0.45), 2, 10));
@@ -618,8 +613,18 @@ export function analyzeTraining({
   const targetSetsByGroup = new Map<MuscleGroupId, number>();
   for (const item of targetWeights) {
     const growth = growthTargets.get(item.id) ?? 10;
+    const maintenance = maintenanceTargets.get(item.id) ?? 5;
     const allocated = Math.round((weeklyBudget * item.weight) / totalTargetWeight);
-    targetSetsByGroup.set(item.id, clamp(allocated, 2, growth));
+    let target: number;
+    if (profile.mode === 'maintain') {
+      target = maintenance;
+    } else if (hasFocus && focusSet.has(item.id)) {
+      target = clamp(allocated, maintenance, growth);
+    } else {
+      const baseGrowth = Math.max(maintenance, Math.round(growth * 0.7));
+      target = clamp(allocated, maintenance, baseGrowth);
+    }
+    targetSetsByGroup.set(item.id, target);
   }
 
   const frequencyTarget =
@@ -647,13 +652,26 @@ export function analyzeTraining({
     const lastTs = lastEntry?.ts ?? null;
     const daysSince = lastEntry ? Math.max(0, Math.round((todayTs - lastEntry.ts) / DAY_MS)) : null;
     const lastLabel = whenLabel(daysSince);
-    const lastSessionSets = lastEntry
-      ? allEntries
-          .filter((entry) => entry.date === lastEntry.date)
-          .reduce((sum, entry) => sum + entry.factor, 0)
+    const lastSessionEntries = lastEntry
+      ? allEntries.filter((entry) => entry.date === lastEntry.date)
+      : [];
+    const lastSessionSets = lastSessionEntries.reduce((sum, entry) => sum + entry.factor, 0);
+    const lastSessionAvgReps = lastSessionSets
+      ? lastSessionEntries.reduce((sum, entry) => sum + entry.reps * entry.factor, 0) /
+        lastSessionSets
       : 0;
+    const heavySession =
+      lastSessionSets >= 8 ||
+      (lastSessionSets >= 4 && lastSessionAvgReps > 0 && lastSessionAvgReps <= 6);
+    const lightSession =
+      lastSessionSets > 0 && lastSessionSets <= 3 && lastSessionAvgReps >= 12;
+    const recoveryHours = heavySession
+      ? LONG_RECOVERY_HOURS
+      : lightSession
+        ? SHORT_RECOVERY_HOURS
+        : BASE_RECOVERY_HOURS;
     const hoursSince = lastTs === null ? Number.POSITIVE_INFINITY : (now - lastTs) / 3_600_000;
-    const recoveryLeft = Math.max(0, Math.ceil(RECOVERY_HOURS - hoursSince));
+    const recoveryLeft = Math.max(0, Math.ceil(recoveryHours - hoursSince));
 
     const groupExercises = exercises.filter(
       (exercise) => exerciseGroup.get(exercise.id) === definition.id,
@@ -708,9 +726,6 @@ export function analyzeTraining({
       const recentSets = exerciseSets.filter(
         (item) => item.date >= windowStart && item.date <= today,
       ).length;
-      const bestE1rm = Math.max(...sessionTops.slice(-6).map((session) => session.e1rm));
-      const relativeToBodyweight =
-        profile.bodyWeightKg && last.weight > 0 ? bestE1rm / profile.bodyWeightKg : undefined;
 
       exerciseInsights.push({
         exerciseId: exercise.id,
@@ -725,7 +740,6 @@ export function analyzeTraining({
         suggestion: signal.suggestion,
         nextWeight: signal.nextWeight,
         increment: signal.increment,
-        relativeToBodyweight,
         trend,
         recentSets,
       });
@@ -748,12 +762,10 @@ export function analyzeTraining({
     const growthTarget = growthTargets.get(definition.id) ?? 10;
     const maintenanceTarget = maintenanceTargets.get(definition.id) ?? 5;
     const targetSets = targetSetsByGroup.get(definition.id) ?? maintenanceTarget;
-    const targetKind: 'growth' | 'maintenance' =
-      hasFocus && focusSet.has(definition.id) ? 'growth' : 'maintenance';
 
     let status: MuscleStatus = 'ontrack';
     if (!lastEntry) status = 'none';
-    else if (hoursSince < RECOVERY_HOURS && lastSessionSets >= 3) status = 'recover';
+    else if (hoursSince < recoveryHours && lastSessionSets >= 3) status = 'recover';
     else if (daysSince !== null && daysSince >= 7) status = 'due';
     else if (
       weeklySets > growthTarget * 1.5 ||
@@ -762,7 +774,8 @@ export function analyzeTraining({
       status = 'overload';
     } else if (weeklySets < targetSets * 0.6) status = 'lagging';
 
-    const volumeScore = 55 * Math.min(1, weeklySets / growthTarget);
+    const levelTarget = Math.max(targetSets, growthTarget * 0.8);
+    const volumeScore = 55 * Math.min(1, weeklySets / levelTarget);
     const frequencyScore = 20 * Math.min(1, weeklyFrequency / frequencyTarget);
     const progressScore = 25 * progressRate;
     const score = lastEntry
@@ -774,24 +787,29 @@ export function analyzeTraining({
     const actions = buildGroupActions({
       status,
       isFocus: focusSet.has(definition.id),
-      targetKind,
+      mode: profile.mode,
       weeklySets,
+      weeklyFrequency,
       targetSets,
-      growthTarget,
       lastLabel,
       lastSessionSets,
+      lastSessionAvgReps,
       recoveryLeft,
       readyExercise,
     });
 
-    const gapToGrowth = Math.max(0, growthTarget - weeklySets);
+    const gapToTarget = Math.max(0, targetSets - weeklySets);
+    const canTrain = status !== 'recover' && status !== 'overload';
     const statusPriority =
-      status === 'none' ? 120 : status === 'lagging' ? 100 : status === 'due' ? 90 : status === 'ontrack' ? 20 : 0;
+      status === 'none' ? 90 : status === 'lagging' ? 60 : status === 'due' ? 50 : status === 'ontrack' ? 10 : 0;
+    const stagnationPriority = groupTrend === 'down' ? 25 : groupTrend === 'flat' ? 10 : 0;
     const priority =
+      (canTrain ? 400 : 0) +
       statusPriority +
-      gapToGrowth * 1.5 * definition.sizeWeight +
-      (focusSet.has(definition.id) ? 70 : 0) +
-      Math.min(20, (daysSince ?? 0) * 0.5);
+      (focusSet.has(definition.id) ? 150 : 0) +
+      gapToTarget * 8 +
+      stagnationPriority +
+      Math.min(20, (daysSince ?? 0) * 1.5);
     if (readyExercise) {
       increaseOpportunities.push({
         groupId: definition.id,
@@ -813,14 +831,13 @@ export function analyzeTraining({
       statusTone: statusMeta.tone,
       weeklySets,
       targetSets,
-      growthTarget,
-      maintenanceTarget,
-      targetKind,
       weeklyFrequency,
       lastTs,
       daysSince,
       lastLabel,
       lastSessionSets,
+      lastSessionAvgReps,
+      recoveryHours,
       trend: groupTrend,
       isFocus: focusSet.has(definition.id),
       actions: actions.slice(0, 3),
@@ -830,13 +847,24 @@ export function analyzeTraining({
     });
   }
 
+  groupInsights.sort(
+    (a, b) =>
+      b.priority - a.priority ||
+      Number(b.isFocus) - Number(a.isFocus) ||
+      a.score - b.score ||
+      MUSCLE_GROUPS.findIndex((group) => group.id === a.id) -
+        MUSCLE_GROUPS.findIndex((group) => group.id === b.id),
+  );
+
   const hasData = [...entriesByGroup.values()].some((entries) => entries.length > 0);
   const focusInsights = groupInsights.filter((group) => group.isFocus);
   const suggestedFocus = [...groupInsights]
     .sort((a, b) => {
-      const aGap = (a.growthTarget - Math.min(a.growthTarget, a.weeklySets)) *
+      const aGrowth = growthTargets.get(a.id) ?? 10;
+      const bGrowth = growthTargets.get(b.id) ?? 10;
+      const aGap = (aGrowth - Math.min(aGrowth, a.weeklySets)) *
         (MUSCLE_GROUPS.find((group) => group.id === a.id)?.sizeWeight ?? 1);
-      const bGap = (b.growthTarget - Math.min(b.growthTarget, b.weeklySets)) *
+      const bGap = (bGrowth - Math.min(bGrowth, b.weeklySets)) *
         (MUSCLE_GROUPS.find((group) => group.id === b.id)?.sizeWeight ?? 1);
       return bGap - aGap || a.score - b.score;
     })
@@ -849,27 +877,41 @@ export function analyzeTraining({
       title: 'Начнём с базы',
       description:
         'Добавь первую тренировку с подходами — и помощник покажет, какие мышцы получают достаточно нагрузки, а где пора добавить объём.',
-      groups: hasFocus ? focusInsights : suggestedFocus,
+      groups: hasFocus
+        ? focusInsights
+        : profile.mode === 'growth'
+          ? suggestedFocus
+          : [],
     };
   } else if (!hasFocus) {
-    const canTrain = groupInsights.some(
-      (group) => group.status !== 'recover' && group.status !== 'overload',
-    );
-    nextSession = canTrain
-      ? {
-          kind: 'choose-focus',
-          title: `Кандидаты в фокус: ${formatGroupList(suggestedFocus)}`,
-          description:
-            'Сейчас подходы распределены на поддержку всех групп. Выбери 1–3 фокусные группы ниже — помощник перераспределит недельный объём на их рост.',
-          groups: suggestedFocus,
-        }
-      : {
-          kind: 'rest',
-          title: 'Сначала восстановление',
-          description:
-            'Все мышцы недавно получили нагрузку. Дай им 48 часов, а затем выбери 1–3 фокусные группы — помощник соберёт новый план.',
-          groups: [],
-        };
+    const trainable = groupInsights
+      .filter((group) => group.status !== 'recover' && group.status !== 'overload')
+      .sort((a, b) => b.priority - a.priority);
+    if (!trainable.length) {
+      nextSession = {
+        kind: 'rest',
+        title: 'Сначала восстановление',
+        description:
+          'Все мышцы недавно получили нагрузку. Дай им 36–72 часа, а затем возвращайся к тренировкам.',
+        groups: [],
+      };
+    } else if (profile.mode === 'maintain') {
+      nextSession = {
+        kind: 'train',
+        title: 'Поддержание объёма',
+        description:
+          'Все группы получают объём на поддержание. Начни с тех, кому сейчас нужнее нагрузка; фокус можно выбрать, чтобы поставить группы выше в списке.',
+        groups: trainable.slice(0, 3),
+      };
+    } else {
+      nextSession = {
+        kind: 'choose-focus',
+        title: `Кандидаты в фокус: ${formatGroupList(suggestedFocus)}`,
+        description:
+          'Выбери 1–3 фокусные группы ниже — им достанется максимум объёма. Остальные получат базовую нагрузку: её может хватить для роста или только для поддержания — зависит от опыта.',
+        groups: suggestedFocus,
+      };
+    }
   } else {
     const trainableFocus = focusInsights
       .filter((group) => group.status !== 'recover' && group.status !== 'overload')
@@ -900,11 +942,16 @@ export function analyzeTraining({
         description = `Пора вернуть: ${formatGroupList(chosen)}. Начни с 3–4 подходов без героизма.`;
       } else {
         description =
-          'Фокусные группы получают достаточно объёма. Следующий шаг — добавлять вес, когда верх диапазона повторений закрыт.';
+          profile.mode === 'maintain'
+            ? 'Объём на поддержание в норме. Держи текущий уровень и следи за восстановлением.'
+            : 'Фокусные группы получают достаточно объёма. Следующий шаг — добавлять вес, когда верх диапазона повторений закрыт.';
       }
       nextSession = {
         kind: 'train',
-        title: `Фокус: ${formatGroupList(chosen)}`,
+        title:
+          profile.mode === 'maintain'
+            ? `Поддержание: ${formatGroupList(chosen)}`
+            : `Фокус: ${formatGroupList(chosen)}`,
         description,
         groups: chosen,
       };
@@ -912,12 +959,12 @@ export function analyzeTraining({
   }
 
   const actions: PlanAction[] = [];
-  if (!hasFocus && hasData) {
+  if (profile.mode === 'growth' && !hasFocus && hasData) {
     actions.push({
       kind: 'focus',
       title: `Выбрать фокус: ${formatGroupList(suggestedFocus)}`,
       detail:
-        'Сейчас объём распределён на поддержку всех мышц. Фокус даст этим группам цель на рост и более конкретные советы.',
+        'Фокусным группам достанется максимум объёма, остальным — базовый объём.',
     });
   }
 
@@ -946,22 +993,25 @@ export function analyzeTraining({
     });
   }
 
-  if (hasFocus) {
-    const volumeCandidate = focusInsights
-      .filter((group) => ['lagging', 'due', 'none'].includes(group.status))
-      .sort((a, b) => b.priority - a.priority)[0];
-    if (volumeCandidate) {
-      const gap = Math.max(0, Math.ceil(volumeCandidate.targetSets - volumeCandidate.weeklySets));
-      actions.push({
-        kind: 'volume',
-        title: `Добавить объём: ${volumeCandidate.label}`,
-        detail:
-          volumeCandidate.status === 'due'
-            ? `Последняя нагрузка — ${volumeCandidate.lastLabel}. Верни группу в ближайшую тренировку с 3–4 подходов.`
-            : `Сейчас ${formatNumber(volumeCandidate.weeklySets)} подх./нед при цели ${volumeCandidate.targetSets}. Нужно ещё ~${gap} подх. — лучше добавить их в 1–2 тренировки.`,
-        muscleId: volumeCandidate.id,
-      });
-    }
+  const volumePool = hasFocus ? focusInsights : groupInsights;
+  const volumeCandidate = volumePool
+    .filter((group) => ['lagging', 'due', 'none'].includes(group.status))
+    .sort((a, b) => b.priority - a.priority)[0];
+  if (volumeCandidate) {
+    const gap = Math.max(0, Math.ceil(volumeCandidate.targetSets - volumeCandidate.weeklySets));
+    actions.push({
+      kind: 'volume',
+      title: `Добавить объём: ${volumeCandidate.label}`,
+      detail:
+        volumeCandidate.status === 'due'
+          ? `Последняя нагрузка — ${volumeCandidate.lastLabel}. Верни группу в ближайшую тренировку с 3–4 подходов.`
+          : `Сейчас ${formatNumber(volumeCandidate.weeklySets)} из ${volumeCandidate.targetSets} подх./нед. Нужно ещё ~${gap} подх. ${
+              volumeCandidate.weeklyFrequency >= 2
+                ? 'Добавь их в уже существующие тренировки, а не новый день.'
+                : 'Хватит 1–2 плотных тренировок.'
+            }`,
+      muscleId: volumeCandidate.id,
+    });
   }
 
   const restCandidate = groupInsights
@@ -980,7 +1030,10 @@ export function analyzeTraining({
   if (restCandidate) {
     const hoursLeft = Math.max(
       0,
-      Math.ceil(RECOVERY_HOURS - (restCandidate.lastTs === null ? 0 : (now - restCandidate.lastTs) / 3_600_000)),
+      Math.ceil(
+        restCandidate.recoveryHours -
+          (restCandidate.lastTs === null ? 0 : (now - restCandidate.lastTs) / 3_600_000),
+      ),
     );
     actions.push({
       kind: 'rest',
@@ -1019,6 +1072,5 @@ export function analyzeTraining({
     actions: actions.slice(0, 4),
     hasData,
     hasFocus,
-    weeklyBudget,
   };
 }

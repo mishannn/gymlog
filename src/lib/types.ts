@@ -15,12 +15,11 @@ export type MuscleGroupId =
 
 export type ExperienceLevel = 'beginner' | 'intermediate' | 'advanced';
 
-export type TrainingGoal = 'gain' | 'maintain' | 'lean';
+export type TrainingMode = 'growth' | 'maintain';
 
 export interface UserProfile {
-  bodyWeightKg?: number;
   experience: ExperienceLevel;
-  goal: TrainingGoal;
+  mode: TrainingMode;
   daysPerWeek: number;
   focusGroups: MuscleGroupId[];
   /** Пользователь сохранял параметры вручную. */
