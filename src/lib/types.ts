@@ -1,5 +1,33 @@
 export type ExerciseSource = 'dataset' | 'custom';
 
+export type MuscleGroupId =
+  | 'chest'
+  | 'back'
+  | 'shoulders'
+  | 'biceps'
+  | 'triceps'
+  | 'forearms'
+  | 'core'
+  | 'quads'
+  | 'hamstrings'
+  | 'glutes'
+  | 'calves';
+
+export type ExperienceLevel = 'beginner' | 'intermediate' | 'advanced';
+
+export type TrainingGoal = 'gain' | 'maintain' | 'lean';
+
+export interface UserProfile {
+  bodyWeightKg?: number;
+  experience: ExperienceLevel;
+  goal: TrainingGoal;
+  daysPerWeek: number;
+  focusGroups: MuscleGroupId[];
+  /** Пользователь сохранял параметры вручную. */
+  configured: boolean;
+  updatedAt: number;
+}
+
 export interface Exercise {
   id: string;
   datasetId?: string;
@@ -76,4 +104,9 @@ export interface WorkoutImport {
 export interface MetaRecord {
   key: string;
   value: number;
+}
+
+export interface AppSetting {
+  key: string;
+  value: unknown;
 }

@@ -10,6 +10,7 @@ import { HomePage } from './pages/HomePage';
 import { WorkoutPage } from './pages/WorkoutPage';
 import { HistoryPage } from './pages/HistoryPage';
 import { ExercisesPage } from './pages/ExercisesPage';
+import { CoachPage } from './pages/CoachPage';
 import { ManagePage } from './pages/ManagePage';
 import { SettingsPage } from './pages/SettingsPage';
 
@@ -94,6 +95,7 @@ export default function App() {
             <Route path="/" element={<HomePage />} />
             <Route path="/workout/:id" element={<WorkoutPage />} />
             <Route path="/history" element={<HistoryPage />} />
+            <Route path="/coach" element={<CoachPage />} />
             <Route path="/exercises" element={<ExercisesPage />} />
             <Route
               path="/exercises/:id"

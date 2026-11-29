@@ -1,6 +1,7 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db } from './db';
 import { exerciseDisplayName } from './labels';
+import { normalizeProfile, PROFILE_KEY } from './profile';
 import type { Exercise, Workout, WorkoutExercise, WorkoutSet } from './types';
 import { startOfWeekKey, todayKey, workoutTimestamp } from './utils';
 
@@ -219,4 +220,32 @@ export function useLastSetForExercise(exerciseId?: string) {
     sets.sort((a, b) => a.updatedAt - b.updatedAt);
     return sets[sets.length - 1];
   }, [exerciseId]);
+}
+
+export function useProfile() {
+  return useLiveQuery(async () => {
+    const record = await db.settings.get(PROFILE_KEY);
+    return normalizeProfile(record?.value);
+  }, []);
+}
+
+export interface CoachData {
+  exercises: Exercise[];
+  workouts: Workout[];
+  sets: WorkoutSet[];
+}
+
+/** Данные, нужные помощнику: только упражнения, которые уже встречались в подходах. */
+export function useCoachData() {
+  return useLiveQuery(async () => {
+    const [workouts, sets] = await Promise.all([
+      db.workouts.toArray(),
+      db.sets.toArray(),
+    ]);
+    const exerciseIds = [...new Set(sets.map((set) => set.exerciseId))];
+    const exercises = (
+      exerciseIds.length ? await db.exercises.bulkGet(exerciseIds) : []
+    ).filter((exercise): exercise is Exercise => Boolean(exercise));
+    return { exercises, workouts, sets } as CoachData;
+  }, []);
 }

@@ -11,7 +11,8 @@ interface ProgramItem {
 }
 
 const PROGRAM_A: ProgramItem[] = [
-  { datasetId: '0025', base: 65, step: 2.5, reps: [8, 8, 7] },
+  // Жим лёжа специально стоит на месте: так демо показывает совет «пора добавить вес».
+  { datasetId: '0025', base: 65, step: 0, reps: [8, 8, 7] },
   { datasetId: '0047', base: 45, step: 2.5, reps: [10, 9, 8] },
   { datasetId: '0091', base: 35, step: 2.5, reps: [10, 8, 8] },
   { datasetId: '0334', base: 8, step: 1, reps: [12, 12, 12] },

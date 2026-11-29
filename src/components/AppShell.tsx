@@ -1,11 +1,12 @@
 import { NavLink, Outlet, useLocation } from 'react-router-dom';
-import { CalendarDays, Dumbbell, House, Settings } from 'lucide-react';
+import { CalendarDays, Dumbbell, House, Settings, Target } from 'lucide-react';
 import { formatDate } from '../lib/utils';
 import { cn } from '../lib/utils';
 
 const NAV_ITEMS = [
   { to: '/', label: 'Сегодня', icon: House },
   { to: '/history', label: 'История', icon: CalendarDays },
+  { to: '/coach', label: 'Тренер', icon: Target },
   { to: '/exercises', label: 'Каталог', icon: Dumbbell },
   { to: '/settings', label: 'Настройки', icon: Settings },
 ];
@@ -68,7 +69,7 @@ export function AppShell() {
       </div>
 
       <nav className="safe-bottom fixed inset-x-0 bottom-0 z-40 border-t border-line bg-canvas/90 backdrop-blur md:hidden">
-        <div className="mx-auto grid max-w-md grid-cols-4">
+        <div className="mx-auto grid max-w-md grid-cols-5">
           {NAV_ITEMS.map((item) => (
             <NavLink
               key={item.to}

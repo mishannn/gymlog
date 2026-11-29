@@ -1,6 +1,13 @@
 import Dexie, { type Table } from 'dexie';
 import { getAlias, buildSearchText } from './aliases';
-import type { Exercise, MetaRecord, Workout, WorkoutExercise, WorkoutSet } from './types';
+import type {
+  AppSetting,
+  Exercise,
+  MetaRecord,
+  Workout,
+  WorkoutExercise,
+  WorkoutSet,
+} from './types';
 import { formatTimeValue, toDateKey } from './utils';
 
 class GymlogDB extends Dexie {
@@ -9,6 +16,7 @@ class GymlogDB extends Dexie {
   workoutExercises!: Table<WorkoutExercise, string>;
   sets!: Table<WorkoutSet, string>;
   meta!: Table<MetaRecord, string>;
+  settings!: Table<AppSetting, string>;
 
   constructor() {
     super('gymlog');
@@ -43,6 +51,14 @@ class GymlogDB extends Dexie {
             delete legacy.finishedAt;
           });
       });
+    this.version(3).stores({
+      exercises: 'id, datasetId, source, name, nameRu, category, equipment, updatedAt',
+      workouts: 'id, date, updatedAt',
+      workoutExercises: 'id, workoutId, [workoutId+position], updatedAt',
+      sets: 'id, workoutId, exerciseId, [workoutId+exerciseId], updatedAt',
+      meta: 'key',
+      settings: 'key',
+    });
   }
 }
 
@@ -128,7 +144,7 @@ async function seedExercises() {
 export async function clearAllData() {
   await db.transaction(
     'rw',
-    [db.exercises, db.workouts, db.workoutExercises, db.sets, db.meta],
+    [db.exercises, db.workouts, db.workoutExercises, db.sets, db.meta, db.settings],
     async () => {
       await Promise.all([
         db.exercises.clear(),
@@ -136,6 +152,7 @@ export async function clearAllData() {
         db.workoutExercises.clear(),
         db.sets.clear(),
         db.meta.clear(),
+        db.settings.clear(),
       ]);
     },
   );
