@@ -268,14 +268,55 @@ function groupFromName(
   return best?.id;
 }
 
-/** Основная группа упражнения: сначала target, затем категория, затем название. */
+/**
+ * В датасете у многих приседов, выпадов и жимов ногами target — ягодицы,
+ * хотя основная нагрузка приходится на квадрицепс. Уточняем по названию,
+ * иначе присед и жим ногами не засчитываются квадрицепсам.
+ */
+const LEG_NAME_RULES: Array<{ pattern: RegExp; group: MuscleGroupId }> = [
+  { pattern: /(calf|calves|икр|голен|носк)/, group: 'calves' },
+  { pattern: /(leg curl|hamstring curl|inverse leg curl|сгибани[ея] ног)/, group: 'hamstrings' },
+  {
+    pattern: /(romanian|stiff[ -]?leg|straight[ -]?leg|good morning|румынск|прям[ыо]х ног)/,
+    group: 'hamstrings',
+  },
+  { pattern: /(leg extension|разгибани[ея] ног)/, group: 'quads' },
+  { pattern: /(leg press|жим ног)/, group: 'quads' },
+  { pattern: /(\brow\b)/, group: 'back' },
+  { pattern: /(squat|присед)/, group: 'quads' },
+  { pattern: /(lunge|step[ -]?up|выпад)/, group: 'quads' },
+  { pattern: /(deadlift|становая)/, group: 'glutes' },
+  {
+    pattern: /(hip thrust|glute bridge|hip extension|kickback|abduction|adduction|ягодич|мост|отведени|приведени)/,
+    group: 'glutes',
+  },
+];
+
+function groupFromLegName(
+  exercise: Pick<Exercise, 'name' | 'nameRu' | 'aliasRu'>,
+): MuscleGroupId | undefined {
+  const text = normalize(
+    [exercise.name, exercise.nameRu ?? '', exercise.aliasRu ?? ''].join(' '),
+  );
+  for (const rule of LEG_NAME_RULES) {
+    if (rule.pattern.test(text)) return rule.group;
+  }
+  return undefined;
+}
+
+/** Основная группа упражнения: для ног — по названию, затем target и категория. */
 export function resolveExerciseMuscleGroup(
   exercise: Pick<Exercise, 'target' | 'category' | 'name' | 'nameRu' | 'aliasRu'>,
 ): MuscleGroupId | undefined {
+  const category = normalize(exercise.category);
+  if (category === 'upper legs') {
+    const byLegName = groupFromLegName(exercise);
+    if (byLegName) return byLegName;
+  }
+
   const byTarget = groupFromTarget(exercise.target);
   if (byTarget) return byTarget;
 
-  const category = normalize(exercise.category);
   if (category === 'upper legs') {
     const byName = groupFromName(exercise, ['quads', 'hamstrings', 'glutes']);
     if (byName) return byName;
@@ -289,7 +330,7 @@ export function resolveExerciseMuscleGroup(
 
 /** Вторичные группы для распределения частичного объёма. */
 export function secondaryMuscleGroups(
-  exercise: Pick<Exercise, 'secondaryMuscles'>,
+  exercise: Pick<Exercise, 'secondaryMuscles' | 'target'>,
   primary: MuscleGroupId,
 ): MuscleGroupId[] {
   const groups = new Set<MuscleGroupId>();
@@ -297,5 +338,9 @@ export function secondaryMuscleGroups(
     const group = groupFromTarget(muscle);
     if (group && group !== primary) groups.add(group);
   }
+  // Если основную группу уточнили по названию, исходный target всё равно
+  // получает частичную нагрузку: например, ягодицы — от приседа и жима ногами.
+  const targetGroup = groupFromTarget(exercise.target);
+  if (targetGroup && targetGroup !== primary) groups.add(targetGroup);
   return [...groups];
 }

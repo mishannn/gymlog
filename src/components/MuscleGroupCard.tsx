@@ -163,6 +163,11 @@ export function MuscleGroupCard({ group, expanded, onToggle }: MuscleGroupCardPr
           <p className="mt-2 text-[11px] leading-relaxed text-quiet">
             {group.hint}. Ориентир — {group.targetSets} подх./нед.
           </p>
+          {group.secondarySources.length ? (
+            <p className="mt-1 text-[11px] leading-relaxed text-quiet">
+              Также объём дают: {group.secondarySources.join(', ')}.
+            </p>
+          ) : null}
           {group.hasData ? (
             <p className="mt-1 text-[11px] leading-relaxed text-quiet">
               После последней сессии — около {group.recoveryHours} ч восстановления.

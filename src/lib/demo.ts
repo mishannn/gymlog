@@ -23,6 +23,7 @@ const PROGRAM_A: ProgramItem[] = [
 const PROGRAM_B: ProgramItem[] = [
   { datasetId: '0043', base: 80, step: 5, reps: [8, 8, 6] },
   { datasetId: '0085', base: 60, step: 5, reps: [8, 8, 8] },
+  { datasetId: '1409', base: 60, step: 5, reps: [10, 10, 10] },
   { datasetId: '0027', base: 50, step: 2.5, reps: [10, 8, 8] },
   { datasetId: '0652', base: 0, step: 0, reps: [8, 7, 6] },
   { datasetId: '0585', base: 40, step: 2.5, reps: [12, 12, 12] },

@@ -116,6 +116,8 @@ export interface MuscleInsight {
   weeklySets: number;
   targetSets: number;
   weeklyFrequency: number;
+  /** Упражнения, которые дают этой группе вторичную нагрузку. */
+  secondarySources: string[];
   lastTs: number | null;
   daysSince: number | null;
   lastLabel: string;
@@ -443,7 +445,7 @@ function buildGroupActions(args: {
   const actions: string[] = [];
   const gap = Math.max(0, Math.ceil(targetSets - weeklySets));
   const avgRepsLabel =
-    lastSessionAvgReps > 0 ? ` × ~${formatNumber(lastSessionAvgReps, 0)} повт.` : '';
+    lastSessionAvgReps > 0 ? ` × ~${formatNumber(lastSessionAvgReps, 0)} повт` : '';
 
   if (status === 'none') {
     actions.push('Добавь 2–3 упражнения на эту группу — и помощник начнёт считать нагрузку.');
@@ -474,6 +476,9 @@ function buildGroupActions(args: {
       )} трен./нед) — больше, чем нужно для текущего режима.`,
     );
     actions.push('Убери 2–3 подхода на следующей неделе: больше объёма уже не даёт роста.');
+    if (recoveryLeft > 0) {
+      actions.push(`И дай группе ещё ~${recoveryLeft} ч восстановления.`);
+    }
     if (readyExercise) actions.push(`Вес в «${readyExercise.name}» при этом можно повышать.`);
     return actions;
   }
@@ -655,10 +660,9 @@ export function analyzeTraining({
     const lastSessionEntries = lastEntry
       ? allEntries.filter((entry) => entry.date === lastEntry.date)
       : [];
-    const lastSessionSets = lastSessionEntries.reduce((sum, entry) => sum + entry.factor, 0);
+    const lastSessionSets = lastSessionEntries.length;
     const lastSessionAvgReps = lastSessionSets
-      ? lastSessionEntries.reduce((sum, entry) => sum + entry.reps * entry.factor, 0) /
-        lastSessionSets
+      ? lastSessionEntries.reduce((sum, entry) => sum + entry.reps, 0) / lastSessionSets
       : 0;
     const heavySession =
       lastSessionSets >= 8 ||
@@ -763,17 +767,16 @@ export function analyzeTraining({
     const maintenanceTarget = maintenanceTargets.get(definition.id) ?? 5;
     const targetSets = targetSetsByGroup.get(definition.id) ?? maintenanceTarget;
 
+    const volumeOverload =
+      weeklySets > growthTarget * 1.5 ||
+      (weeklySets > growthTarget * 1.25 && weeklyFrequency >= 4);
+
     let status: MuscleStatus = 'ontrack';
     if (!lastEntry) status = 'none';
+    else if (volumeOverload) status = 'overload';
     else if (hoursSince < recoveryHours && lastSessionSets >= 3) status = 'recover';
     else if (daysSince !== null && daysSince >= 7) status = 'due';
-    else if (
-      weeklySets > growthTarget * 1.5 ||
-      (weeklySets > growthTarget * 1.25 && weeklyFrequency >= 4)
-    ) {
-      status = 'overload';
-    } else if (weeklySets < targetSets * 0.6) status = 'lagging';
-
+    else if (weeklySets < targetSets * 0.6) status = 'lagging';
     const levelTarget = Math.max(targetSets, growthTarget * 0.8);
     const volumeScore = 55 * Math.min(1, weeklySets / levelTarget);
     const frequencyScore = 20 * Math.min(1, weeklyFrequency / frequencyTarget);
@@ -797,6 +800,18 @@ export function analyzeTraining({
       recoveryLeft,
       readyExercise,
     });
+
+    const secondarySources = [
+      ...new Set(
+        windowEntries
+          .filter((entry) => exerciseGroup.get(entry.exerciseId) !== definition.id)
+          .map((entry) => {
+            const exercise = exerciseById.get(entry.exerciseId);
+            return exercise ? exerciseDisplayName(exercise) : '';
+          })
+          .filter(Boolean),
+      ),
+    ].slice(0, 4);
 
     const gapToTarget = Math.max(0, targetSets - weeklySets);
     const canTrain = status !== 'recover' && status !== 'overload';
@@ -832,6 +847,7 @@ export function analyzeTraining({
       weeklySets,
       targetSets,
       weeklyFrequency,
+      secondarySources,
       lastTs,
       daysSince,
       lastLabel,
