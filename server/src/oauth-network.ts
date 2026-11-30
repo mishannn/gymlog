@@ -25,7 +25,14 @@ export const fetchClientMetadataResource: ClientMetadataResourceFetch = async (i
   if (isPrivateHostname(url.hostname)) {
     throw new Error("CIMD metadata document must use a public hostname");
   }
-  return fetch(url, { ...init, redirect: "error" });
+  // Workerd rejects `redirect: "error"` ("won't be implemented at the edge"),
+  // so redirects are refused explicitly instead: `manual` returns the 3xx
+  // response untouched and we treat it as a failure.
+  const response = await fetch(url, { ...init, redirect: "manual" });
+  if (response.status >= 300 && response.status < 400) {
+    throw new Error("CIMD metadata document must not redirect");
+  }
+  return response;
 };
 
 export function isPrivateHostname(hostname: string) {

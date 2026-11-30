@@ -6,6 +6,7 @@ import {
 } from "../src/catalog/reference";
 import { dateKeyInTimeZone, shiftDateKey, startOfWeekKey } from "../src/lib/time";
 import { mergeNotes } from "../src/services/sync";
+import { fetchClientMetadataResource } from "../src/oauth-network";
 
 const base = {
   name: "",
@@ -103,5 +104,26 @@ describe("sync note merge", () => {
   });
   it("concatenates different notes", () => {
     expect(mergeNotes("a", "b")).toBe("a\n\n---\n\nb");
+  });
+});
+
+describe("CIMD metadata transport", () => {
+  it("uses manual redirects and refuses a 3xx response", async () => {
+    const original = globalThis.fetch;
+    const seen: Array<RequestInit | undefined> = [];
+    try {
+      globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+        seen.push(init);
+        return new Response("{}", { status: 200, headers: { "content-type": "application/json" } });
+      }) as typeof fetch;
+      const ok = await fetchClientMetadataResource("https://example.com/client.json", {});
+      expect(ok.status).toBe(200);
+      expect(seen[0]?.redirect).toBe("manual");
+
+      globalThis.fetch = (async () => new Response(null, { status: 302, headers: { location: "https://evil.example" } })) as typeof fetch;
+      await expect(fetchClientMetadataResource("https://example.com/client.json", {})).rejects.toThrow(/redirect/);
+    } finally {
+      globalThis.fetch = original;
+    }
   });
 });
