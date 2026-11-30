@@ -2,7 +2,7 @@
 
 ## Current phase
 
-Phase 6/6: implementation, tests, docs and browser E2E are complete. Only remote Cloudflare deployment / real Claude & ChatGPT connectors are outside this environment (no credentials, no production host).
+Phase 6/6: implementation, tests, docs, browser E2E and production deployment are complete. Real Claude/ChatGPT connector handshakes are the only thing left to confirm with the owner.
 
 ## Status
 
@@ -16,8 +16,12 @@ Phase 6/6: implementation, tests, docs and browser E2E are complete. Only remote
 - [x] MCP read tools + write tools + idempotency + audit/undo + confirm token.
 - [x] Sync API `GET/POST /api/sync` (full-state union, no deletes, tombstones in SPA).
 - [x] SPA OAuth PKCE + Dexie union + status UI (`synced`/`syncing`/`offline`/`error`/`signed-out`).
-- [x] Automated tests: 29+ tests (unit + Miniflare/D1 integration).
+- [x] Automated tests: 34 tests (unit + Miniflare/D1 integration).
 - [x] Docs `server/README.md`, `docs/mcp.md`, `docs/sync.md`, root README.
+- [x] Package manager: npm (`package-lock.json`), no pnpm/corepack.
+- [x] Production: D1 `gymlog` created, migrations + seed applied, secrets set,
+  Worker `gymlog-api` deployed, admin account bootstrapped, OAuth client
+  `gymlog-spa` registered, GH Pages vars set and site redeployed.
 
 ## Verification performed
 
@@ -25,7 +29,7 @@ Phase 6/6: implementation, tests, docs and browser E2E are complete. Only remote
 
 ```bash
 cd server
-npm typecheck   # passes
+npm run typecheck   # passes
 npm test        # 3 files, 34 tests, passes
 cd ..
 npm run typecheck         # passes
@@ -94,13 +98,13 @@ SPA refresh route, API protected-resource metadata, CORS preflight.
 ```bash
 cd server
 npm install
-npm typecheck
+npm run typecheck
 npm exec wrangler d1 migrations apply gymlog --local
-npm seed              # local
-npm seed:remote       # remote
+npm run seed              # local
+npm run seed:remote       # remote
 npm exec wrangler dev --port 8787
 npm test
-npm deploy
+npm run deploy
 ```
 
 Local `.dev.vars` (not committed) mirrors `.dev.vars.example`.

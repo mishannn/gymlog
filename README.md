@@ -44,12 +44,12 @@ npm run dev
 
 ## Сервер и синхронизация
 
-В `server/` лежит отдельный backend на Cloudflare Workers: D1, Better Auth (email/password, роли, OAuth для MCP), MCP-сервер `/mcp` и sync API `/api/sync`.
+В `server/` лежит отдельный backend на Cloudflare Workers: D1, Better Auth (email/password, роли, OAuth для MCP), MCP-сервер `/mcp` и sync API `/api/sync`. Он уже развёрнут: API — `https://gymlog-api.bxedi.workers.dev`, SPA — `https://mishannn.github.io/gymlog/`.
 
 - Публичной регистрации нет: пользователей создаёт админ.
 - SPA входит через OAuth Authorization Code + PKCE и синхронизирует полный `WorkoutBundle`; сервер объединяет множества и никогда не удаляет данные при sync.
 - Данные по-прежнему офлайн-first: Dexie остаётся источником для UI, сервер — копия и точка доступа для MCP.
-- Подключение MCP-клиента: `https://<api-host>/mcp`.
+- Подключение MCP-клиента: `https://gymlog-api.bxedi.workers.dev/mcp`.
 
 Подробности: [`server/README.md`](server/README.md), [`server/docs/mcp.md`](server/docs/mcp.md), [`server/docs/sync.md`](server/docs/sync.md).
 

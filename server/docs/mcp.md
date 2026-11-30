@@ -1,11 +1,11 @@
 # MCP tools
 
-Endpoint: `POST https://<api-host>/mcp` (stateless, tools only).
+Endpoint: `POST https://gymlog-api.bxedi.workers.dev/mcp` (stateless, tools only).
 Транспорт — Streamable HTTP; современные клиенты (2026-07-28) и legacy
 (2025-era) обслуживаются одним `createMcpHandler`.
 
 Аутентификация — OAuth 2.1 access token в `Authorization: Bearer …`.
-Токен обязан быть выпущен для `aud = MCP_RESOURCE` (`https://<api-host>/mcp`).
+Токен обязан быть выпущен для `aud = MCP_RESOURCE` (`https://gymlog-api.bxedi.workers.dev/mcp`).
 Без токена — `401` + RFC 9728 `WWW-Authenticate`; при недостаточном scope —
 `403 insufficient_scope`.
 
@@ -164,7 +164,7 @@ exact name → exact alias → prefix → contains; при равенстве �
 ## Пример вызова (JSON-RPC)
 
 ```bash
-curl -X POST https://api.example.com/mcp \
+curl -X POST https://gymlog-api.bxedi.workers.dev/mcp \
   -H "Authorization: Bearer $MCP_TOKEN" \
   -H "Content-Type: application/json" \
   -H "Accept: application/json, text/event-stream" \
@@ -178,7 +178,7 @@ curl -X POST https://api.example.com/mcp \
 
 ## Подключение
 
-- **MCP Inspector**: URL `https://api.example.com/mcp`, OAuth discovery
+- **MCP Inspector**: URL `https://gymlog-api.bxedi.workers.dev/mcp`, OAuth discovery
   автоматически, scope `gymlog:read`/`gymlog:write`.
 - **Claude / ChatGPT**: custom connector с URL `/mcp`. Логин и consent
   открываются на Worker (`/sign-in`, `/consent`); аккаунт создаёт админ.

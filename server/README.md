@@ -42,11 +42,9 @@ cd server
 npm install
 cp .dev.vars.example .dev.vars
 
-npm exec wrangler d1 create gymlog
-# скопируйте database_id из вывода в server/wrangler.jsonc
 npm exec wrangler d1 migrations apply gymlog --local
-npm seed
-npm dev
+npm run seed
+npm run dev
 ```
 
 По умолчанию:
@@ -115,48 +113,77 @@ curl -X POST http://localhost:8787/admin/oauth-clients \
 
 ## Продакшен
 
-1. Создайте D1 и впишите `database_id` в `wrangler.jsonc`.
-2. Задайте стабильные HTTPS URL в `wrangler.jsonc` (или через dashboard):
-   - `BETTER_AUTH_URL=https://api.example.com`
-   - `MCP_RESOURCE=https://api.example.com/mcp` — ровно, без trailing slash
-   - `API_RESOURCE=https://api.example.com/api`
-   - `APP_ORIGIN=https://mishannn.github.io`
-3. Секреты:
-   ```bash
-   wrangler secret put BETTER_AUTH_SECRET
-   wrangler secret put ADMIN_BOOTSTRAP_TOKEN
-   ```
-4. Миграции и сид:
-   ```bash
-   wrangler d1 migrations apply gymlog --remote
-   cd server && npm seed:remote
-   ```
-5. Деплой:
-   ```bash
-   wrangler deploy
-   ```
-6. Bootstrap админа, создание пользователя и SPA-клиента — теми же запросами,
-   что выше, но с продакшен-URL.
+Развёрнуто и работает:
 
-`workers.dev` технически подходит, но OAuth issuer/audience должны быть
-стабильными; для реального использования лучше custom domain.
+- Worker: `https://gymlog-api.bxedi.workers.dev`
+- MCP: `https://gymlog-api.bxedi.workers.dev/mcp`
+- Sync API: `https://gymlog-api.bxedi.workers.dev/api/sync`
+- OAuth issuer: `https://gymlog-api.bxedi.workers.dev/api/auth`
+- D1: `gymlog`, id `ac601885-b36f-4174-adfd-69f7c284126f`
+- SPA: `https://mishannn.github.io/gymlog/`
+
+Конфигурация продакшена лежит в `server/wrangler.jsonc` (`database_id` и
+`vars`). Локальный `npm run dev` берёт значения из `.dev.vars`, которые
+перекрывают `vars`.
+
+### Обновление
+
+```bash
+cd server
+npm install
+npm run db:migrate:remote
+npx wrangler deploy
+```
+
+Сид каталога нужен только при изменении набора упражнений:
+
+```bash
+cd server && npm run seed:remote
+```
+
+Секреты живут только в Worker и задаются так:
+
+```bash
+npx wrangler secret put BETTER_AUTH_SECRET
+npx wrangler secret put ADMIN_BOOTSTRAP_TOKEN
+```
+
+### Пользователи
+
+Публичной регистрации нет. Первого пользователя (роль `admin`) создаёт
+bootstrap; после этого endpoint отвечает `409`, а новых пользователей админ
+заводит через `/admin/users`:
+
+```bash
+# 1. Сессия админа
+curl -c cookies.txt -X POST https://gymlog-api.bxedi.workers.dev/api/auth/sign-in/email \
+  -H 'content-type: application/json' \
+  -d '{"email":"you@example.com","password":"..."}'
+
+# 2. Новый пользователь
+curl -b cookies.txt -X POST https://gymlog-api.bxedi.workers.dev/admin/users \
+  -H 'content-type: application/json' \
+  -d '{"email":"user@example.com","password":"длинный-пароль","name":"User"}'
+
+# 3. Список / бан / разбан
+curl -s -b cookies.txt https://gymlog-api.bxedi.workers.dev/admin/users
+```
 
 ### GitHub Pages
 
-В настройках сборки SPA (Actions → Variables) задайте:
+В Actions → Variables репозитория заданы:
 
-- `VITE_API_URL=https://api.example.com`
+- `VITE_API_URL=https://gymlog-api.bxedi.workers.dev`
 - `VITE_OAUTH_CLIENT_ID=gymlog-spa`
 
-`404.html` уже копируется из `index.html` в workflow, поэтому deep link
-`/gymlog/oauth/callback` открывает приложение. После логина SPA сама делает
-initial sync.
+Workflow прокидывает их в `npm run build`. `404.html` копируется из
+`index.html`, поэтому deep link `/gymlog/oauth/callback` открывает приложение.
 
 ## MCP-клиенты
 
-- URL коннектора: `https://api.example.com/mcp`
-- Discovery: `https://api.example.com/.well-known/oauth-protected-resource/mcp`
-- Authorization Server: `https://api.example.com/api/auth`
+- URL коннектора: `https://gymlog-api.bxedi.workers.dev/mcp`
+- Discovery: `https://gymlog-api.bxedi.workers.dev/.well-known/oauth-protected-resource/mcp`
+- Authorization Server: `https://gymlog-api.bxedi.workers.dev/api/auth`
 - Scopes: `gymlog:read`, `gymlog:write` (плюс `offline_access` для refresh token)
 - MCP Inspector: вставьте `/mcp`, пройдите OAuth, вызовите `get_exercise_facets`.
 
@@ -172,7 +199,7 @@ union-правила и ограничения — [`docs/sync.md`](./docs/sync.
 
 ```bash
 cd server
-npm typecheck
+npm run typecheck
 npm test
 ```
 
@@ -206,13 +233,13 @@ npm test
 ## Скрипты
 
 ```bash
-npm typecheck
+npm run typecheck
 npm test
-npm dev
-npm deploy
-npm db:migrate:local
-npm db:migrate:remote
-npm seed
-npm seed:remote
-npm auth:generate   # пересобрать migrations/0001_better_auth.sql
+npm run dev
+npm run deploy
+npm run db:migrate:local
+npm run db:migrate:remote
+npm run seed
+npm run seed:remote
+npm run auth:generate   # пересобрать migrations/0001_better_auth.sql
 ```

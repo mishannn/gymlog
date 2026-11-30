@@ -9,7 +9,7 @@ Sync — full-state union между SPA (Dexie/IndexedDB) и D1. Никаких
 SPA — публичный OAuth-клиент `gymlog-spa` (PKCE, без client secret).
 
 1. SPA открывает
-   `https://<api-host>/api/auth/oauth2/authorize` с параметрами
+   `https://gymlog-api.bxedi.workers.dev/api/auth/oauth2/authorize` с параметрами
    `client_id`, `redirect_uri`, `response_type=code`, `state`,
    `code_challenge`, `code_challenge_method=S256`,
    `scope=gymlog:read gymlog:write offline_access` и **`resource=<API_RESOURCE>`**.
@@ -23,7 +23,7 @@ SPA — публичный OAuth-клиент `gymlog-spa` (PKCE, без client 
    в IndexedDB (`db.settings`, ключ `sync.auth`), авто-refresh через
    `POST /api/auth/spa/refresh`.
 4. Sync-запросы: `Authorization: Bearer <access token>`, `credentials: omit`,
-   без cookies. Audience должна быть `API_RESOURCE` (`https://<api-host>/api`);
+   без cookies. Audience должна быть `API_RESOURCE` (`https://gymlog-api.bxedi.workers.dev/api`);
    MCP-токен для sync не подходит.
 
 ## API
@@ -168,10 +168,10 @@ soft-deleted (`deletedAt` / `deleted_at`), чтобы SPA мог скрыват�
 
 ```bash
 # получить токен SPA-клиентом через OAuth (resource=API_RESOURCE)
-curl -s https://api.example.com/api/sync \
+curl -s https://gymlog-api.bxedi.workers.dev/api/sync \
   -H "Authorization: Bearer $API_TOKEN"
 
-curl -s -X POST https://api.example.com/api/sync \
+curl -s -X POST https://gymlog-api.bxedi.workers.dev/api/sync \
   -H "Authorization: Bearer $API_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{"workouts":[],"customExercises":[]}'
