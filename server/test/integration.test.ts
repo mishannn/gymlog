@@ -1,0 +1,720 @@
+import { applyD1Migrations, env, SELF } from "cloudflare:test";
+import { beforeAll, describe, expect, it } from "vitest";
+import { createDb } from "../src/db";
+import { KNOWN_TARGETS, seedDataset, seedReference } from "../src/catalog/seed";
+import type { DatasetExercise } from "../src/catalog/reference";
+
+const BASE = "https://example.com";
+const REDIRECT = "https://mishannn.github.io/gymlog/oauth/callback";
+
+const dataset: DatasetExercise[] = [
+  {
+    id: "0001",
+    name: "3/4 sit-up",
+    name_ru: "Скручивания 3/4",
+    category: "waist",
+    equipment: "body weight",
+    target: "abs",
+    muscle_group: "hip flexors",
+    secondary_muscles: ["hip flexors", "lower back"],
+    steps_ru: ["Лечь", "Подняться"],
+    image: "images/0001.jpg",
+    gif: "videos/0001.gif",
+    attribution: "test",
+  },
+  {
+    id: "0025",
+    name: "barbell bench press",
+    name_ru: "Жим штанги лёжа",
+    category: "chest",
+    equipment: "barbell",
+    target: "pectorals",
+    muscle_group: "pectorals",
+    secondary_muscles: ["triceps", "delts"],
+    steps_ru: ["Лечь", "Жать"],
+    image: "images/0025.jpg",
+    gif: "videos/0025.gif",
+    attribution: "test",
+  },
+  {
+    id: "0043",
+    name: "barbell full squat",
+    name_ru: "Приседания со штангой",
+    category: "upper legs",
+    equipment: "barbell",
+    target: "glutes",
+    muscle_group: "glutes",
+    secondary_muscles: ["quads", "hamstrings"],
+    steps_ru: ["Встать", "Присесть"],
+    image: "images/0043.jpg",
+    gif: "videos/0043.gif",
+    attribution: "test",
+  },
+  {
+    id: "0100",
+    name: "dumbbell bench press",
+    name_ru: "Жим гантелей лёжа",
+    category: "chest",
+    equipment: "dumbbell",
+    target: "pectorals",
+    muscle_group: "pectorals",
+    secondary_muscles: ["triceps", "delts"],
+    steps_ru: ["Лечь", "Жать"],
+    image: "images/0100.jpg",
+    gif: "videos/0100.gif",
+    attribution: "test",
+  },
+  {
+    id: "0200",
+    name: "barbell romanian deadlift",
+    name_ru: "Румынская тяга",
+    category: "upper legs",
+    equipment: "barbell",
+    target: "hamstrings",
+    muscle_group: "hamstrings",
+    secondary_muscles: ["glutes"],
+    steps_ru: ["Взять", "Тянуть"],
+    image: "images/0200.jpg",
+    gif: "videos/0200.gif",
+    attribution: "test",
+  },
+];
+
+function cookieHeader(response: Response) {
+  return response.headers
+    .getSetCookie()
+    .map((value) => value.split(";")[0])
+    .join("; ");
+}
+
+function htmlValue(html: string, name: string) {
+  const match = html.match(new RegExp(`name="${name}" value="([^"]*)"`));
+  if (!match) throw new Error(`no ${name} in consent page`);
+  return match[1]!.replaceAll("&amp;", "&").replaceAll("&quot;", '"');
+}
+
+function b64url(bytes: Uint8Array) {
+  let value = "";
+  for (const byte of bytes) value += String.fromCharCode(byte);
+  return btoa(value).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+function randomVerifier() {
+  const bytes = new Uint8Array(32);
+  crypto.getRandomValues(bytes);
+  return b64url(bytes);
+}
+
+async function challengeFor(verifier: string) {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier));
+  return b64url(new Uint8Array(digest));
+}
+
+async function signIn(email: string, password: string) {
+  const response = await SELF.fetch(`${BASE}/api/auth/sign-in/email`, {
+    method: "POST",
+    headers: { "content-type": "application/json", origin: BASE },
+    body: JSON.stringify({ email, password }),
+  });
+  expect(response.status).toBe(200);
+  return cookieHeader(response);
+}
+
+async function oauthToken(cookie: string, resource: string, scope = "gymlog:read gymlog:write offline_access") {
+  const verifier = randomVerifier();
+  const challenge = await challengeFor(verifier);
+  const state = crypto.randomUUID();
+  const authorize = new URL(`${BASE}/api/auth/oauth2/authorize`);
+  authorize.searchParams.set("client_id", "gymlog-spa");
+  authorize.searchParams.set("redirect_uri", REDIRECT);
+  authorize.searchParams.set("response_type", "code");
+  authorize.searchParams.set("scope", scope);
+  authorize.searchParams.set("state", state);
+  authorize.searchParams.set("code_challenge", challenge);
+  authorize.searchParams.set("code_challenge_method", "S256");
+  authorize.searchParams.set("resource", resource);
+
+  let response = await SELF.fetch(authorize, {
+    headers: { cookie, accept: "text/html" },
+    redirect: "manual",
+  });
+  let location = response.headers.get("location");
+  if (!location) {
+    const payload = (await response.json()) as { url?: string };
+    location = payload.url ?? null;
+  }
+  expect(location).toBeTruthy();
+
+  let code: string | null = null;
+  if (location!.startsWith(REDIRECT)) {
+    code = new URL(location!).searchParams.get("code");
+  } else {
+    const consentUrl = new URL(location!, BASE);
+    const page = await SELF.fetch(consentUrl, {
+      headers: { cookie, accept: "text/html" },
+      redirect: "manual",
+    });
+    expect(page.status).toBe(200);
+    const html = await page.text();
+    const csrf = htmlValue(html, "csrf");
+    const oauthQuery = htmlValue(html, "oauth_query");
+    const csrfCookie = cookieHeader(page);
+    const consent = await SELF.fetch(`${BASE}/consent`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/x-www-form-urlencoded",
+        cookie: `${cookie}; ${csrfCookie}`,
+        origin: BASE,
+      },
+      body: new URLSearchParams({ csrf, oauth_query: oauthQuery, decision: "allow" }),
+      redirect: "manual",
+    });
+    expect(consent.status).toBe(302);
+    const redirect = consent.headers.get("location");
+    expect(redirect).toBeTruthy();
+    code = new URL(redirect!).searchParams.get("code");
+  }
+  expect(code).toBeTruthy();
+
+  const token = await SELF.fetch(`${BASE}/api/auth/oauth2/token`, {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({
+      grant_type: "authorization_code",
+      code: code!,
+      code_verifier: verifier,
+      client_id: "gymlog-spa",
+      redirect_uri: REDIRECT,
+      resource,
+    }),
+  });
+  expect(token.status).toBe(200);
+  const payload = (await token.json()) as {
+    access_token: string;
+    refresh_token: string;
+    scope: string;
+  };
+  expect(payload.access_token.split(".")).toHaveLength(3);
+  return payload;
+}
+
+let mcpId = 1;
+async function mcpCall(token: string, method: string, params?: unknown) {
+  const response = await SELF.fetch(`${BASE}/mcp`, {
+    method: "POST",
+    headers: {
+      authorization: `Bearer ${token}`,
+      "content-type": "application/json",
+      accept: "application/json, text/event-stream",
+    },
+    body: JSON.stringify({ jsonrpc: "2.0", id: mcpId++, method, params }),
+  });
+  const text = await response.text();
+  const data = text
+    .split("\n")
+    .filter((line: string) => line.startsWith("data: "))
+    .at(-1);
+  const payload = JSON.parse(data ? data.slice(6) : text) as {
+    result?: { tools?: Array<{ name: string }>; structuredContent?: Record<string, unknown> };
+    error?: { message: string };
+  };
+  return { status: response.status, payload };
+}
+
+async function tool(token: string, name: string, args: Record<string, unknown>) {
+  const response = await mcpCall(token, "tools/call", { name, arguments: args });
+  expect(response.status).toBe(200);
+  return response.payload.result?.structuredContent as Record<string, any>;
+}
+
+async function api(token: string, path: string, init?: RequestInit) {
+  return SELF.fetch(`${BASE}${path}`, {
+    ...init,
+    headers: {
+      authorization: `Bearer ${token}`,
+      "content-type": "application/json",
+      ...(init?.headers ?? {}),
+    },
+  });
+}
+
+let adminCookie = "";
+let userACookie = "";
+let userBCookie = "";
+let userAToken = "";
+let userARefreshToken = "";
+let userBToken = "";
+let userBMcpToken = "";
+let userAReadOnlyToken = "";
+let userBId = "";
+let loggedWorkoutId = "";
+
+beforeAll(async () => {
+  await applyD1Migrations(env.DB, env.TEST_MIGRATIONS);
+  const db = createDb(env.DB);
+  await seedReference(db, KNOWN_TARGETS);
+  await seedDataset(db, dataset);
+
+  const bootstrap = await SELF.fetch(`${BASE}/admin/bootstrap`, {
+    method: "POST",
+    headers: { "content-type": "application/json", "X-Bootstrap-Token": "test-bootstrap-token" },
+    body: JSON.stringify({ email: "admin@example.com", password: "password12345", name: "Admin" }),
+  });
+  expect(bootstrap.status).toBe(201);
+
+  adminCookie = await signIn("admin@example.com", "password12345");
+  const createA = await SELF.fetch(`${BASE}/admin/users`, {
+    method: "POST",
+    headers: { "content-type": "application/json", cookie: adminCookie },
+    body: JSON.stringify({ email: "a@example.com", password: "password12345", name: "A" }),
+  });
+  expect(createA.status).toBe(201);
+  const createB = await SELF.fetch(`${BASE}/admin/users`, {
+    method: "POST",
+    headers: { "content-type": "application/json", cookie: adminCookie },
+    body: JSON.stringify({ email: "b@example.com", password: "password12345", name: "B" }),
+  });
+  expect(createB.status).toBe(201);
+  userBId = ((await createB.json()) as { user: { id: string } }).user.id;
+
+  const client = await SELF.fetch(`${BASE}/admin/oauth-clients`, {
+    method: "POST",
+    headers: { "content-type": "application/json", cookie: adminCookie },
+    body: JSON.stringify({
+      clientId: "gymlog-spa",
+      name: "Gymlog SPA",
+      redirectUris: [REDIRECT],
+    }),
+  });
+  expect(client.status).toBe(200);
+
+  userACookie = await signIn("a@example.com", "password12345");
+  userBCookie = await signIn("b@example.com", "password12345");
+  const aMcp = await oauthToken(userACookie, `${BASE}/mcp`);
+  userAToken = aMcp.access_token;
+  userARefreshToken = aMcp.refresh_token;
+  userBToken = (await oauthToken(userBCookie, `${BASE}/api`)).access_token;
+  userBMcpToken = (await oauthToken(userBCookie, `${BASE}/mcp`)).access_token;
+  userAReadOnlyToken = (await oauthToken(userACookie, `${BASE}/mcp`, "gymlog:read")).access_token;
+});
+
+describe("admin and OAuth", () => {
+  it("does not allow a second bootstrap", async () => {
+    const response = await SELF.fetch(`${BASE}/admin/bootstrap`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "X-Bootstrap-Token": "test-bootstrap-token" },
+      body: JSON.stringify({ email: "x@example.com", password: "password12345", name: "X" }),
+    });
+    expect(response.status).toBe(409);
+  });
+
+  it("hides admin routes from a normal user", async () => {
+    const response = await SELF.fetch(`${BASE}/admin/users`, { headers: { cookie: userBCookie } });
+    expect(response.status).toBe(403);
+  });
+
+  it("rejects a write tool with insufficient scope", async () => {
+    const response = await mcpCall(userAReadOnlyToken, "tools/call", {
+      name: "log_workout",
+      arguments: {
+        request_id: "read-only-1",
+        exercises: [{ exercise: "Жим штанги лёжа", sets: [{ weight: 50, reps: 5 }] }],
+      },
+    });
+    expect(response.status).toBe(403);
+  });
+
+  it("refreshes an SPA session through the Worker", async () => {
+    const response = await SELF.fetch(`${BASE}/api/auth/spa/refresh`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ refresh_token: userARefreshToken, client_id: "gymlog-spa" }),
+    });
+    expect(response.status).toBe(200);
+    const payload = (await response.json()) as { access_token?: string; refresh_token?: string };
+    expect(payload.access_token?.split(".")).toHaveLength(3);
+    expect(payload.refresh_token).toBeTruthy();
+  });
+
+  it("enforces audience separation", async () => {
+    const response = await api(userAToken, "/api/sync");
+    expect(response.status).toBe(401);
+  });
+});
+
+describe("MCP vocabulary and reads", () => {
+  it("lists tools", async () => {
+    const response = await mcpCall(userAToken, "tools/list", {});
+    expect(response.status).toBe(200);
+    const names = response.payload.result?.tools?.map((tool) => tool.name) ?? [];
+    expect(names).toEqual(
+      expect.arrayContaining([
+        "get_exercise_facets",
+        "search_exercises",
+        "log_workout",
+        "get_week_summary",
+        "delete_workout",
+        "undo_last_change",
+      ]),
+    );
+  });
+
+  it("returns the complete facet dictionary with counts", async () => {
+    const facets = await tool(userAToken, "get_exercise_facets", {});
+    expect(facets.muscle_groups).toHaveLength(11);
+    expect(facets.equipment).toHaveLength(28);
+    expect(facets.categories).toHaveLength(10);
+    expect(facets.targets).toHaveLength(19);
+    const quads = facets.muscle_groups.find((item: { id: string }) => item.id === "quads");
+    expect(quads.exercise_count).toBeGreaterThan(0);
+  });
+
+  it("accepts both id and Russian label in search", async () => {
+    const byId = await tool(userAToken, "search_exercises", {
+      muscle_group: "quads",
+      equipment: "barbell",
+    });
+    const byLabel = await tool(userAToken, "search_exercises", {
+      muscle_group: "Квадрицепсы",
+      equipment: "Штанга",
+    });
+    expect(byId.items.map((item: { id: string }) => item.id)).toEqual(
+      byLabel.items.map((item: { id: string }) => item.id),
+    );
+    expect(byId.items.map((item: { id: string }) => item.id)).toContain("ds-0043");
+  });
+
+  it("returns a full exercise card and tolerates a typo", async () => {
+    const card = await tool(userAToken, "get_exercise", { name: "Жим штанги лёжа" });
+    expect(card.ok).toBe(true);
+    expect(card.exercise.instructions_ru.length).toBeGreaterThan(0);
+    expect(card.exercise.media_url).toContain("videos/0025");
+    expect(card.exercise.aliases.length).toBeGreaterThan(0);
+
+    const typo = await tool(userAToken, "get_exercise", { name: "Жим штанг лежа" });
+    expect(typo.ok).toBe(true);
+    expect(typo.exercise.id).toBe("ds-0025");
+  });
+
+  it("writes a workout and replays the same request_id", async () => {
+    const first = await tool(userAToken, "log_workout", {
+      request_id: "test-log-1",
+      date: "2026-11-30",
+      note: "первая",
+      exercises: [
+        {
+          exercise: "Жим штанги лёжа",
+          sets: [
+            { weight: 80, reps: 5 },
+            { weight: 80, reps: 5 },
+          ],
+        },
+      ],
+    });
+    expect(first.ok).toBe(true);
+    expect(first.duplicate).toBe(false);
+    loggedWorkoutId = first.workout.workout.id;
+    const second = await tool(userAToken, "log_workout", {
+      request_id: "test-log-1",
+      date: "2026-11-30",
+      note: "первая",
+      exercises: [{ exercise: "Жим штанги лёжа", sets: [{ weight: 80, reps: 5 }] }],
+    });
+    expect(second.duplicate).toBe(true);
+    expect(second.workout.workout.id).toBe(loggedWorkoutId);
+  });
+
+  it("returns aggregates and ExerciseRef metadata in history", async () => {
+    const summary = await tool(userAToken, "get_week_summary", {
+      from: "2026-11-30",
+      to: "2026-12-01",
+    });
+    expect(summary.workouts).toBe(1);
+    expect(summary.sets).toBe(2);
+    expect(summary.volume).toBe(800);
+    expect(summary.by_muscle_group[0]).toMatchObject({ id: "chest", label_ru: "Грудь" });
+
+    const history = await tool(userAToken, "get_exercise_history", {
+      exercise: "Жим штанги лёжа",
+    });
+    expect(history.exercise.primary_muscle_group.label_ru).toBe("Грудь");
+    expect(history.exercise.equipment.label_ru).toBe("Штанга");
+    expect(history.sessions).toHaveLength(1);
+    expect(history.stats.pr).toBe(80);
+
+    const workout = await tool(userAToken, "get_workout", { id: loggedWorkoutId });
+    expect(workout.workout.workout.id).toBe(loggedWorkoutId);
+    expect(workout.workout.exercises[0].exercise.primary_muscle_group.label_ru).toBe("Грудь");
+    expect(workout.workout.exercises[0].exercise.equipment.label_ru).toBe("Штанга");
+    expect(workout.workout.exercises[0].volume).toBe(800);
+
+    const list = await tool(userAToken, "list_workouts", { from: "2026-11-30", to: "2026-11-30" });
+    expect(list.items).toHaveLength(1);
+    expect(list.items[0].exercises[0].id).toBe("ds-0025");
+
+    const card = await tool(userAToken, "get_exercise", { name: "Жим штанги лёжа" });
+    expect(card.exercise.pr).toBe(80);
+    expect(card.exercise.e1rm).toBeGreaterThan(90);
+  });
+});
+
+describe("negative MCP cases", () => {
+  it("asks for clarification instead of guessing on «Жим»", async () => {
+    const result = await tool(userAToken, "log_workout", {
+      request_id: "ambiguous-1",
+      exercises: [{ exercise: "Жим", sets: [{ weight: 50, reps: 5 }] }],
+    });
+    expect(result.ok).toBe(false);
+    expect(result.error.code).toBe("AMBIGUOUS_EXERCISE");
+    expect(result.candidates.length).toBeGreaterThan(1);
+    expect(result.candidates[0].primary_muscle_group.label_ru).toBeTruthy();
+  });
+
+  it("does not leak another user's workout", async () => {
+    const result = await tool(userBMcpToken, "get_workout", { id: loggedWorkoutId });
+    expect(result.ok).toBe(false);
+    expect(result.error.code).toBe("WORKOUT_NOT_FOUND");
+  });
+
+  it("rejects an expired confirm token", async () => {
+    const preview = await tool(userAToken, "delete_workout", {
+      request_id: "delete-preview-1",
+      workout_id: loggedWorkoutId,
+    });
+    expect(preview.requires_confirmation).toBe(true);
+    await env.DB.prepare("UPDATE pending_actions SET expires_at = ? WHERE id = ?")
+      .bind(Date.now() - 1000, preview.confirm_token)
+      .run();
+    const result = await tool(userAToken, "delete_workout", {
+      request_id: "delete-expired-1",
+      workout_id: loggedWorkoutId,
+      confirm_token: preview.confirm_token,
+    });
+    expect(result.ok).toBe(false);
+    expect(result.error.code).toBe("CONFIRM_EXPIRED");
+  });
+});
+
+describe("destructive flow and undo", () => {
+  it("deletes only after confirmation and undo restores the workout", async () => {
+    const preview = await tool(userAToken, "delete_workout", {
+      request_id: "delete-preview-2",
+      workout_id: loggedWorkoutId,
+    });
+    const deleted = await tool(userAToken, "delete_workout", {
+      request_id: "delete-exec-2",
+      workout_id: loggedWorkoutId,
+      confirm_token: preview.confirm_token,
+    });
+    expect(deleted.ok).toBe(true);
+    const gone = await tool(userAToken, "get_workout", { id: loggedWorkoutId });
+    expect(gone.ok).toBe(false);
+
+    const undone = await tool(userAToken, "undo_last_change", { request_id: "undo-1" });
+    expect(undone.ok).toBe(true);
+    expect(undone.undone_tool).toBe("delete_workout");
+    const restored = await tool(userAToken, "get_workout", { id: loggedWorkoutId });
+    expect(restored.ok).toBe(true);
+    expect(restored.workout.workout.id).toBe(loggedWorkoutId);
+  });
+});
+
+describe("sync union", () => {
+  it("unions workouts, sets, notes and set-id collisions without losing data", async () => {
+    const workoutId = "11111111-1111-4111-8111-111111111111";
+    const first = await api(userBToken, "/api/sync", {
+      method: "POST",
+      body: JSON.stringify({
+        workouts: [
+          {
+            workout: {
+              id: workoutId,
+              date: "2026-11-29",
+              note: "first",
+              createdAt: 1,
+              updatedAt: 1,
+            },
+            exercises: [
+              {
+                id: "entry-1",
+                exerciseId: "ds-0025",
+                position: 1,
+                sets: [
+                  {
+                    id: "set-1",
+                    position: 1,
+                    weight: 80,
+                    reps: 5,
+                    createdAt: 1,
+                    updatedAt: 1,
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      }),
+    });
+    expect(first.status).toBe(200);
+    let state = (await first.json()) as any;
+    expect(state.workouts).toHaveLength(1);
+    expect(state.workouts[0].exercises[0].sets).toHaveLength(1);
+
+    const second = await api(userBToken, "/api/sync", {
+      method: "POST",
+      body: JSON.stringify({
+        workouts: [
+          {
+            workout: {
+              id: workoutId,
+              date: "2026-11-29",
+              note: "second",
+              createdAt: 1,
+              updatedAt: 2,
+            },
+            exercises: [
+              {
+                id: "entry-1",
+                exerciseId: "ds-0025",
+                position: 1,
+                sets: [
+                  {
+                    id: "set-2",
+                    position: 2,
+                    weight: 85,
+                    reps: 5,
+                    createdAt: 2,
+                    updatedAt: 2,
+                  },
+                  {
+                    id: "set-1",
+                    position: 1,
+                    weight: 82.5,
+                    reps: 5,
+                    createdAt: 2,
+                    updatedAt: 2,
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      }),
+    });
+    expect(second.status).toBe(200);
+    state = (await second.json()) as any;
+    const sets = state.workouts[0].exercises[0].sets;
+    expect(sets).toHaveLength(3);
+    expect(sets.find((set: any) => set.id === "set-1").weight).toBe(80);
+    expect(sets.some((set: any) => set.weight === 82.5 && set.id !== "set-1")).toBe(true);
+    expect(state.workouts[0].workout.note).toContain("---");
+
+    const beforeRepeat = sets.length;
+    const repeat = await api(userBToken, "/api/sync", {
+      method: "POST",
+      body: JSON.stringify({
+        workouts: [
+          {
+            workout: {
+              id: workoutId,
+              date: "2026-11-29",
+              note: "second",
+              createdAt: 1,
+              updatedAt: 2,
+            },
+            exercises: [
+              {
+                id: "entry-1",
+                exerciseId: "ds-0025",
+                position: 1,
+                sets: [
+                  {
+                    id: "set-2",
+                    position: 2,
+                    weight: 85,
+                    reps: 5,
+                    createdAt: 2,
+                    updatedAt: 2,
+                  },
+                  {
+                    id: "set-1",
+                    position: 1,
+                    weight: 82.5,
+                    reps: 5,
+                    createdAt: 2,
+                    updatedAt: 2,
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      }),
+    });
+    expect(repeat.status).toBe(200);
+    const repeated = (await repeat.json()) as any;
+    expect(repeated.workouts[0].exercises[0].sets).toHaveLength(beforeRepeat);
+
+    const get = await api(userBToken, "/api/sync");
+    expect(get.status).toBe(200);
+    const fetched = (await get.json()) as any;
+    expect(fetched.workouts[0].exercises[0].exercise.primary_muscle_group.label_ru).toBe("Грудь");
+  });
+
+  it("keeps both custom exercise versions when the name changes", async () => {
+    const first = await api(userBToken, "/api/sync", {
+      method: "POST",
+      body: JSON.stringify({
+        workouts: [],
+        customExercises: [
+          {
+            id: "custom-1",
+            name: "My Press",
+            nameRu: "Мой жим",
+            category: "chest",
+            equipment: "barbell",
+            target: "pectorals",
+            muscleGroup: "chest",
+            secondaryMuscles: [],
+            instructionStepsRu: ["step"],
+            isActive: true,
+            createdAt: 1,
+            updatedAt: 1,
+          },
+        ],
+      }),
+    });
+    expect(first.status).toBe(200);
+    const second = await api(userBToken, "/api/sync", {
+      method: "POST",
+      body: JSON.stringify({
+        workouts: [],
+        customExercises: [
+          {
+            id: "custom-1",
+            name: "Other Press",
+            nameRu: "Другой жим",
+            category: "chest",
+            equipment: "barbell",
+            target: "pectorals",
+            muscleGroup: "chest",
+            secondaryMuscles: [],
+            instructionStepsRu: ["step"],
+            isActive: true,
+            createdAt: 2,
+            updatedAt: 2,
+          },
+        ],
+      }),
+    });
+    expect(second.status).toBe(200);
+    const state = (await second.json()) as any;
+    const names = state.customExercises.map((item: any) => item.name).sort();
+    expect(names).toEqual(["My Press", "Other Press"]);
+  });
+
+  it("does not expose one user's sync state to another", async () => {
+    const other = await api(userAToken.replace("x", "y"), "/api/sync");
+    expect([401, 403]).toContain(other.status);
+  });
+});

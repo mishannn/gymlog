@@ -1,6 +1,18 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ChevronRight, Download, Info, RotateCcw, Sparkles, Upload } from 'lucide-react';
+import {
+  AlertTriangle,
+  ChevronRight,
+  Cloud,
+  Download,
+  Info,
+  LogIn,
+  LogOut,
+  RefreshCw,
+  RotateCcw,
+  Sparkles,
+  Upload,
+} from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
@@ -9,18 +21,60 @@ import { generateDemoData } from '../lib/demo';
 import { clearAllData } from '../lib/db';
 import { downloadCsvFile } from '../lib/csv';
 import { exportWorkoutsCsv } from '../lib/transfer';
-import { plural } from '../lib/utils';
+import { formatDate, plural } from '../lib/utils';
+import { beginLogin } from '../lib/sync/oauth';
+import { logoutSync, syncNow } from '../lib/sync/engine';
+import { syncStatusLabel, useSyncStatus } from '../lib/sync/status';
+
+const SYNC_DOT: Record<string, string> = {
+  'signed-out': 'bg-line-strong',
+  syncing: 'bg-warn animate-pulse',
+  synced: 'bg-brand',
+  offline: 'bg-quiet',
+  error: 'bg-danger',
+};
 
 export function SettingsPage() {
   const exercises = useAllExercisesIncludingHidden();
   const workoutCount = useWorkoutCount();
+  const sync = useSyncStatus();
   const [demoOpen, setDemoOpen] = useState(false);
   const [resetOpen, setResetOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [exporting, setExporting] = useState(false);
+  const [authBusy, setAuthBusy] = useState(false);
 
   const customCount = exercises?.filter((exercise) => exercise.source === 'custom').length ?? 0;
   const totalCount = exercises?.length ?? 0;
+  const signedIn = sync.status !== 'signed-out';
+  const syncing = sync.status === 'syncing';
+
+  const handleLogin = () => {
+    try {
+      setAuthBusy(true);
+      beginLogin('/settings');
+    } catch (error) {
+      setAuthBusy(false);
+      toast.error(error instanceof Error ? error.message : 'Не удалось начать вход.');
+    }
+  };
+
+  const handleLogout = async () => {
+    setAuthBusy(true);
+    try {
+      await logoutSync();
+      toast.success('Синхронизация отключена.');
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
+  const lastSyncLabel = sync.lastSyncAt
+    ? `${formatDate(sync.lastSyncAt, 'short')}, ${new Date(sync.lastSyncAt).toLocaleTimeString('ru-RU', {
+        hour: '2-digit',
+        minute: '2-digit',
+      })}`
+    : 'ещё не было';
 
   const handleExport = async () => {
     if (exporting) return;
@@ -88,6 +142,78 @@ export function SettingsPage() {
             <ChevronRight size={16} />
           </span>
         </Link>
+      </section>
+
+      <section className="rounded-2xl border border-line bg-panel p-4">
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2 text-sm font-semibold">
+            <Cloud size={15} className="text-brand" />
+            Синхронизация
+          </div>
+          {sync.configured && (
+            <span className="flex items-center gap-1.5 text-xs font-medium text-quiet">
+              <span className={`h-2 w-2 rounded-full ${SYNC_DOT[sync.status]}`} />
+              {syncStatusLabel(sync.status)}
+            </span>
+          )}
+        </div>
+
+        {!sync.configured ? (
+          <p className="mt-2 text-xs leading-relaxed text-quiet">
+            Не настроена: в сборке не задан <code className="text-ink">VITE_API_URL</code>. Данные
+            остаются только в этом браузере.
+          </p>
+        ) : !signedIn ? (
+          <>
+            <p className="mt-2 text-xs leading-relaxed text-quiet">
+              Войдите, чтобы держать тренировки на сервере и открывать их через MCP. Локальные
+              данные останутся в браузере.
+            </p>
+            {sync.error && (
+              <p className="mt-2 flex items-start gap-1.5 text-xs leading-relaxed text-danger">
+                <AlertTriangle size={13} className="mt-0.5 shrink-0" />
+                {sync.error}
+              </p>
+            )}
+            <Button className="mt-3 w-full" onClick={handleLogin} disabled={authBusy}>
+              <LogIn size={15} />
+              Войти
+            </Button>
+          </>
+        ) : (
+          <>
+            <p className="mt-2 text-xs leading-relaxed text-quiet tnum">
+              {sync.user?.email ? `${sync.user.email} · ` : ''}
+              Последняя синхронизация: {lastSyncLabel}
+            </p>
+            {sync.error && (
+              <p className="mt-2 flex items-start gap-1.5 text-xs leading-relaxed text-danger">
+                <AlertTriangle size={13} className="mt-0.5 shrink-0" />
+                {sync.error}
+              </p>
+            )}
+            <div className="mt-3 grid grid-cols-2 gap-2">
+              <Button
+                variant="secondary"
+                className="w-full"
+                onClick={() => void syncNow()}
+                disabled={syncing}
+              >
+                <RefreshCw size={15} className={syncing ? 'animate-spin' : undefined} />
+                {syncing ? 'Синхронизируем…' : 'Синхронизировать'}
+              </Button>
+              <Button
+                variant="secondary"
+                className="w-full"
+                onClick={() => void handleLogout()}
+                disabled={authBusy}
+              >
+                <LogOut size={15} />
+                Выйти
+              </Button>
+            </div>
+          </>
+        )}
       </section>
 
       <section className="rounded-2xl border border-line bg-panel p-4">

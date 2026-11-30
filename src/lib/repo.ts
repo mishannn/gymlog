@@ -2,6 +2,7 @@ import { db } from './db';
 import { buildSearchText } from './aliases';
 import type { Exercise, Workout, WorkoutExercise, WorkoutSet } from './types';
 import { todayKey } from './utils';
+import { recordLocalDeletes } from './sync/engine';
 
 export async function createWorkout(date = todayKey()): Promise<string> {
   const now = Date.now();
@@ -82,16 +83,20 @@ export async function updateSet(setId: string, weight: number, reps: number) {
 
 export async function deleteSet(setId: string) {
   await db.sets.delete(setId);
+  await recordLocalDeletes({ setIds: [setId] });
 }
 
 export async function removeExerciseFromWorkout(workoutId: string, exerciseId: string) {
+  let removedSetIds: string[] = [];
   await db.transaction('rw', [db.workoutExercises, db.sets], async () => {
     const entries = await db.workoutExercises.where('workoutId').equals(workoutId).toArray();
     const entry = entries.find((item) => item.exerciseId === exerciseId);
     if (entry) await db.workoutExercises.delete(entry.id);
     const sets = await db.sets.where('[workoutId+exerciseId]').equals([workoutId, exerciseId]).toArray();
-    await db.sets.bulkDelete(sets.map((set) => set.id));
+    removedSetIds = sets.map((set) => set.id);
+    await db.sets.bulkDelete(removedSetIds);
   });
+  await recordLocalDeletes({ setIds: removedSetIds });
 }
 
 export async function updateWorkoutNote(workoutId: string, note: string) {
@@ -104,6 +109,7 @@ export async function deleteWorkout(workoutId: string) {
     await db.workoutExercises.where('workoutId').equals(workoutId).delete();
     await db.workouts.delete(workoutId);
   });
+  await recordLocalDeletes({ workoutIds: [workoutId] });
 }
 
 export interface CustomExerciseInput {

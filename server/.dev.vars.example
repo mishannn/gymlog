@@ -1,0 +1,13 @@
+# Copy to .dev.vars for local development (never commit .dev.vars).
+BETTER_AUTH_SECRET=replace-with-at-least-32-random-characters
+ADMIN_BOOTSTRAP_TOKEN=replace-with-a-long-random-bootstrap-token
+
+# Local defaults. Production must use stable HTTPS URLs:
+# BETTER_AUTH_URL=https://api.example.com
+# MCP_RESOURCE=https://api.example.com/mcp
+# API_RESOURCE=https://api.example.com/api
+# APP_ORIGIN=https://mishannn.github.io
+BETTER_AUTH_URL=http://localhost:8787
+MCP_RESOURCE=http://localhost:8787/mcp
+API_RESOURCE=http://localhost:8787/api
+APP_ORIGIN=http://localhost:5173

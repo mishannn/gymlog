@@ -2,6 +2,7 @@ import { NavLink, Outlet, useLocation } from 'react-router-dom';
 import { CalendarDays, Dumbbell, House, Settings, Target } from 'lucide-react';
 import { formatDate } from '../lib/utils';
 import { cn } from '../lib/utils';
+import { SyncStatus } from './SyncStatus';
 
 const NAV_ITEMS = [
   { to: '/', label: 'Сегодня', icon: House },
@@ -53,13 +54,19 @@ export function AppShell() {
             </NavLink>
           ))}
         </nav>
+        <div className="mt-auto pt-6">
+          <SyncStatus />
+        </div>
       </aside>
 
       <header className="sticky top-0 z-30 flex h-14 items-center justify-between border-b border-line bg-canvas/85 px-4 backdrop-blur md:hidden">
         <Brand />
-        <span className="text-xs font-medium capitalize text-quiet">
-          {formatDate(Date.now(), 'short')}
-        </span>
+        <div className="flex items-center gap-2">
+          <span className="text-xs font-medium capitalize text-quiet">
+            {formatDate(Date.now(), 'short')}
+          </span>
+          <SyncStatus compact />
+        </div>
       </header>
 
       <div className="md:pl-60">

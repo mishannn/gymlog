@@ -9,3 +9,6 @@ dist-ssr
 
 # Личные выгрузки тренировок
 gymlog-import-*.csv
+
+# Локальный токен Cloudflare для деплоя
+.cftoken

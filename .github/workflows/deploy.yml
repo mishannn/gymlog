@@ -28,6 +28,10 @@ jobs:
       - run: npm ci
 
       - run: npm run build
+        env:
+          # Без API_URL приложение собирается в локальном режиме без синка.
+          VITE_API_URL: ${{ vars.VITE_API_URL }}
+          VITE_OAUTH_CLIENT_ID: ${{ vars.VITE_OAUTH_CLIENT_ID }}
 
       # GitHub Pages has no SPA fallback: serve index.html for deep links too.
       - run: cp dist/index.html dist/404.html

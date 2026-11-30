@@ -1,0 +1,24 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "gymlog-api",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-08-04",
+  "compatibility_flags": ["nodejs_compat"],
+  "observability": {
+    "enabled": true
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "gymlog",
+      "database_id": "ac601885-b36f-4174-adfd-69f7c284126f",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "vars": {
+    "BETTER_AUTH_URL": "https://gymlog-api.bxedi.workers.dev",
+    "MCP_RESOURCE": "https://gymlog-api.bxedi.workers.dev/mcp",
+    "API_RESOURCE": "https://gymlog-api.bxedi.workers.dev/api",
+    "APP_ORIGIN": "https://mishannn.github.io"
+  }
+}

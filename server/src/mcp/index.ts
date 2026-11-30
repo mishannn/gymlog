@@ -1,0 +1,102 @@
+import { requireMcpAuth } from "@better-auth/mcp";
+import { createInsufficientScopeError } from "better-auth/oauth2";
+import { createMcpHandler, McpServer } from "@modelcontextprotocol/server";
+import type { GymlogAuth } from "../auth";
+import type { Env } from "../env";
+import { createDb } from "../db";
+import { registerGymlogTools, type ToolContext } from "./tools";
+import { MCP_SCOPES } from "../auth-options";
+
+const WRITE_TOOLS = new Set([
+  "log_workout",
+  "append_sets",
+  "update_set",
+  "delete_set",
+  "delete_workout",
+  "create_custom_exercise",
+  "set_profile",
+  "undo_last_change",
+]);
+
+async function requiredScopeForRequest(request: Request): Promise<string | null> {
+  if (request.method !== "POST") return null;
+  let body: unknown;
+  try {
+    body = await request.clone().json();
+  } catch {
+    return null;
+  }
+  const messages = Array.isArray(body) ? body : [body];
+  let needsRead = false;
+  for (const message of messages) {
+    if (!message || typeof message !== "object") continue;
+    const method = (message as { method?: unknown }).method;
+    if (method === "tools/list") needsRead = true;
+    if (method === "tools/call") {
+      const name = (message as { params?: { name?: unknown } }).params?.name;
+      if (typeof name === "string" && WRITE_TOOLS.has(name)) return "gymlog:write";
+      needsRead = true;
+    }
+  }
+  return needsRead ? "gymlog:read" : null;
+}
+
+export function createMcpRoute(auth: GymlogAuth, env: Env) {
+  const handler = createMcpHandler(
+    (requestContext) => {
+      const authInfo = requestContext.authInfo;
+      const userId = String(authInfo?.extra?.userId ?? "");
+      const db = createDb(env.DB);
+      const server = new McpServer(
+        { name: "gymlog", version: "0.1.0" },
+        {
+          instructions:
+            "Дневник тренировок Gymlog. Сначала get_exercise_facets или get_context, затем поиск и запись. Все write-инструменты требуют request_id.",
+        },
+      );
+      if (!userId) {
+        // The MCP endpoint never reaches the factory without verified auth.
+        throw new Error("MCP request without user identity");
+      }
+      const scopes = new Set(
+        authInfo?.scopes ?? String((authInfo?.extra?.scope as string | undefined) ?? "").split(" "),
+      );
+      const ctx: ToolContext = {
+        db,
+        userId,
+        clientId: authInfo?.clientId ?? null,
+        scopes,
+      };
+      registerGymlogTools(server, ctx);
+      return server;
+    },
+    { responseMode: "json", legacy: "stateless" },
+  );
+
+  return requireMcpAuth(
+    auth,
+    async (request, claims) => {
+      const scope = typeof claims.scope === "string" ? claims.scope.split(" ") : [];
+      const required = await requiredScopeForRequest(request);
+      if (required && !scope.includes(required)) {
+        throw createInsufficientScopeError(
+          [required],
+          `Missing required scope ${required}`,
+        );
+      }
+      return handler.fetch(request, {
+        authInfo: {
+          token: "",
+          clientId: String(claims.client_id ?? claims.azp ?? "unknown"),
+          scopes: scope,
+          expiresAt: typeof claims.exp === "number" ? claims.exp : undefined,
+          extra: { userId: claims.sub, scope, claims },
+        },
+      });
+    },
+    {
+      resource: env.MCP_RESOURCE,
+      challengeScopes: [...MCP_SCOPES],
+    },
+  );
+}

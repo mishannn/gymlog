@@ -13,6 +13,7 @@ import { ExercisesPage } from './pages/ExercisesPage';
 import { CoachPage } from './pages/CoachPage';
 import { ManagePage } from './pages/ManagePage';
 import { SettingsPage } from './pages/SettingsPage';
+import { OAuthCallbackPage } from './pages/OAuthCallbackPage';
 
 const ExerciseDetailPage = lazy(() =>
   import('./pages/ExerciseDetailPage').then((module) => ({ default: module.ExerciseDetailPage })),
@@ -91,6 +92,7 @@ export default function App() {
       <BrowserRouter basename={basename}>
         <ScrollToTop />
         <Routes>
+          <Route path="/oauth/callback" element={<OAuthCallbackPage />} />
           <Route element={<AppShell />}>
             <Route path="/" element={<HomePage />} />
             <Route path="/workout/:id" element={<WorkoutPage />} />
