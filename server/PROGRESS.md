@@ -43,8 +43,8 @@ id and Russian label, `log_workout`, duplicate `request_id`, week summary,
 exercise history with `label_ru`, cross-user isolation, ambiguous exercise,
 expired confirm token, delete + undo, sync union, set collision, note merge,
 repeat-push idempotency, custom exercise versions, insufficient-scope 403,
-SPA refresh route, API protected-resource metadata, CORS preflight, dynamic
-client registration for an OpenCode-style callback.
+SPA refresh route, API protected-resource metadata, CORS preflight, closed
+dynamic registration with an admin-created OpenCode client.
 
 ### Browser E2E (local, Playwright)
 

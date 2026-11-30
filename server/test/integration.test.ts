@@ -336,7 +336,7 @@ describe("admin and OAuth", () => {
     expect(payload.refresh_token).toBeTruthy();
   });
 
-  it("registers an OpenCode-style client and sends it to sign-in", async () => {
+  it("keeps open registration closed and uses an admin-created client", async () => {
     const redirect = "https://opencode.solamen.dev/api/mcp/oauth/gymlog/callback";
     const registration = await SELF.fetch(`${BASE}/api/auth/oauth2/register`, {
       method: "POST",
@@ -349,12 +349,21 @@ describe("admin and OAuth", () => {
         response_types: ["code"],
       }),
     });
-    expect(registration.status).toBe(201);
-    const client = (await registration.json()) as { client_id?: string };
-    expect(client.client_id).toBeTruthy();
+    expect(registration.status).toBe(403);
+
+    const created = await SELF.fetch(`${BASE}/admin/oauth-clients`, {
+      method: "POST",
+      headers: { "content-type": "application/json", cookie: adminCookie, origin: BASE },
+      body: JSON.stringify({
+        clientId: "opencode-web",
+        name: "OpenCode",
+        redirectUris: [redirect],
+      }),
+    });
+    expect(created.status).toBe(200);
 
     const authorize = new URL(`${BASE}/api/auth/oauth2/authorize`);
-    authorize.searchParams.set("client_id", client.client_id!);
+    authorize.searchParams.set("client_id", "opencode-web");
     authorize.searchParams.set("redirect_uri", redirect);
     authorize.searchParams.set("response_type", "code");
     authorize.searchParams.set("scope", "gymlog:read gymlog:write offline_access");
