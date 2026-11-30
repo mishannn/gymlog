@@ -53,4 +53,13 @@ jobs:
         run: npm run seed:remote
 
       - name: Deploy Worker
-        run: npx wrangler deploy
+        # Cloudflare API иногда отдаёт 503 на загрузке версии; три попытки.
+        run: |
+          for attempt in 1 2 3; do
+            if npx wrangler deploy; then
+              exit 0
+            fi
+            echo "Попытка $attempt не удалась, повтор через $((attempt * 15)) с"
+            sleep $((attempt * 15))
+          done
+          exit 1
