@@ -31,7 +31,7 @@ Phase 6/6: implementation, tests, docs, browser E2E and production deployment ar
 ```bash
 cd server
 npm run typecheck   # passes
-npm test        # 3 files, 34 tests, passes
+npm test        # 3 files, 36 tests, passes
 cd ..
 npm run typecheck         # passes
 npm run build             # passes
@@ -43,7 +43,8 @@ id and Russian label, `log_workout`, duplicate `request_id`, week summary,
 exercise history with `label_ru`, cross-user isolation, ambiguous exercise,
 expired confirm token, delete + undo, sync union, set collision, note merge,
 repeat-push idempotency, custom exercise versions, insufficient-scope 403,
-SPA refresh route, API protected-resource metadata, CORS preflight.
+SPA refresh route, API protected-resource metadata, CORS preflight, dynamic
+client registration for an OpenCode-style callback.
 
 ### Browser E2E (local, Playwright)
 

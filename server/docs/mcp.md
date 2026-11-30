@@ -182,6 +182,10 @@ curl -X POST https://gymlog-api.bxedi.workers.dev/mcp \
   автоматически, scope `gymlog:read`/`gymlog:write`.
 - **Claude / ChatGPT**: custom connector с URL `/mcp`. Логин и consent
   открываются на Worker (`/sign-in`, `/consent`); аккаунт создаёт админ.
-- CIMD включён; DCR по умолчанию выключен. Если конкретный клиент не умеет
-  CIMD, включите DCR точечно с ограничением scopes/redirect URI (см.
-  `auth-options.ts`).
+- **OpenCode**: `opencode mcp add gymlog --global --url https://gymlog-api.bxedi.workers.dev/mcp`,
+  затем `/mcps` → `gymlog` → Sign in.
+- CIMD включён: клиенты с loopback-callback представляются metadata-документом.
+  Для клиентов с фиксированным публичным callback (хостинговый OpenCode) включён
+  RFC 7591 DCR — регистрация проходит без сессии, но токен всё равно выдаётся
+  только после логина и согласия на `/consent`. Публичная регистрация
+  пользователей по-прежнему запрещена.

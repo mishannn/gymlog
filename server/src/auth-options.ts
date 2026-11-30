@@ -37,9 +37,13 @@ export function buildAuthPlugins(env: Pick<Env, "MCP_RESOURCE" | "API_RESOURCE">
       ],
       accessTokenExpiresIn: 60 * 60,
       refreshTokenExpiresIn: 30 * 24 * 60 * 60,
-      // Public registration is intentionally off. Clients are either the
-      // pre-registered SPA, CIMD clients, or explicitly allow-listed DCR.
-      allowDynamicClientRegistration: false,
+      // User sign-up stays closed (`disableSignUp`), but dynamic client
+      // registration is on: MCP clients whose callback is not a loopback URI
+      // (e.g. a hosted OpenCode at https://opencode.solamen.dev/...) cannot use
+      // CIMD, and OpenCode then falls back to RFC 7591. Every registration
+      // still ends at our /sign-in + /consent with the fixed scopes below.
+      allowDynamicClientRegistration: true,
+      allowUnauthenticatedClientRegistration: true,
       // Local development only: the SPA is a web client, and Web clients are
       // otherwise forbidden from loopback redirect URIs.
       allowInsecureRedirectUri: (url) =>

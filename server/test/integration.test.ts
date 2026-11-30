@@ -336,6 +336,38 @@ describe("admin and OAuth", () => {
     expect(payload.refresh_token).toBeTruthy();
   });
 
+  it("registers an OpenCode-style client and sends it to sign-in", async () => {
+    const redirect = "https://opencode.solamen.dev/api/mcp/oauth/gymlog/callback";
+    const registration = await SELF.fetch(`${BASE}/api/auth/oauth2/register`, {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: BASE },
+      body: JSON.stringify({
+        client_name: "OpenCode",
+        redirect_uris: [redirect],
+        token_endpoint_auth_method: "none",
+        grant_types: ["authorization_code", "refresh_token"],
+        response_types: ["code"],
+      }),
+    });
+    expect(registration.status).toBe(201);
+    const client = (await registration.json()) as { client_id?: string };
+    expect(client.client_id).toBeTruthy();
+
+    const authorize = new URL(`${BASE}/api/auth/oauth2/authorize`);
+    authorize.searchParams.set("client_id", client.client_id!);
+    authorize.searchParams.set("redirect_uri", redirect);
+    authorize.searchParams.set("response_type", "code");
+    authorize.searchParams.set("scope", "gymlog:read gymlog:write offline_access");
+    authorize.searchParams.set("state", "opencode-state");
+    authorize.searchParams.set("code_challenge", await challengeFor(randomVerifier()));
+    authorize.searchParams.set("code_challenge_method", "S256");
+    authorize.searchParams.set("resource", `${BASE}/mcp`);
+
+    const response = await SELF.fetch(authorize, { redirect: "manual" });
+    expect(response.status).toBe(302);
+    expect(response.headers.get("location")).toContain("/sign-in?");
+  });
+
   it("enforces audience separation", async () => {
     const response = await api(userAToken, "/api/sync");
     expect(response.status).toBe(401);
