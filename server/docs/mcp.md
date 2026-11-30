@@ -184,7 +184,8 @@ curl -X POST https://gymlog-api.bxedi.workers.dev/mcp \
   открываются на Worker (`/sign-in`, `/consent`); аккаунт создаёт админ.
 - **OpenCode**: `opencode mcp add gymlog --global --url https://gymlog-api.bxedi.workers.dev/mcp`.
   CIMD работает для клиентов с loopback-callback; если callback фиксированный
-  и публичный (хостинговый OpenCode), админ создаёт клиента через
-  `POST /admin/oauth-clients`, а `oauth.client_id` прописывается в конфиг
+  и публичный (хостинговый OpenCode), клиент заводится в
+  `server/provision/clients.sql` (шаг деплоя) или через
+  `POST /admin/oauth-clients`, а его `client_id` прописывается в конфиг
   OpenCode. Динамическая регистрация (DCR) выключена, регистрация пользователей
   тоже.

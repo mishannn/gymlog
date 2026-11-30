@@ -48,6 +48,9 @@ jobs:
       - name: Apply D1 migrations
         run: npx wrangler d1 migrations apply gymlog --remote
 
+      - name: Provision OAuth clients
+        run: npx wrangler d1 execute gymlog --remote --file=provision/clients.sql
+
       - name: Seed catalog
         if: github.event_name == 'workflow_dispatch' && inputs.seed
         run: npm run seed:remote

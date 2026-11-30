@@ -135,6 +135,11 @@ npm run db:migrate:remote
 npx wrangler deploy
 ```
 
+Предсозданные OAuth-клиенты лежат в `provision/clients.sql` — шаг
+«Provision OAuth clients» применяет файл после миграций (локально:
+`npm run provision:clients`). Клиентов, которым нужен фиксированный публичный
+callback, добавляйте туда; CIMD-клиентам ничего не нужно.
+
 Сид каталога нужен только при изменении набора упражнений:
 
 ```bash
