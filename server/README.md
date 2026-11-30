@@ -148,6 +148,19 @@ npx wrangler secret put BETTER_AUTH_SECRET
 npx wrangler secret put ADMIN_BOOTSTRAP_TOKEN
 ```
 
+### Деплой из GitHub Actions
+
+`.github/workflows/deploy-api.yml` срабатывает на push в `main`, если менялся
+`server/`: typecheck → тесты → миграции D1 → `wrangler deploy`. Каталог
+перезаливается только вручную: Actions → «Deploy API to Cloudflare» → Run
+workflow → `seed=true`.
+
+В настройках репозитория должны быть:
+
+- secret `CLOUDFLARE_API_TOKEN` — токен с правами `Workers Scripts: Edit` и
+  `D1: Edit`;
+- variable `CLOUDFLARE_ACCOUNT_ID` — id аккаунта Cloudflare.
+
 ### Пользователи
 
 Публичной регистрации нет. Первого пользователя (роль `admin`) создаёт

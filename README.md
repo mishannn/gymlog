@@ -53,7 +53,7 @@ npm run dev
 
 Подробности: [`server/README.md`](server/README.md), [`server/docs/mcp.md`](server/docs/mcp.md), [`server/docs/sync.md`](server/docs/sync.md).
 
-Для сборки SPA с синхронизацией задайте `VITE_API_URL` и `VITE_OAUTH_CLIENT_ID` (например, в GitHub Actions variables). Без `VITE_API_URL` приложение работает как раньше — только локально. Для локальной разработки синк можно выключить через `VITE_SYNC_ENABLED=false`.
+Для сборки SPA с синхронизацией задайте `VITE_API_URL` и `VITE_OAUTH_CLIENT_ID` (например, в GitHub Actions variables). Бэкенд деплоится workflow `Deploy API to Cloudflare` при изменениях в `server/`. Без `VITE_API_URL` приложение работает как раньше — только локально. Для локальной разработки синк можно выключить через `VITE_SYNC_ENABLED=false`.
 
 ## CSV
 

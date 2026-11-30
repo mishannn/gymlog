@@ -22,6 +22,7 @@ Phase 6/6: implementation, tests, docs, browser E2E and production deployment ar
 - [x] Production: D1 `gymlog` created, migrations + seed applied, secrets set,
   Worker `gymlog-api` deployed, admin account bootstrapped, OAuth client
   `gymlog-spa` registered, GH Pages vars set and site redeployed.
+- [x] CI: `.github/workflows/deploy-api.yml` (tests → D1 migrations → deploy).
 
 ## Verification performed
 
@@ -141,14 +142,12 @@ Local `.dev.vars` (not committed) mirrors `.dev.vars.example`.
 
 ## Handoff
 
-- Phase: complete locally.
-- Done: all items above.
-- Next: remote deploy (D1 create/migrations/seed/secrets), set production URLs,
-  provision SPA client for `https://mishannn.github.io/gymlog/oauth/callback`,
-  set GitHub Actions `VITE_API_URL`/`VITE_OAUTH_CLIENT_ID`, then manual Claude /
-  ChatGPT connector checks.
+- Phase: complete, including production.
+- Done: Worker `gymlog-api` on `https://gymlog-api.bxedi.workers.dev`, D1
+  `gymlog` with migrations + seeded catalog, secrets, admin account, OAuth
+  client `gymlog-spa`, GH Pages build with `VITE_API_URL`, CI deploy workflow.
+- Next: owner-side Claude / ChatGPT connector handshake; optional custom domain.
 - Decisions: see “Key decisions”.
-- Blocked: no Cloudflare account/credentials or production hostname in this
-  environment.
+- Blocked: nothing on the code side.
 - Commands: see above.
 - Files: see above.
