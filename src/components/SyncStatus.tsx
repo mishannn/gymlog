@@ -10,6 +10,7 @@ const DOT_CLASSES: Record<string, string> = {
   synced: 'bg-brand',
   offline: 'bg-quiet',
   error: 'bg-danger',
+  conflict: 'bg-danger',
 };
 
 export function SyncStatus({ compact = false }: { compact?: boolean }) {

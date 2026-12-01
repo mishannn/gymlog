@@ -38,15 +38,21 @@ export const fetchClientMetadataResource: ClientMetadataResourceFetch = async (i
 export function isPrivateHostname(hostname: string) {
   const host = hostname.toLowerCase();
   if (host === "localhost" || host.endsWith(".localhost") || host.endsWith(".local")) return true;
-  if (host === "[::1]" || host === "0.0.0.0") return true;
+  // Metadata documents are identified by a domain; IP literals have no use
+  // here, and IPv6 spellings (::ffff:127.0.0.1, fe80::, fd00::) are easy to
+  // miss, so refuse every IPv6 literal outright.
+  if (host.startsWith("[") || host.includes(":")) return true;
   if (/^\d{1,3}(\.\d{1,3}){3}$/.test(host)) {
     const [a = 0, b = 0] = host.split(".").map(Number);
     if (
+      a === 0 ||
       a === 10 ||
       a === 127 ||
+      (a === 100 && b >= 64 && b <= 127) || // CGNAT
       (a === 169 && b === 254) ||
       (a === 172 && b >= 16 && b <= 31) ||
-      (a === 192 && b === 168)
+      (a === 192 && b === 168) ||
+      a >= 224 // multicast / reserved
     ) {
       return true;
     }

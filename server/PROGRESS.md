@@ -16,7 +16,7 @@ Phase 6/6: implementation, tests, docs, browser E2E and production deployment ar
 - [x] MCP read tools + write tools + idempotency + audit/undo + confirm token.
 - [x] Sync API `GET/POST /api/sync` (full-state union, LWW edits, tombstones in SPA, per-account owner marker).
 - [x] SPA OAuth PKCE + Dexie union + status UI (`synced`/`syncing`/`offline`/`error`/`signed-out`).
-- [x] Automated tests: 44 tests (unit + Miniflare/D1 integration).
+- [x] Automated tests: 45 tests (unit + Miniflare/D1 integration).
 - [x] Docs `server/README.md`, `docs/mcp.md`, `docs/sync.md`, root README.
 - [x] Package manager: npm (`package-lock.json`), no pnpm/corepack.
 - [x] Production: D1 `gymlog` created, migrations + seed applied, secrets set,
@@ -31,7 +31,7 @@ Phase 6/6: implementation, tests, docs, browser E2E and production deployment ar
 ```bash
 cd server
 npm run typecheck   # passes
-npm test        # 3 files, 44 tests, passes
+npm test        # 3 files, 45 tests, passes
 cd ..
 npm run typecheck         # passes
 npm run build             # passes

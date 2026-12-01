@@ -6,7 +6,7 @@ import {
 } from "../src/catalog/reference";
 import { dateKeyInTimeZone, shiftDateKey, startOfWeekKey } from "../src/lib/time";
 import { mergeNotes } from "../src/services/sync";
-import { fetchClientMetadataResource } from "../src/oauth-network";
+import { fetchClientMetadataResource, isPrivateHostname } from "../src/oauth-network";
 
 const base = {
   name: "",
@@ -104,6 +104,32 @@ describe("sync note merge", () => {
   });
   it("concatenates different notes", () => {
     expect(mergeNotes("a", "b")).toBe("a\n\n---\n\nb");
+  });
+});
+
+describe("private hostname guard", () => {
+  it("rejects loopback, private ranges and every IPv6 literal", () => {
+    for (const host of [
+      "localhost",
+      "app.local",
+      "127.0.0.1",
+      "10.1.2.3",
+      "192.168.1.1",
+      "172.20.1.1",
+      "169.254.169.254",
+      "100.64.0.1",
+      "0.0.0.0",
+      "224.0.0.1",
+      "[::1]",
+      "[::ffff:127.0.0.1]",
+      "[fe80::1]",
+      "[fd00::1]",
+    ]) {
+      expect(isPrivateHostname(host)).toBe(true);
+    }
+    for (const host of ["example.com", "opencode.ai", "8.8.8.8"]) {
+      expect(isPrivateHostname(host)).toBe(false);
+    }
   });
 });
 
