@@ -409,6 +409,34 @@ describe("admin and OAuth", () => {
     expect(refresh.status).toBeLessThan(500);
   });
 
+  it("rejects unsafe client redirect URIs and seed URLs", async () => {
+    for (const redirectUri of ["http://evil.example/cb", "javascript:alert(1)", "https://ok.example/cb#frag"]) {
+      const response = await SELF.fetch(`${BASE}/admin/oauth-clients`, {
+        method: "POST",
+        headers: { "content-type": "application/json", cookie: adminCookie, origin: BASE },
+        body: JSON.stringify({ clientId: "unsafe-client", name: "Unsafe", redirectUris: [redirectUri] }),
+      });
+      expect(response.status).toBe(400);
+    }
+
+    const seed = await SELF.fetch(`${BASE}/admin/seed-exercises`, {
+      method: "POST",
+      headers: { "content-type": "application/json", cookie: adminCookie, origin: BASE },
+      body: JSON.stringify({ url: "http://169.254.169.254/latest/meta-data" }),
+    });
+    expect(seed.status).toBe(400);
+  });
+
+  it("lists registered OAuth clients for an admin", async () => {
+    const response = await SELF.fetch(`${BASE}/admin/oauth-clients`, {
+      headers: { cookie: adminCookie },
+    });
+    expect(response.status).toBe(200);
+    const payload = (await response.json()) as any;
+    expect(payload.items.some((item: any) => item.clientId === "gymlog-spa")).toBe(true);
+    expect(payload.items.some((item: any) => "clientSecret" in item)).toBe(false);
+  });
+
   it("protects the sign-in and consent pages from framing", async () => {
     const signIn = await SELF.fetch(`${BASE}/sign-in`);
     expect(signIn.status).toBe(200);
@@ -793,7 +821,8 @@ describe("sync union", () => {
   });
 
   it("does not expose one user's sync state to another", async () => {
-    const other = await api(userAToken.replace("x", "y"), "/api/sync");
+    const tampered = `${userAToken.slice(0, -4)}AAAA`;
+    const other = await api(tampered, "/api/sync");
     expect([401, 403]).toContain(other.status);
   });
 

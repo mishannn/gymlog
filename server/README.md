@@ -135,10 +135,13 @@ npm run db:migrate:remote
 npx wrangler deploy
 ```
 
-Предсозданные OAuth-клиенты лежат в `provision/clients.sql` — шаг
-«Provision OAuth clients» применяет файл после миграций (локально:
-`npm run provision:clients`). Клиентов, которым нужен фиксированный публичный
-callback, добавляйте туда; CIMD-клиентам ничего не нужно.
+Предсозданные OAuth-клиенты (`gymlog-spa`, `gymlog-agent`) лежат в
+`provision/clients.sql` — шаг «Provision OAuth clients» применяет файл после
+миграций. Клиентов, которым нужен фиксированный публичный callback, добавляйте
+туда; CIMD-клиентам ничего не нужно. Файл продакшен-специфичный: локально
+клиентов создавайте через `POST /admin/oauth-clients`, иначе они будут
+привязаны к прод-ресурсам. Отзыв клиента — `disabled = 1` (через админку или в
+файле), потому что деплой перезаписывает `redirectUris` и `scopes`.
 
 Сид каталога нужен только при изменении набора упражнений:
 
@@ -187,6 +190,21 @@ curl -b cookies.txt -X POST https://gymlog-api.bxedi.workers.dev/admin/users \
 curl -s -b cookies.txt https://gymlog-api.bxedi.workers.dev/admin/users
 ```
 
+Бан удаляет сессии **и** OAuth access/refresh/consent этого пользователя, иначе
+он мог бы обновлять токен ещё 30 дней. Аудит зарегистрированных клиентов:
+
+```bash
+curl -s -b cookies.txt https://gymlog-api.bxedi.workers.dev/admin/oauth-clients
+```
+
+### Ограничение частоты
+
+Встроенный лимитер Better Auth хранит счётчики в памяти изолята, а на Workers
+изолятов много, поэтому реальную защиту от перебора пароля нужно вешать на
+Cloudflare: WAF → Rate limiting rules для
+`/sign-in`, `/api/auth/oauth2/authorize` и `/api/auth/spa/refresh`
+(например, 10 запросов/10 минут с одного IP; блокировка на 10 минут).
+
 ### GitHub Pages
 
 В Actions → Variables репозитория заданы:
@@ -209,9 +227,13 @@ Workflow прокидывает их в `npm run build`. `404.html` копиру
 
 ## Sync
 
-SPA синхронизирует полный `WorkoutBundle` и получает полный union. Сервер не
-удаляет данные при sync; удаления — отдельная явная операция. Подробности,
-union-правила и ограничения — [`docs/sync.md`](./docs/sync.md).
+SPA синхронизирует полный `WorkoutBundle` и получает полный union. Правки
+скалярных полей и подходов применяются по `updatedAt` (last-writer-wins), а не
+размножаются дублями. Удаление тренировки — отдельная явная операция (soft
+delete); свои упражнения при удалении скрываются (`is_active = 0`), чтобы не
+оставить висячие ссылки. Sync привязан к аккаунту: в браузере хранится маркер
+владельца, и данные прошлого пользователя не загружаются в новый аккаунт.
+Подробности, union-правила и ограничения — [`docs/sync.md`](./docs/sync.md).
 
 ## Тесты
 

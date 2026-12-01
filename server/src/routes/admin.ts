@@ -17,15 +17,41 @@ import {
 import { seedDataset } from "../catalog/seed";
 import type { DatasetExercise } from "../catalog/reference";
 import { MCP_SCOPES, OAUTH_SCOPES } from "../auth-options";
+import { isPrivateHostname } from "../oauth-network";
 
-const urlString = z.string().refine((value) => {
+function isAllowedRedirectUri(value: string) {
   try {
-    new URL(value);
-    return true;
+    const url = new URL(value);
+    if (url.username || url.password || url.hash) return false;
+    if (url.protocol === "https:") return true;
+    if (url.protocol !== "http:") return false;
+    return (
+      url.hostname === "localhost" ||
+      url.hostname === "127.0.0.1" ||
+      url.hostname === "[::1]"
+    );
   } catch {
     return false;
   }
-}, "Некорректный URL");
+}
+
+function isPublicHttpsUrl(value: string) {
+  try {
+    const url = new URL(value);
+    if (url.username || url.password || url.hash) return false;
+    return url.protocol === "https:" && !isPrivateHostname(url.hostname);
+  } catch {
+    return false;
+  }
+}
+
+const redirectUriString = z
+  .string()
+  .refine(isAllowedRedirectUri, "Нужен https:// или loopback http:// без credentials и fragment");
+
+const publicHttpsUrl = z
+  .string()
+  .refine(isPublicHttpsUrl, "Нужен публичный https URL без credentials и fragment");
 
 const createUserSchema = z.object({
   email: z.string().email(),
@@ -42,13 +68,13 @@ const updateUserSchema = z.object({
 
 const seedSchema = z.object({
   exercises: z.array(z.unknown()).max(5000).optional(),
-  url: urlString.optional(),
+  url: publicHttpsUrl.optional(),
 });
 
 const clientSchema = z.object({
   clientId: z.string().min(3).max(200),
   name: z.string().min(1).max(200),
-  redirectUris: z.array(urlString).min(1).max(20),
+  redirectUris: z.array(redirectUriString).min(1).max(20),
   scopes: z.array(z.string()).optional(),
 });
 
@@ -177,7 +203,13 @@ adminRoutes.post("/seed-exercises", async (c) => {
   if (parsed.exercises) {
     dataset = parsed.exercises as DatasetExercise[];
   } else if (parsed.url) {
-    const response = await fetch(parsed.url);
+    const response = await fetch(parsed.url, { redirect: "manual" });
+    if (response.status >= 300 && response.status < 400) {
+      return c.json(
+        { ok: false, error: { code: "FETCH_FAILED", message: "Редиректы при импорте запрещены." } },
+        502,
+      );
+    }
     if (!response.ok) {
       return c.json({ ok: false, error: { code: "FETCH_FAILED", message: `HTTP ${response.status}` } }, 502);
     }
@@ -200,6 +232,24 @@ adminRoutes.post("/seed-exercises", async (c) => {
   }
   const stats = await seedDataset(createDb(c.env.DB), dataset);
   return c.json({ ok: true, ...stats });
+});
+
+adminRoutes.get("/oauth-clients", async (c) => {
+  const guard = await requireAdmin(c);
+  if ("error" in guard) return guard.error;
+  const db = createDb(c.env.DB);
+  const rows = await db.select().from(oauthClient).orderBy(oauthClient.createdAt);
+  return c.json({
+    ok: true,
+    items: rows.map((row) => ({
+      clientId: row.clientId,
+      name: row.name,
+      redirectUris: row.redirectUris,
+      scopes: row.scopes,
+      disabled: Boolean(row.disabled),
+      createdAt: row.createdAt instanceof Date ? row.createdAt.getTime() : row.createdAt,
+    })),
+  });
 });
 
 adminRoutes.post("/oauth-clients", async (c) => {
