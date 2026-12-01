@@ -455,7 +455,6 @@ async function doPush() {
     });
     return;
   }
-  if (!owner && session.user.id) await writeOwner(session.user.id);
   if (!navigator.onLine) {
     setSyncStatus({ status: 'offline', error: undefined });
     return;
@@ -486,6 +485,9 @@ async function doPush() {
     // The request start is the watermark: anything edited after it stays dirty
     // for the next push, even if it happened while the response was in flight.
     await writeLastSyncedAt(requestStart);
+    // Only a successful round-trip proves the local rows belong to this
+    // account; a rejected push must not lock the next login out of them.
+    if (session.user.id) await writeOwner(session.user.id);
     await retainDirtyAfterPush(changes.sentWorkoutIds, changes.sentExerciseIds, requestStart);
 
     setSyncStatus({
@@ -637,7 +639,6 @@ function handlePageHide() {
       if (!session || !navigator.onLine) return;
       const owner = await readOwner();
       if (owner && session.user.id && owner !== session.user.id) return;
-      if (!owner && session.user.id) await writeOwner(session.user.id);
       const lastSyncedAt = await readLastSyncedAt();
       const changes = await collectChanges(lastSyncedAt === 0, lastSyncedAt);
       if (!changes.payload.workouts.length && !(changes.payload.customExercises?.length ?? 0)) {
