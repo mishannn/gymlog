@@ -176,6 +176,7 @@ export async function deleteExerciseIfUnused(id: string) {
     return { deleted: false as const };
   }
   await db.exercises.delete(id);
+  await recordLocalDeletes({ exerciseIds: [id] });
   return { deleted: true as const };
 }
 

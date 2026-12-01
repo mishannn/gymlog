@@ -119,6 +119,7 @@ export interface CustomExerciseOutput {
 
 export interface SyncPayload {
   workouts: WorkoutBundleInput[];
+  deletedExerciseIds?: string[];
   customExercises?: Array<{
     id: string;
     name: string;

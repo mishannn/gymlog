@@ -917,4 +917,65 @@ describe("sync union", () => {
     expect(exercise.instructionStepsRu).toEqual(["новое"]);
     expect(exercise.isActive).toBe(false);
   });
+
+  it("hides custom exercises deleted in the SPA", async () => {
+    const base = {
+      category: "chest",
+      equipment: "barbell",
+      target: "pectorals",
+      muscleGroup: "chest",
+      secondaryMuscles: [],
+      instructionStepsRu: [],
+      isActive: true,
+      createdAt: 1,
+      updatedAt: 1,
+    };
+    const created = await api(userBToken, "/api/sync", {
+      method: "POST",
+      body: JSON.stringify({
+        workouts: [],
+        customExercises: [
+          { ...base, id: "custom-del-unused", name: "Unused Press", nameRu: "Лишний жим" },
+          { ...base, id: "custom-del-used", name: "Used Press", nameRu: "Нужный жим" },
+        ],
+      }),
+    });
+    expect(created.status).toBe(200);
+
+    const withWorkout = await api(userBToken, "/api/sync", {
+      method: "POST",
+      body: JSON.stringify({
+        workouts: [
+          {
+            workout: {
+              id: "cccccccc-2222-4222-8222-cccccccccccc",
+              date: "2026-11-25",
+              createdAt: 1,
+              updatedAt: 1,
+            },
+            exercises: [
+              {
+                id: "used-entry",
+                exerciseId: "custom-del-used",
+                sets: [{ id: "used-set", weight: 50, reps: 5, position: 1 }],
+              },
+            ],
+          },
+        ],
+      }),
+    });
+    expect(withWorkout.status).toBe(200);
+
+    const removed = await api(userBToken, "/api/sync", {
+      method: "POST",
+      body: JSON.stringify({
+        workouts: [],
+        deletedExerciseIds: ["custom-del-unused", "custom-del-used"],
+      }),
+    });
+    expect(removed.status).toBe(200);
+    const state = (await removed.json()) as any;
+    expect(state.customExercises.find((item: any) => item.id === "custom-del-unused")?.isActive).toBe(false);
+    expect(state.customExercises.find((item: any) => item.id === "custom-del-used")?.isActive).toBe(false);
+  });
 });

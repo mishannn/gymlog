@@ -298,6 +298,30 @@ export async function mergeCustomExercises(
   return remap;
 }
 
+async function applyExerciseDeletions(
+  db: GymlogDb,
+  userId: string,
+  ids: string[] | undefined,
+) {
+  if (!ids?.length) return;
+  for (const part of chunk([...new Set(ids)], 50)) {
+    const rows = await db
+      .select()
+      .from(exercises)
+      .where(and(inArray(exercises.id, part), eq(exercises.ownerId, userId)));
+    for (const row of rows) {
+      // Soft hide, never a hard delete: workouts and sets may still reference
+      // the row (on this or another device), and a dangling exercise id would
+      // block those clients' next sync.
+      if (!row.isActive) continue;
+      await db
+        .update(exercises)
+        .set({ isActive: false, updatedAt: Date.now() })
+        .where(eq(exercises.id, row.id));
+    }
+  }
+}
+
 export async function syncAll(
   db: GymlogDb,
   userId: string,
@@ -568,6 +592,8 @@ export async function syncAll(
       await db.insert(sets).values(part).onConflictDoNothing();
     }
   }
+
+  await applyExerciseDeletions(db, userId, payload.deletedExerciseIds);
 
   return getFullSyncState(db, userId);
 }

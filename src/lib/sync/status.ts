@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from 'react';
 import { SYNC_CONFIGURED } from './config';
 
-export type SyncStatusValue = 'signed-out' | 'syncing' | 'synced' | 'offline' | 'error';
+export type SyncStatusValue = 'signed-out' | 'syncing' | 'synced' | 'offline' | 'error' | 'conflict';
 
 export interface SyncUser {
   id?: string;
@@ -74,5 +74,7 @@ export function syncStatusLabel(status: SyncStatusValue) {
       return 'Нет сети';
     case 'error':
       return 'Ошибка синхронизации';
+    case 'conflict':
+      return 'Данные другого аккаунта';
   }
 }

@@ -14,9 +14,9 @@ Phase 6/6: implementation, tests, docs, browser E2E and production deployment ar
 - [x] OAuth discovery, consent, login, PKCE SPA exchange + refresh.
 - [x] MCP server `/mcp` (stateless, tools only) with read/write scopes and 403 challenge.
 - [x] MCP read tools + write tools + idempotency + audit/undo + confirm token.
-- [x] Sync API `GET/POST /api/sync` (full-state union, no deletes, tombstones in SPA).
+- [x] Sync API `GET/POST /api/sync` (full-state union, LWW edits, tombstones in SPA, per-account owner marker).
 - [x] SPA OAuth PKCE + Dexie union + status UI (`synced`/`syncing`/`offline`/`error`/`signed-out`).
-- [x] Automated tests: 34 tests (unit + Miniflare/D1 integration).
+- [x] Automated tests: 42 tests (unit + Miniflare/D1 integration).
 - [x] Docs `server/README.md`, `docs/mcp.md`, `docs/sync.md`, root README.
 - [x] Package manager: npm (`package-lock.json`), no pnpm/corepack.
 - [x] Production: D1 `gymlog` created, migrations + seed applied, secrets set,
@@ -31,7 +31,7 @@ Phase 6/6: implementation, tests, docs, browser E2E and production deployment ar
 ```bash
 cd server
 npm run typecheck   # passes
-npm test        # 3 files, 36 tests, passes
+npm test        # 3 files, 42 tests, passes
 cd ..
 npm run typecheck         # passes
 npm run build             # passes
@@ -41,8 +41,10 @@ Integration coverage includes bootstrap → user creation → sign-in, OAuth dis
 full PKCE + consent + token, MCP `tools/list`, facets (11/28/10/19), search by
 id and Russian label, `log_workout`, duplicate `request_id`, week summary,
 exercise history with `label_ru`, cross-user isolation, ambiguous exercise,
-expired confirm token, delete + undo, sync union, set collision, note merge,
-repeat-push idempotency, custom exercise versions, insufficient-scope 403,
+expired confirm token, delete + undo, sync union, set edit without duplicates,
+date/time LWW, foreign workout id → 409, note merge, repeat-push idempotency,
+custom exercise versions and edits, deleted custom exercise hide,
+insufficient-scope 403, ban revokes refresh tokens, consent frame protection,
 SPA refresh route, API protected-resource metadata, CORS preflight, closed
 dynamic registration with an admin-created OpenCode client.
 

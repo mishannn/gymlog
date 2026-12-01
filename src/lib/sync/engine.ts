@@ -21,11 +21,13 @@ import { resetSyncStatus, setSyncStatus } from './status';
 
 const LAST_SYNC_KEY = 'sync.lastSyncedAt';
 const TOMBSTONES_KEY = 'sync.tombstones';
+const OWNER_KEY = 'sync.ownerId';
 const DEBOUNCE_MS = 3000;
 
 export interface SyncTombstones {
   workouts: string[];
   sets: string[];
+  exercises: string[];
 }
 
 interface CollectedChanges {
@@ -94,6 +96,9 @@ function normalizeTombstones(value: unknown): SyncTombstones {
       ? record.workouts.filter((id): id is string => typeof id === 'string')
       : [],
     sets: Array.isArray(record.sets) ? record.sets.filter((id): id is string => typeof id === 'string') : [],
+    exercises: Array.isArray(record.exercises)
+      ? record.exercises.filter((id): id is string => typeof id === 'string')
+      : [],
   };
 }
 
@@ -114,24 +119,44 @@ async function readTombstones(): Promise<SyncTombstones> {
 }
 
 /**
- * Local deletes do not travel to the server (sync never deletes), but they must
- * not be resurrected by the union response either.
+ * Local tombstones: the union must not resurrect what was deleted in this
+ * browser. Workout/set deletes stay local; custom exercise ids are also sent
+ * to the server (`deletedExerciseIds`), so a hard delete is not re-downloaded
+ * by another device.
  */
 export async function recordLocalDeletes(input: {
   workoutIds?: string[];
   setIds?: string[];
+  exerciseIds?: string[];
 }) {
   const current = await readTombstones();
   const workouts = new Set(current.workouts);
   const sets = new Set(current.sets);
+  const exercises = new Set(current.exercises);
   for (const id of input.workoutIds ?? []) workouts.add(id);
   for (const id of input.setIds ?? []) sets.add(id);
-  const next: SyncTombstones = { workouts: [...workouts], sets: [...sets] };
+  for (const id of input.exerciseIds ?? []) exercises.add(id);
+  const next: SyncTombstones = { workouts: [...workouts], sets: [...sets], exercises: [...exercises] };
   tombstoneCache = next;
   await db.settings.put({ key: TOMBSTONES_KEY, value: next });
   for (const id of input.workoutIds ?? []) markWorkoutDirty(id);
   schedulePush();
 }
+
+/**
+ * Which account owns the Dexie database. Sync may only push into the account
+ * that created (or explicitly adopted) these rows; otherwise the previous
+ * user's diary would be uploaded into whoever logs in next on this browser.
+ */
+async function readOwner(): Promise<string | null> {
+  const record = await db.settings.get(OWNER_KEY);
+  return typeof record?.value === 'string' && record.value ? record.value : null;
+}
+
+async function writeOwner(userId: string) {
+  await db.settings.put({ key: OWNER_KEY, value: userId });
+}
+
 
 async function readLastSyncedAt() {
   const record = await db.settings.get(LAST_SYNC_KEY);
@@ -195,11 +220,15 @@ async function collectChanges(initial: boolean, lastSyncedAt: number): Promise<C
     if (changed) sentExerciseIds.add(exercise.id);
   }
 
+  const tombstones = await readTombstones();
+  const localExerciseIds = new Set(exercises.map((exercise) => exercise.id));
   const payload: SyncPayload = {
     workouts: buildWorkoutInputs(workouts, entries, sets, sentWorkoutIds),
     customExercises: exercises
       .filter((exercise) => sentExerciseIds.has(exercise.id))
       .map(customExerciseInput),
+    // An id that exists locally again (restored or re-created) is not deleted.
+    deletedExerciseIds: tombstones.exercises.filter((id) => !localExerciseIds.has(id)),
   };
   return { payload, sentWorkoutIds, sentExerciseIds };
 }
@@ -288,6 +317,7 @@ async function applyUnion(response: SyncResponse, requestStart: number) {
   const tombstones = await readTombstones();
   const deletedWorkouts = new Set(tombstones.workouts);
   const deletedSets = new Set(tombstones.sets);
+  const deletedExercises = new Set(tombstones.exercises);
 
   applying = true;
   try {
@@ -350,6 +380,8 @@ async function applyUnion(response: SyncResponse, requestStart: number) {
     }
 
     for (const remote of response.customExercises) {
+      // Deleted in this browser: the union must not bring it back.
+      if (deletedExercises.has(remote.id)) continue;
       const local = await db.exercises.get(remote.id);
       if (local && local.updatedAt >= requestStart) continue;
       await db.exercises.put({
@@ -414,6 +446,16 @@ async function doPush() {
   }
 
   statusFromSession(session);
+  const owner = await readOwner();
+  if (owner && session.user.id && owner !== session.user.id) {
+    setSyncStatus({
+      status: 'conflict',
+      error: 'В этом браузере остались данные другого аккаунта — они не будут загружены.',
+      user: session.user,
+    });
+    return;
+  }
+  if (!owner && session.user.id) await writeOwner(session.user.id);
   if (!navigator.onLine) {
     setSyncStatus({ status: 'offline', error: undefined });
     return;
@@ -426,7 +468,9 @@ async function doPush() {
     const requestStart = Date.now();
     const changes = await collectChanges(initial, lastSyncedAt);
     const hasChanges =
-      changes.payload.workouts.length > 0 || (changes.payload.customExercises?.length ?? 0) > 0;
+      changes.payload.workouts.length > 0 ||
+      (changes.payload.customExercises?.length ?? 0) > 0 ||
+      (changes.payload.deletedExerciseIds?.length ?? 0) > 0;
 
     const response = hasChanges
       ? await pushSync(changes.payload)
@@ -465,6 +509,11 @@ async function doPush() {
       return;
     }
     if (error instanceof SyncHttpError) {
+      if (error.status === 409) {
+        // The local diary contains a workout id owned by another account.
+        setSyncStatus({ status: 'conflict', error: error.message, user: session.user });
+        return;
+      }
       if (error.status === 401 || error.status === 403) {
         await clearAuth();
         setSyncStatus({ status: 'signed-out', user: undefined, error: error.message });
@@ -517,9 +566,42 @@ export function syncNow() {
   return requestPush();
 }
 
+/**
+ * Throw away the local diary and take the server state instead. The server
+ * response is fetched first, so an offline failure leaves local data intact.
+ */
+export async function discardLocalSyncedData() {
+  const session = await getStoredSession();
+  if (!session?.user.id) throw new Error('Нет активной сессии.');
+  if (pushInFlight) await pushInFlight.catch(() => undefined);
+  const response = await pullSync();
+  const requestStart = Date.now();
+  await db.transaction(
+    'rw',
+    [db.workouts, db.workoutExercises, db.sets, db.exercises],
+    async () => {
+      await db.sets.clear();
+      await db.workoutExercises.clear();
+      await db.workouts.clear();
+      await db.exercises.where('source').equals('custom').delete();
+    },
+  );
+  tombstoneCache = { workouts: [], sets: [], exercises: [] };
+  await db.settings.put({ key: TOMBSTONES_KEY, value: tombstoneCache });
+  await db.settings.delete(LAST_SYNC_KEY);
+  dirtyWorkoutIds.clear();
+  dirtyExerciseIds.clear();
+  await writeOwner(session.user.id);
+  await applyUnion(response, requestStart);
+  await writeLastSyncedAt(requestStart);
+  await requestPush();
+}
+
 export async function logoutSync() {
   await clearAuth();
   await db.settings.delete(LAST_SYNC_KEY);
+  // The owner marker intentionally stays: it lets the next login detect that
+  // the local diary belongs to a different account.
   if (pushTimer !== null) {
     window.clearTimeout(pushTimer);
     pushTimer = null;
@@ -553,6 +635,9 @@ function handlePageHide() {
     try {
       const session = await getStoredSession();
       if (!session || !navigator.onLine) return;
+      const owner = await readOwner();
+      if (owner && session.user.id && owner !== session.user.id) return;
+      if (!owner && session.user.id) await writeOwner(session.user.id);
       const lastSyncedAt = await readLastSyncedAt();
       const changes = await collectChanges(lastSyncedAt === 0, lastSyncedAt);
       if (!changes.payload.workouts.length && !(changes.payload.customExercises?.length ?? 0)) {

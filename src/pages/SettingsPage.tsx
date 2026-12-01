@@ -23,11 +23,12 @@ import { downloadCsvFile } from '../lib/csv';
 import { exportWorkoutsCsv } from '../lib/transfer';
 import { formatDate, plural } from '../lib/utils';
 import { beginLogin } from '../lib/sync/oauth';
-import { logoutSync, syncNow } from '../lib/sync/engine';
+import { discardLocalSyncedData, logoutSync, syncNow } from '../lib/sync/engine';
 import { syncStatusLabel, useSyncStatus } from '../lib/sync/status';
 
 const SYNC_DOT: Record<string, string> = {
   'signed-out': 'bg-line-strong',
+  conflict: 'bg-danger',
   syncing: 'bg-warn animate-pulse',
   synced: 'bg-brand',
   offline: 'bg-quiet',
@@ -43,6 +44,7 @@ export function SettingsPage() {
   const [busy, setBusy] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [authBusy, setAuthBusy] = useState(false);
+  const [conflictBusy, setConflictBusy] = useState(false);
 
   const customCount = exercises?.filter((exercise) => exercise.source === 'custom').length ?? 0;
   const totalCount = exercises?.length ?? 0;
@@ -75,6 +77,18 @@ export function SettingsPage() {
         minute: '2-digit',
       })}`
     : 'ещё не было';
+
+  const handleDiscard = async () => {
+    setConflictBusy(true);
+    try {
+      await discardLocalSyncedData();
+      toast.success('Локальные данные заменены данными аккаунта.');
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Не удалось получить данные с сервера.');
+    } finally {
+      setConflictBusy(false);
+    }
+  };
 
   const handleExport = async () => {
     if (exporting) return;
@@ -180,6 +194,38 @@ export function SettingsPage() {
               Войти
             </Button>
           </>
+        ) : sync.status === 'conflict' ? (
+          <>
+            <p className="mt-2 text-xs leading-relaxed text-quiet">
+              В этом браузере остались данные другого аккаунта
+              {sync.user?.email ? ` (сейчас: ${sync.user.email})` : ''}. Чтобы они не попали в
+              текущий дневник, синхронизация остановлена.
+            </p>
+            <p className="mt-2 text-xs leading-relaxed text-quiet">
+              Если эти данные ещё нужны, сначала скачайте их в CSV ниже — они относятся к
+              прошлому аккаунту.
+            </p>
+            <div className="mt-3 grid gap-2">
+              <Button
+                variant="secondary"
+                className="w-full"
+                onClick={() => void handleDiscard()}
+                disabled={conflictBusy}
+              >
+                <RefreshCw size={15} />
+                Стереть локальные и скачать с сервера
+              </Button>
+              <Button
+                variant="secondary"
+                className="w-full"
+                onClick={() => void handleLogout()}
+                disabled={conflictBusy || authBusy}
+              >
+                <LogOut size={15} />
+                Выйти
+              </Button>
+            </div>
+          </>
         ) : (
           <>
             <p className="mt-2 text-xs leading-relaxed text-quiet tnum">
@@ -275,7 +321,9 @@ export function SettingsPage() {
             <div className="min-w-0 flex-1">
               <p className="text-sm font-semibold">Стереть все данные</p>
               <p className="mt-0.5 text-xs leading-relaxed text-quiet">
-                Удалятся все тренировки, свои упражнения и настройки.
+                {signedIn
+                  ? 'Локальная копия в этом браузере будет удалена и синхронизация отключена. Данные в аккаунте сохранятся.'
+                  : 'Удалятся все тренировки, свои упражнения и настройки.'}
               </p>
             </div>
           </div>
