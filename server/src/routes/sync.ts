@@ -1,12 +1,11 @@
-import type { Context } from "hono";
 import { Hono } from "hono";
 import { z } from "zod";
-import type { AppBindings } from "../env";
-import { authenticateApi, ApiAuthError } from "../api-auth";
-import { getAuth } from "../auth-instance";
+import { authenticateApi } from "../api-auth";
+import { getAuth, SCOPES } from "../auth";
 import { createDb } from "../db";
+import type { AppBindings } from "../env";
+import { jsonError } from "../lib/http";
 import { getSyncState, syncAll } from "../services/sync";
-import { ToolError } from "../lib/errors";
 import type { SyncPayload } from "../types";
 
 const setSchema = z.object({
@@ -68,24 +67,11 @@ const syncSchema = z.object({
     .optional(),
 });
 
-async function handleAuthError(c: Context<AppBindings>, error: unknown) {
-  if (error instanceof ApiAuthError) {
-    if (error.challenge) c.header("WWW-Authenticate", error.challenge);
-    return c.json({ ok: false, error: { code: "UNAUTHORIZED", message: error.message } }, error.status);
-  }
-  throw error;
-}
-
 export const syncRoutes = new Hono<AppBindings>();
 
 syncRoutes.get("/", async (c) => {
-  try {
-    const identity = await authenticateApi(c.req.raw, getAuth(c.env), c.env);
-    const state = await getSyncState(createDb(c.env.DB), identity.userId);
-    return c.json(state);
-  } catch (error) {
-    return handleAuthError(c, error);
-  }
+  const identity = await authenticateApi(c.req.raw, getAuth(c.env), c.env);
+  return c.json(await getSyncState(createDb(c.env.DB), identity.userId));
 });
 
 const MAX_PAYLOAD_BYTES = 8 * 1024 * 1024;
@@ -93,42 +79,24 @@ const MAX_PAYLOAD_BYTES = 8 * 1024 * 1024;
 syncRoutes.post("/", async (c) => {
   const length = Number(c.req.header("content-length") ?? 0);
   if (length > MAX_PAYLOAD_BYTES) {
-    return c.json({ ok: false, error: { code: "PAYLOAD_TOO_LARGE", message: "Максимум 8 МБ." } }, 413);
+    return jsonError(c, 413, "PAYLOAD_TOO_LARGE", "Максимум 8 МБ.");
   }
+
+  const identity = await authenticateApi(c.req.raw, getAuth(c.env), c.env, [SCOPES.write]);
+  // `content-length` is optional (chunked bodies), so enforce the limit on the
+  // actual text as well before parsing.
+  const raw = await c.req.text();
+  if (raw.length > MAX_PAYLOAD_BYTES) {
+    return jsonError(c, 413, "PAYLOAD_TOO_LARGE", "Максимум 8 МБ.");
+  }
+
+  let parsed: unknown;
   try {
-    const identity = await authenticateApi(c.req.raw, getAuth(c.env), c.env, ["gymlog:write"]);
-    // `content-length` is optional (chunked bodies), so enforce the limit on
-    // the actual text as well before parsing.
-    const raw = await c.req.text();
-    if (raw.length > MAX_PAYLOAD_BYTES) {
-      return c.json({ ok: false, error: { code: "PAYLOAD_TOO_LARGE", message: "Максимум 8 МБ." } }, 413);
-    }
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(raw);
-    } catch {
-      return c.json({ ok: false, error: { code: "INVALID_INPUT", message: "Некорректный JSON." } }, 400);
-    }
-    const body = syncSchema.parse(parsed) as SyncPayload;
-    const state = await syncAll(createDb(c.env.DB), identity.userId, body);
-    return c.json(state);
-  } catch (error) {
-    if (error instanceof ToolError) {
-      const status = error.code === "WORKOUT_ID_CONFLICT" ? 409 : 400;
-      return c.json({ ok: false, error: { code: error.code, message: error.message } }, status);
-    }
-    if (error instanceof z.ZodError) {
-      return c.json(
-        {
-          ok: false,
-          error: {
-            code: "INVALID_INPUT",
-            message: error.issues.map((issue) => `${issue.path.join(".")}: ${issue.message}`).join("; "),
-          },
-        },
-        400,
-      );
-    }
-    return handleAuthError(c, error);
+    parsed = JSON.parse(raw);
+  } catch {
+    return jsonError(c, 400, "INVALID_INPUT", "Некорректный JSON.");
   }
+
+  const body = syncSchema.parse(parsed) as SyncPayload;
+  return c.json(await syncAll(createDb(c.env.DB), identity.userId, body));
 });

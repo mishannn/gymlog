@@ -1,9 +1,10 @@
 import { and, count, eq } from "drizzle-orm";
-import type { Context } from "hono";
+import type { Context, Next } from "hono";
 import { Hono } from "hono";
 import { z } from "zod";
-import type { AppBindings } from "../env";
-import { getAuth } from "../auth-instance";
+import { getAuth, MCP_SCOPES, OAUTH_SCOPES } from "../auth";
+import type { DatasetExercise } from "../catalog/reference";
+import { seedDataset } from "../catalog/seed";
 import { createDb } from "../db";
 import {
   oauthAccessToken,
@@ -14,9 +15,8 @@ import {
   oauthResource,
   user,
 } from "../db/auth-schema";
-import { seedDataset } from "../catalog/seed";
-import type { DatasetExercise } from "../catalog/reference";
-import { MCP_SCOPES, OAUTH_SCOPES } from "../auth-options";
+import { apiResource, mcpResource, type AppBindings } from "../env";
+import { jsonError } from "../lib/http";
 import { isPrivateHostname } from "../oauth-network";
 
 function isAllowedRedirectUri(value: string) {
@@ -89,18 +89,6 @@ function safeEqual(a: string, b: string) {
   return diff === 0;
 }
 
-async function requireAdmin(c: Context<AppBindings>) {
-  const auth = getAuth(c.env);
-  const session = await auth.api.getSession({ headers: c.req.raw.headers });
-  if (!session) {
-    return { error: c.json({ ok: false, error: { code: "UNAUTHORIZED", message: "Нужна сессия." } }, 401) };
-  }
-  if ((session.user as { role?: string }).role !== "admin") {
-    return { error: c.json({ ok: false, error: { code: "FORBIDDEN", message: "Нужна роль admin." } }, 403) };
-  }
-  return { auth, session };
-}
-
 function publicUser(row: {
   id: string;
   email: string;
@@ -119,35 +107,46 @@ function publicUser(row: {
   };
 }
 
+async function adminOnly(c: Context<AppBindings>, next: Next) {
+  const session = await getAuth(c.env).api.getSession({ headers: c.req.raw.headers });
+  if (!session) return jsonError(c, 401, "UNAUTHORIZED", "Нужна сессия.");
+  if ((session.user as { role?: string }).role !== "admin") {
+    return jsonError(c, 403, "FORBIDDEN", "Нужна роль admin.");
+  }
+  await next();
+}
+
 export const adminRoutes = new Hono<AppBindings>();
 
+for (const path of ["/users", "/users/*", "/seed-exercises", "/oauth-clients"]) {
+  adminRoutes.use(path, adminOnly);
+}
+
 adminRoutes.post("/bootstrap", async (c) => {
-  const token = c.req.header("X-Bootstrap-Token") ?? "";
   const expected = c.env.ADMIN_BOOTSTRAP_TOKEN ?? "";
   if (!expected) {
-    return c.json({ ok: false, error: { code: "NOT_CONFIGURED", message: "ADMIN_BOOTSTRAP_TOKEN не задан." } }, 500);
+    return jsonError(c, 500, "NOT_CONFIGURED", "ADMIN_BOOTSTRAP_TOKEN не задан.");
   }
-  if (!safeEqual(token, expected)) {
-    return c.json({ ok: false, error: { code: "FORBIDDEN", message: "Неверный bootstrap-токен." } }, 403);
+  if (!safeEqual(c.req.header("X-Bootstrap-Token") ?? "", expected)) {
+    return jsonError(c, 403, "FORBIDDEN", "Неверный bootstrap-токен.");
   }
+
   const db = createDb(c.env.DB);
   const rows = await db.select({ value: count() }).from(user);
   if (Number(rows[0]?.value ?? 0) > 0) {
-    return c.json({ ok: false, error: { code: "ALREADY_BOOTSTRAPPED", message: "Пользователи уже есть." } }, 409);
+    return jsonError(c, 409, "ALREADY_BOOTSTRAPPED", "Пользователи уже есть.");
   }
+
   const body = createUserSchema.parse({ ...(await c.req.json()), role: "admin" });
-  const auth = getAuth(c.env);
-  const created = await auth.api.createUser({
+  const created = await getAuth(c.env).api.createUser({
     body: { email: body.email, password: body.password, name: body.name, role: "admin" },
   });
   return c.json({ ok: true, user: publicUser(created.user as never) }, 201);
 });
 
 adminRoutes.post("/users", async (c) => {
-  const guard = await requireAdmin(c);
-  if ("error" in guard) return guard.error;
   const body = createUserSchema.parse(await c.req.json());
-  const created = await guard.auth.api.createUser({
+  const created = await getAuth(c.env).api.createUser({
     body: {
       email: body.email,
       password: body.password,
@@ -159,24 +158,22 @@ adminRoutes.post("/users", async (c) => {
 });
 
 adminRoutes.get("/users", async (c) => {
-  const guard = await requireAdmin(c);
-  if ("error" in guard) return guard.error;
-  const db = createDb(c.env.DB);
-  const rows = await db.select().from(user).orderBy(user.createdAt);
+  const rows = await createDb(c.env.DB).select().from(user).orderBy(user.createdAt);
   return c.json({ ok: true, items: rows.map(publicUser) });
 });
 
 adminRoutes.patch("/users/:id", async (c) => {
-  const guard = await requireAdmin(c);
-  if ("error" in guard) return guard.error;
   const id = c.req.param("id");
   const body = updateUserSchema.parse(await c.req.json());
+  const auth = getAuth(c.env);
   const headers = c.req.raw.headers;
+
   if (body.role) {
-    await guard.auth.api.setRole({ body: { userId: id, role: body.role }, headers });
+    await auth.api.setRole({ body: { userId: id, role: body.role }, headers });
   }
+
   if (body.banned === true) {
-    await guard.auth.api.banUser({
+    await auth.api.banUser({
       body: { userId: id, ...(body.banReason ? { banReason: body.banReason } : {}) },
       headers,
     });
@@ -187,58 +184,52 @@ adminRoutes.patch("/users/:id", async (c) => {
     await db.delete(oauthRefreshToken).where(eq(oauthRefreshToken.userId, id));
     await db.delete(oauthConsent).where(eq(oauthConsent.userId, id));
   } else if (body.banned === false) {
-    await guard.auth.api.unbanUser({ body: { userId: id }, headers });
+    await auth.api.unbanUser({ body: { userId: id }, headers });
   }
-  const db = createDb(c.env.DB);
-  const rows = await db.select().from(user).where(eq(user.id, id)).limit(1);
-  if (!rows[0]) return c.json({ ok: false, error: { code: "NOT_FOUND", message: "Пользователь не найден." } }, 404);
+
+  const rows = await createDb(c.env.DB).select().from(user).where(eq(user.id, id)).limit(1);
+  if (!rows[0]) return jsonError(c, 404, "NOT_FOUND", "Пользователь не найден.");
   return c.json({ ok: true, user: publicUser(rows[0]) });
 });
 
 adminRoutes.post("/seed-exercises", async (c) => {
-  const guard = await requireAdmin(c);
-  if ("error" in guard) return guard.error;
   const parsed = seedSchema.parse(await c.req.json().catch(() => ({})));
   let dataset: DatasetExercise[] | undefined;
+
   if (parsed.exercises) {
     dataset = parsed.exercises as DatasetExercise[];
   } else if (parsed.url) {
     const response = await fetch(parsed.url, { redirect: "manual" });
     if (response.status >= 300 && response.status < 400) {
-      return c.json(
-        { ok: false, error: { code: "FETCH_FAILED", message: "Редиректы при импорте запрещены." } },
-        502,
-      );
+      return jsonError(c, 502, "FETCH_FAILED", "Редиректы при импорте запрещены.");
     }
     if (!response.ok) {
-      return c.json({ ok: false, error: { code: "FETCH_FAILED", message: `HTTP ${response.status}` } }, 502);
+      return jsonError(c, 502, "FETCH_FAILED", `HTTP ${response.status}`);
     }
     dataset = (await response.json()) as DatasetExercise[];
   }
+
   if (!dataset) {
-    return c.json(
-      {
-        ok: false,
-        error: {
-          code: "INVALID_INPUT",
-          message: "Передай exercises или url. Для полного каталога используй npm run seed.",
-        },
-      },
+    return jsonError(
+      c,
       400,
+      "INVALID_INPUT",
+      "Передай exercises или url. Для полного каталога используй npm run seed.",
     );
   }
   if (!Array.isArray(dataset) || dataset.length === 0 || dataset.length > 5000) {
-    return c.json({ ok: false, error: { code: "INVALID_INPUT", message: "Некорректный каталог." } }, 400);
+    return jsonError(c, 400, "INVALID_INPUT", "Некорректный каталог.");
   }
+
   const stats = await seedDataset(createDb(c.env.DB), dataset);
   return c.json({ ok: true, ...stats });
 });
 
 adminRoutes.get("/oauth-clients", async (c) => {
-  const guard = await requireAdmin(c);
-  if ("error" in guard) return guard.error;
-  const db = createDb(c.env.DB);
-  const rows = await db.select().from(oauthClient).orderBy(oauthClient.createdAt);
+  const rows = await createDb(c.env.DB)
+    .select()
+    .from(oauthClient)
+    .orderBy(oauthClient.createdAt);
   return c.json({
     ok: true,
     items: rows.map((row) => ({
@@ -253,23 +244,22 @@ adminRoutes.get("/oauth-clients", async (c) => {
 });
 
 adminRoutes.post("/oauth-clients", async (c) => {
-  const guard = await requireAdmin(c);
-  if ("error" in guard) return guard.error;
   const body = clientSchema.parse(await c.req.json());
-  const auth = guard.auth;
+  const auth = getAuth(c.env);
   await auth.$context;
   const db = createDb(c.env.DB);
+  const resources = [
+    { identifier: mcpResource(c.env), name: "Gymlog MCP" },
+    { identifier: apiResource(c.env), name: "Gymlog sync API" },
+  ] as const;
 
-  for (const [identifier, name] of [
-    [c.env.MCP_RESOURCE, "Gymlog MCP"],
-    [c.env.API_RESOURCE, "Gymlog sync API"],
-  ] as const) {
+  for (const resource of resources) {
     await db
       .insert(oauthResource)
       .values({
         id: crypto.randomUUID(),
-        identifier,
-        name,
+        identifier: resource.identifier,
+        name: resource.name,
         accessTokenTtl: 60 * 60,
         refreshTokenTtl: 30 * 24 * 60 * 60,
         allowedScopes: [...MCP_SCOPES],
@@ -282,7 +272,12 @@ adminRoutes.post("/oauth-clients", async (c) => {
   }
 
   const scopes = body.scopes ?? [...OAUTH_SCOPES];
-  const existing = await db.select().from(oauthClient).where(eq(oauthClient.clientId, body.clientId)).limit(1);
+  const existing = await db
+    .select()
+    .from(oauthClient)
+    .where(eq(oauthClient.clientId, body.clientId))
+    .limit(1);
+
   if (existing[0]) {
     await db
       .update(oauthClient)
@@ -307,14 +302,15 @@ adminRoutes.post("/oauth-clients", async (c) => {
       updatedAt: new Date(),
     });
   }
-  for (const resourceId of [c.env.MCP_RESOURCE, c.env.API_RESOURCE]) {
+
+  for (const resource of resources) {
     const existingLink = await db
       .select({ id: oauthClientResource.id })
       .from(oauthClientResource)
       .where(
         and(
           eq(oauthClientResource.clientId, body.clientId),
-          eq(oauthClientResource.resourceId, resourceId),
+          eq(oauthClientResource.resourceId, resource.identifier),
         ),
       )
       .limit(1);
@@ -322,11 +318,12 @@ adminRoutes.post("/oauth-clients", async (c) => {
       await db.insert(oauthClientResource).values({
         id: crypto.randomUUID(),
         clientId: body.clientId,
-        resourceId,
+        resourceId: resource.identifier,
         createdAt: new Date(),
       });
     }
   }
+
   return c.json({
     ok: true,
     client: { clientId: body.clientId, name: body.name, redirectUris: body.redirectUris, scopes },

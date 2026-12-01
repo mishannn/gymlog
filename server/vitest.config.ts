@@ -11,8 +11,6 @@ export default defineConfig(async () => {
           bindings: {
             TEST_MIGRATIONS: migrations,
             BETTER_AUTH_URL: "https://example.com",
-            MCP_RESOURCE: "https://example.com/mcp",
-            API_RESOURCE: "https://example.com/api",
             APP_ORIGIN: "https://mishannn.github.io",
             BETTER_AUTH_SECRET: "test-secret-at-least-32-characters-long",
             ADMIN_BOOTSTRAP_TOKEN: "test-bootstrap-token",

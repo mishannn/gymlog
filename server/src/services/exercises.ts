@@ -66,9 +66,7 @@ function visibleCondition(userId: string) {
 export async function loadExerciseRows(db: GymlogDb, ids: string[], userId: string) {
   const result = new Map<string, ExerciseRow>();
   const unique = [...new Set(ids)];
-  for (let index = 0; index < unique.length; index += 50) {
-    const chunk = unique.slice(index, index + 50);
-    if (!chunk.length) continue;
+  for (const part of chunk(unique, 50)) {
     const rows = await db
       .select(exerciseSelect)
       .from(exercises)
@@ -76,7 +74,7 @@ export async function loadExerciseRows(db: GymlogDb, ids: string[], userId: stri
       .innerJoin(equipment, eq(exercises.equipmentId, equipment.id))
       .innerJoin(exerciseCategories, eq(exercises.categoryId, exerciseCategories.id))
       .leftJoin(exerciseTargets, eq(exercises.targetId, exerciseTargets.id))
-      .where(and(inArray(exercises.id, chunk), visibleCondition(userId)));
+      .where(and(inArray(exercises.id, part), visibleCondition(userId)));
     for (const row of rows) result.set(row.id, row as ExerciseRow);
   }
   return result;
@@ -85,9 +83,7 @@ export async function loadExerciseRows(db: GymlogDb, ids: string[], userId: stri
 export async function loadSecondaryGroups(db: GymlogDb, exerciseIds: string[]) {
   const map = new Map<string, Array<{ id: string; label_ru: string }>>();
   const unique = [...new Set(exerciseIds)];
-  for (let index = 0; index < unique.length; index += 50) {
-    const chunk = unique.slice(index, index + 50);
-    if (!chunk.length) continue;
+  for (const part of chunk(unique, 50)) {
     const rows = await db
       .select({
         exerciseId: exerciseSecondaryMuscleGroups.exerciseId,
@@ -97,7 +93,7 @@ export async function loadSecondaryGroups(db: GymlogDb, exerciseIds: string[]) {
       })
       .from(exerciseSecondaryMuscleGroups)
       .innerJoin(muscleGroups, eq(exerciseSecondaryMuscleGroups.muscleGroupId, muscleGroups.id))
-      .where(inArray(exerciseSecondaryMuscleGroups.exerciseId, chunk))
+      .where(inArray(exerciseSecondaryMuscleGroups.exerciseId, part))
       .orderBy(asc(exerciseSecondaryMuscleGroups.position));
     for (const row of rows) {
       const list = map.get(row.exerciseId) ?? [];

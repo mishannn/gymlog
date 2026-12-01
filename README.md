@@ -29,7 +29,7 @@ UI остаётся **офлайн-first**: данные хранятся в Ind
 - React Router
 - Recharts (график прогресса, подгружается лениво)
 - lucide-react (иконки)
-- Бэкенд: Cloudflare Workers, D1, Hono, Drizzle ORM, Better Auth, MCP SDK v2 (пакет `server/`)
+- Бэкенд: Cloudflare Workers, D1, Hono (JSX-страницы на сервере), Drizzle ORM, Better Auth, MCP SDK v2 (пакет `server/`)
 
 Доменные компоненты (степпер веса, карточка упражнения, оболочка с навигацией) собраны поверх shadcn/ui и Tailwind: UI-кит отвечает за базовые примитивы и доступность, а не за бизнес-логику.
 
@@ -51,7 +51,7 @@ npm run dev
 - Данные по-прежнему офлайн-first: Dexie остаётся источником для UI, сервер — копия и точка доступа для MCP.
 - Подключение MCP-клиента: `https://gymlog-api.bxedi.workers.dev/mcp`.
 
-Подробности: [`server/README.md`](server/README.md), [`server/docs/mcp.md`](server/docs/mcp.md), [`server/docs/sync.md`](server/docs/sync.md).
+Подробности: [`server/README.md`](server/README.md).
 
 Для сборки SPA с синхронизацией задайте `VITE_API_URL` и `VITE_OAUTH_CLIENT_ID` (например, в GitHub Actions variables). Бэкенд деплоится workflow `Deploy API to Cloudflare` при изменениях в `server/`. Без `VITE_API_URL` приложение работает как раньше — только локально. Для локальной разработки синк можно выключить через `VITE_SYNC_ENABLED=false`.
 
@@ -98,7 +98,6 @@ public/
 server/
   src/            — Worker: auth, admin, MCP, sync, каталог
   migrations/     — D1 SQL
-  docs/           — mcp.md, sync.md
 ```
 
 ## Данные и лицензии

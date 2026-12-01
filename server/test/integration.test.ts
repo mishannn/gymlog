@@ -437,6 +437,33 @@ describe("admin and OAuth", () => {
     expect(payload.items.some((item: any) => "clientSecret" in item)).toBe(false);
   });
 
+  it("signs in from a form that does not send Origin", async () => {
+    // Desktop webviews may omit Origin on a same-origin form POST. The Worker
+    // must validate the CSRF token itself instead of failing in Better Auth.
+    const page = await SELF.fetch(`${BASE}/sign-in?client_id=gymlog-spa`);
+    expect(page.status).toBe(200);
+    const csrf = htmlValue(await page.text(), "csrf");
+    const csrfCookie = cookieHeader(page);
+
+    const response = await SELF.fetch(`${BASE}/sign-in`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/x-www-form-urlencoded",
+        cookie: csrfCookie,
+      },
+      body: new URLSearchParams({
+        csrf,
+        oauth_query: "client_id=gymlog-spa",
+        email: "a@example.com",
+        password: "password12345",
+      }),
+      redirect: "manual",
+    });
+    expect(response.status).toBe(302);
+    expect(response.headers.get("location")).toContain("/api/auth/oauth2/authorize?");
+    expect(response.headers.getSetCookie().join(";")).toContain("session_token");
+  });
+
   it("protects the sign-in and consent pages from framing", async () => {
     const signIn = await SELF.fetch(`${BASE}/sign-in`);
     expect(signIn.status).toBe(200);

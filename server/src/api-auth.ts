@@ -1,8 +1,8 @@
 import { getLocalJwksSource } from "@better-auth/oauth-provider/internal";
 import { requestToResourceInput, verifyAccessTokenRequest } from "better-auth/oauth2";
 import { decodeJwt } from "jose";
-import type { GymlogAuth } from "./auth";
-import type { Env } from "./env";
+import { SCOPES, type GymlogAuth } from "./auth";
+import { apiResource, baseUrl, type Env } from "./env";
 
 export class ApiAuthError extends Error {
   constructor(
@@ -20,14 +20,11 @@ export interface ApiIdentity {
   claims: Record<string, unknown>;
 }
 
-const READ_SCOPE = "gymlog:read";
-const WRITE_SCOPE = "gymlog:write";
-
 export async function authenticateApi(
   request: Request,
   auth: GymlogAuth,
   env: Env,
-  requiredScopes: string[] = [READ_SCOPE],
+  requiredScopes: string[] = [SCOPES.read],
 ): Promise<ApiIdentity> {
   const header = request.headers.get("authorization");
   if (!header?.toLowerCase().startsWith("bearer ")) {
@@ -45,20 +42,25 @@ export async function authenticateApi(
     throw new ApiAuthError(401, "Некорректный access token.", "Bearer error=\"invalid_token\"");
   }
 
-  const base = env.BETTER_AUTH_URL.replace(/\/+$/, "");
+  const base = baseUrl(env);
   const allowedIssuers = new Set([base, `${base}/api/auth`]);
   if (!allowedIssuers.has(issuer.replace(/\/+$/, ""))) {
     throw new ApiAuthError(401, "Неизвестный issuer.", "Bearer error=\"invalid_token\"");
   }
 
   const context = await auth.$context;
-  const local = getLocalJwksSource(context as Parameters<typeof getLocalJwksSource>[0], request);
+  // Better Auth narrows its context to the plugin tuple; the runtime value is
+  // the public AuthContext this helper expects.
+  const local = getLocalJwksSource(
+    context as unknown as Parameters<typeof getLocalJwksSource>[0],
+    request,
+  );
   let claims;
   try {
     claims = await verifyAccessTokenRequest(requestToResourceInput(request), {
       verifyOptions: {
         issuer,
-        audience: env.API_RESOURCE,
+        audience: apiResource(env),
       },
       requiredScopes,
       ...(local ?? { jwksUrl: `${base}/api/auth/jwks` }),
@@ -78,5 +80,3 @@ export async function authenticateApi(
     typeof claims.scope === "string" ? claims.scope.split(" ").filter(Boolean) : [];
   return { userId, scopes, claims: claims as Record<string, unknown> };
 }
-
-export { READ_SCOPE, WRITE_SCOPE };

@@ -12,11 +12,9 @@
 import { getAuthTables } from "better-auth/db";
 import { writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { buildAuthOptions } from "../src/auth-options";
+import { buildAuthOptions } from "../src/auth";
 
 const options = buildAuthOptions({
-  MCP_RESOURCE: "https://api.example.com/mcp",
-  API_RESOURCE: "https://api.example.com/api",
   BETTER_AUTH_URL: "https://api.example.com",
   APP_ORIGIN: "https://mishannn.github.io",
   BETTER_AUTH_SECRET: "x".repeat(40),

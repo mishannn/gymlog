@@ -13,7 +13,6 @@
     "db:migrate:local": "wrangler d1 migrations apply gymlog --local",
     "db:migrate:remote": "wrangler d1 migrations apply gymlog --remote",
     "seed": "tsx scripts/seed.ts",
-    "seed:local": "tsx scripts/seed.ts",
     "auth:generate": "tsx scripts/generate-auth.ts",
     "seed:remote": "tsx scripts/seed.ts --remote",
     "provision:clients:remote": "wrangler d1 execute gymlog --remote --file=provision/clients.sql"

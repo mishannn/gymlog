@@ -1,11 +1,10 @@
 import { requireMcpAuth } from "@better-auth/mcp";
 import { createInsufficientScopeError } from "better-auth/oauth2";
 import { createMcpHandler, McpServer } from "@modelcontextprotocol/server";
-import type { GymlogAuth } from "../auth";
-import type { Env } from "../env";
+import { MCP_SCOPES, SCOPES, type GymlogAuth } from "../auth";
+import { mcpResource, type Env } from "../env";
 import { createDb } from "../db";
 import { registerGymlogTools, type ToolContext } from "./tools";
-import { MCP_SCOPES } from "../auth-options";
 
 const WRITE_TOOLS = new Set([
   "log_workout",
@@ -34,11 +33,11 @@ async function requiredScopeForRequest(request: Request): Promise<string | null>
     if (method === "tools/list") needsRead = true;
     if (method === "tools/call") {
       const name = (message as { params?: { name?: unknown } }).params?.name;
-      if (typeof name === "string" && WRITE_TOOLS.has(name)) return "gymlog:write";
+      if (typeof name === "string" && WRITE_TOOLS.has(name)) return SCOPES.write;
       needsRead = true;
     }
   }
-  return needsRead ? "gymlog:read" : null;
+  return needsRead ? SCOPES.read : null;
 }
 
 export function createMcpRoute(auth: GymlogAuth, env: Env) {
@@ -95,8 +94,20 @@ export function createMcpRoute(auth: GymlogAuth, env: Env) {
       });
     },
     {
-      resource: env.MCP_RESOURCE,
+      resource: mcpResource(env),
       challengeScopes: [...MCP_SCOPES],
     },
   );
+}
+
+const routes = new WeakMap<GymlogAuth, ReturnType<typeof createMcpRoute>>();
+
+/** The MCP handler is expensive to build; one per auth instance is enough. */
+export function getMcpRoute(auth: GymlogAuth, env: Env) {
+  let route = routes.get(auth);
+  if (!route) {
+    route = createMcpRoute(auth, env);
+    routes.set(auth, route);
+  }
+  return route;
 }

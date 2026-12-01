@@ -7,6 +7,7 @@ import {
 import { dateKeyInTimeZone, shiftDateKey, startOfWeekKey } from "../src/lib/time";
 import { mergeNotes } from "../src/services/sync";
 import { fetchClientMetadataResource, isPrivateHostname } from "../src/oauth-network";
+import { SignInPage } from "../src/views/pages";
 
 const base = {
   name: "",
@@ -151,5 +152,20 @@ describe("CIMD metadata transport", () => {
     } finally {
       globalThis.fetch = original;
     }
+  });
+});
+
+describe("auth pages", () => {
+  it("escapes every interpolated value", () => {
+    const html = String(
+      SignInPage({
+        csrf: `"><script>alert(1)</script>`,
+        error: `<img src=x onerror="alert(1)">`,
+      }),
+    );
+    expect(html).not.toContain("<script>alert");
+    expect(html).not.toContain("<img src=x");
+    expect(html).toContain("&lt;script&gt;");
+    expect(html).toContain("&lt;img src=x");
   });
 });

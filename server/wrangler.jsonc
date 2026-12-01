@@ -17,8 +17,6 @@
   ],
   "vars": {
     "BETTER_AUTH_URL": "https://gymlog-api.bxedi.workers.dev",
-    "MCP_RESOURCE": "https://gymlog-api.bxedi.workers.dev/mcp",
-    "API_RESOURCE": "https://gymlog-api.bxedi.workers.dev/api",
     "APP_ORIGIN": "https://mishannn.github.io"
   }
 }
