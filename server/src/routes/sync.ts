@@ -6,6 +6,7 @@ import { authenticateApi, ApiAuthError } from "../api-auth";
 import { getAuth } from "../auth-instance";
 import { createDb } from "../db";
 import { getSyncState, syncAll } from "../services/sync";
+import { ToolError } from "../lib/errors";
 import type { SyncPayload } from "../types";
 
 const setSchema = z.object({
@@ -86,17 +87,35 @@ syncRoutes.get("/", async (c) => {
   }
 });
 
+const MAX_PAYLOAD_BYTES = 8 * 1024 * 1024;
+
 syncRoutes.post("/", async (c) => {
   const length = Number(c.req.header("content-length") ?? 0);
-  if (length > 8 * 1024 * 1024) {
+  if (length > MAX_PAYLOAD_BYTES) {
     return c.json({ ok: false, error: { code: "PAYLOAD_TOO_LARGE", message: "Максимум 8 МБ." } }, 413);
   }
   try {
     const identity = await authenticateApi(c.req.raw, getAuth(c.env), c.env, ["gymlog:write"]);
-    const body = syncSchema.parse(await c.req.json()) as SyncPayload;
+    // `content-length` is optional (chunked bodies), so enforce the limit on
+    // the actual text as well before parsing.
+    const raw = await c.req.text();
+    if (raw.length > MAX_PAYLOAD_BYTES) {
+      return c.json({ ok: false, error: { code: "PAYLOAD_TOO_LARGE", message: "Максимум 8 МБ." } }, 413);
+    }
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(raw);
+    } catch {
+      return c.json({ ok: false, error: { code: "INVALID_INPUT", message: "Некорректный JSON." } }, 400);
+    }
+    const body = syncSchema.parse(parsed) as SyncPayload;
     const state = await syncAll(createDb(c.env.DB), identity.userId, body);
     return c.json(state);
   } catch (error) {
+    if (error instanceof ToolError) {
+      const status = error.code === "WORKOUT_ID_CONFLICT" ? 409 : 400;
+      return c.json({ ok: false, error: { code: error.code, message: error.message } }, status);
+    }
     if (error instanceof z.ZodError) {
       return c.json(
         {

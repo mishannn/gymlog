@@ -5,7 +5,15 @@ import { z } from "zod";
 import type { AppBindings } from "../env";
 import { getAuth } from "../auth-instance";
 import { createDb } from "../db";
-import { oauthClient, oauthClientResource, oauthResource, user } from "../db/auth-schema";
+import {
+  oauthAccessToken,
+  oauthClient,
+  oauthClientResource,
+  oauthConsent,
+  oauthRefreshToken,
+  oauthResource,
+  user,
+} from "../db/auth-schema";
 import { seedDataset } from "../catalog/seed";
 import type { DatasetExercise } from "../catalog/reference";
 import { MCP_SCOPES, OAUTH_SCOPES } from "../auth-options";
@@ -146,6 +154,12 @@ adminRoutes.patch("/users/:id", async (c) => {
       body: { userId: id, ...(body.banReason ? { banReason: body.banReason } : {}) },
       headers,
     });
+    // Better Auth revokes sessions but not OAuth grants: a banned user could
+    // otherwise keep refreshing an access token for the refresh token's TTL.
+    const db = createDb(c.env.DB);
+    await db.delete(oauthAccessToken).where(eq(oauthAccessToken.userId, id));
+    await db.delete(oauthRefreshToken).where(eq(oauthRefreshToken.userId, id));
+    await db.delete(oauthConsent).where(eq(oauthConsent.userId, id));
   } else if (body.banned === false) {
     await guard.auth.api.unbanUser({ body: { userId: id }, headers });
   }

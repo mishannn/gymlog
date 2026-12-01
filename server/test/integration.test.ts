@@ -381,6 +381,44 @@ describe("admin and OAuth", () => {
     const response = await api(userAToken, "/api/sync");
     expect(response.status).toBe(401);
   });
+
+  it("revokes OAuth tokens when a user is banned", async () => {
+    const created = await SELF.fetch(`${BASE}/admin/users`, {
+      method: "POST",
+      headers: { "content-type": "application/json", cookie: adminCookie },
+      body: JSON.stringify({ email: "c@example.com", password: "password12345", name: "C" }),
+    });
+    expect(created.status).toBe(201);
+    const userId = ((await created.json()) as { user: { id: string } }).user.id;
+    const cookie = await signIn("c@example.com", "password12345");
+    const token = await oauthToken(cookie, `${BASE}/api`);
+
+    const ban = await SELF.fetch(`${BASE}/admin/users/${userId}`, {
+      method: "PATCH",
+      headers: { "content-type": "application/json", cookie: adminCookie, origin: BASE },
+      body: JSON.stringify({ banned: true }),
+    });
+    expect(ban.status).toBe(200);
+
+    const refresh = await SELF.fetch(`${BASE}/api/auth/spa/refresh`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ refresh_token: token.refresh_token, client_id: "gymlog-spa" }),
+    });
+    expect(refresh.status).toBeGreaterThanOrEqual(400);
+    expect(refresh.status).toBeLessThan(500);
+  });
+
+  it("protects the sign-in and consent pages from framing", async () => {
+    const signIn = await SELF.fetch(`${BASE}/sign-in`);
+    expect(signIn.status).toBe(200);
+    expect(signIn.headers.get("content-security-policy")).toContain("frame-ancestors 'none'");
+    expect(signIn.headers.get("x-frame-options")).toBe("DENY");
+
+    const consent = await SELF.fetch(`${BASE}/consent?client_id=gymlog-spa`);
+    expect(consent.headers.get("x-frame-options")).toBe("DENY");
+    expect(consent.headers.get("cache-control")).toContain("no-store");
+  });
 });
 
 describe("MCP vocabulary and reads", () => {
@@ -561,7 +599,7 @@ describe("destructive flow and undo", () => {
 });
 
 describe("sync union", () => {
-  it("unions workouts, sets, notes and set-id collisions without losing data", async () => {
+  it("unions workouts and notes, and applies set edits without duplicates", async () => {
     const workoutId = "11111111-1111-4111-8111-111111111111";
     const first = await api(userBToken, "/api/sync", {
       method: "POST",
@@ -645,9 +683,9 @@ describe("sync union", () => {
     expect(second.status).toBe(200);
     state = (await second.json()) as any;
     const sets = state.workouts[0].exercises[0].sets;
-    expect(sets).toHaveLength(3);
-    expect(sets.find((set: any) => set.id === "set-1").weight).toBe(80);
-    expect(sets.some((set: any) => set.weight === 82.5 && set.id !== "set-1")).toBe(true);
+    expect(sets).toHaveLength(2);
+    expect(sets.find((set: any) => set.id === "set-1").weight).toBe(82.5);
+    expect(sets.some((set: any) => set.weight === 85 && set.id === "set-2")).toBe(true);
     expect(state.workouts[0].workout.note).toContain("---");
 
     const beforeRepeat = sets.length;
@@ -757,5 +795,126 @@ describe("sync union", () => {
   it("does not expose one user's sync state to another", async () => {
     const other = await api(userAToken.replace("x", "y"), "/api/sync");
     expect([401, 403]).toContain(other.status);
+  });
+
+  it("rejects a workout id owned by another user", async () => {
+    const tokenA = (await oauthToken(userACookie, `${BASE}/api`)).access_token;
+    const workoutId = "aaaaaaaa-2222-4222-8222-aaaaaaaaaaaa";
+    const created = await api(tokenA, "/api/sync", {
+      method: "POST",
+      body: JSON.stringify({
+        workouts: [
+          {
+            workout: { id: workoutId, date: "2026-11-20", createdAt: 1, updatedAt: 1 },
+            exercises: [
+              {
+                id: "a-entry",
+                exerciseId: "ds-0025",
+                sets: [{ id: "a-set", weight: 60, reps: 5, position: 1 }],
+              },
+            ],
+          },
+        ],
+      }),
+    });
+    expect(created.status).toBe(200);
+
+    const intruded = await api(userBToken, "/api/sync", {
+      method: "POST",
+      body: JSON.stringify({
+        workouts: [
+          {
+            workout: { id: workoutId, date: "2026-11-20", createdAt: 1, updatedAt: 1 },
+            exercises: [
+              {
+                id: "b-entry",
+                exerciseId: "ds-0025",
+                sets: [{ id: "b-set", weight: 100, reps: 1, position: 1 }],
+              },
+            ],
+          },
+        ],
+      }),
+    });
+    expect(intruded.status).toBe(409);
+
+    const state = (await (await api(tokenA, "/api/sync")).json()) as any;
+    const workout = state.workouts.find((item: any) => item.workout.id === workoutId);
+    const setIds = workout.exercises.flatMap((entry: any) => entry.sets.map((set: any) => set.id));
+    expect(setIds).toEqual(["a-set"]);
+  });
+
+  it("applies workout and set edits instead of reverting or duplicating", async () => {
+    const workoutId = "bbbbbbbb-2222-4222-8222-bbbbbbbbbbbb";
+    const push = (date: string, startTime: string, weight: number) =>
+      api(userBToken, "/api/sync", {
+        method: "POST",
+        body: JSON.stringify({
+          workouts: [
+            {
+              workout: {
+                id: workoutId,
+                date,
+                startTime,
+                createdAt: 1,
+                updatedAt: weight,
+              },
+              exercises: [
+                {
+                  id: "edit-entry",
+                  exerciseId: "ds-0025",
+                  sets: [{ id: "edit-set", weight, reps: 5, position: 1, updatedAt: weight }],
+                },
+              ],
+            },
+          ],
+        }),
+      });
+
+    expect((await push("2026-11-21", "10:00", 60)).status).toBe(200);
+    expect((await push("2026-11-22", "11:00", 65)).status).toBe(200);
+
+    const state = (await (await api(userBToken, "/api/sync")).json()) as any;
+    const workout = state.workouts.find((item: any) => item.workout.id === workoutId);
+    expect(workout.workout.date).toBe("2026-11-22");
+    expect(workout.workout.startTime).toBe("11:00");
+    expect(workout.exercises[0].sets).toHaveLength(1);
+    expect(workout.exercises[0].sets[0].weight).toBe(65);
+  });
+
+  it("persists edits to an owned custom exercise", async () => {
+    const id = "custom-edit-1";
+    const base = {
+      id,
+      name: "Edit Press",
+      nameRu: "Правка жима",
+      category: "chest",
+      equipment: "barbell",
+      target: "pectorals",
+      muscleGroup: "chest",
+      secondaryMuscles: [],
+      createdAt: 1,
+    };
+    const first = await api(userBToken, "/api/sync", {
+      method: "POST",
+      body: JSON.stringify({
+        workouts: [],
+        customExercises: [{ ...base, instructionStepsRu: ["старое"], isActive: true, updatedAt: 1 }],
+      }),
+    });
+    expect(first.status).toBe(200);
+
+    const second = await api(userBToken, "/api/sync", {
+      method: "POST",
+      body: JSON.stringify({
+        workouts: [],
+        customExercises: [{ ...base, instructionStepsRu: ["новое"], isActive: false, updatedAt: 2 }],
+      }),
+    });
+    expect(second.status).toBe(200);
+    const state = (await second.json()) as any;
+    const exercise = state.customExercises.find((item: any) => item.id === id);
+    expect(exercise.instructionStepsRu).toEqual(["новое"]);
+    expect(exercise.isActive).toBe(false);
   });
 });

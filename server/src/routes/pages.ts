@@ -58,6 +58,23 @@ function parseFormValue(body: Record<string, unknown>, key: string) {
 
 export const pageRoutes = new Hono<AppBindings>();
 
+// The consent screen is the only gate between a client and the user's diary,
+// so it must not be embeddable by a third-party page (clickjacking).
+const pageSecurityHeaders = async (c: Context<AppBindings>, next: () => Promise<void>) => {
+  c.header(
+    "Content-Security-Policy",
+    "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
+  );
+  c.header("X-Frame-Options", "DENY");
+  c.header("X-Content-Type-Options", "nosniff");
+  c.header("Referrer-Policy", "no-referrer");
+  c.header("Cache-Control", "no-store");
+  await next();
+};
+
+pageRoutes.use("/sign-in", pageSecurityHeaders);
+pageRoutes.use("/consent", pageSecurityHeaders);
+
 pageRoutes.get("/sign-in", async (c) => {
   const csrf = randomToken();
   c.header("Set-Cookie", cookie(CSRF_COOKIE, csrf, isSecure(c)));

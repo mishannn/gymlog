@@ -144,6 +144,42 @@ const muscleGroupsFallback = [
   { id: "calves", category: "lower legs" },
 ];
 
+async function insertExerciseExtras(
+  db: GymlogDb,
+  targetId: string,
+  userId: string,
+  aliasRu: string | undefined,
+  nameRu: string | undefined,
+  secondary: string[],
+) {
+  const aliasValues = [
+    ...new Set([aliasRu, nameRu].filter((value): value is string => Boolean(value))),
+  ].map((alias) => ({
+    id: crypto.randomUUID(),
+    exerciseId: targetId,
+    alias,
+    normalizedAlias: normalizeText(alias),
+    locale: /[а-яё]/i.test(alias) ? "ru" : "en",
+    userId,
+    source: "user",
+  }));
+  if (aliasValues.length) {
+    await db.insert(exerciseAliases).values(aliasValues).onConflictDoNothing();
+  }
+  if (secondary.length) {
+    await db
+      .insert(exerciseSecondaryMuscleGroups)
+      .values(
+        secondary.map((groupId, index) => ({
+          exerciseId: targetId,
+          muscleGroupId: groupId,
+          position: index + 1,
+        })),
+      )
+      .onConflictDoNothing();
+  }
+}
+
 export async function mergeCustomExercises(
   db: GymlogDb,
   userId: string,
@@ -153,14 +189,16 @@ export async function mergeCustomExercises(
   const remap = new Map<string, string>();
   const now = Date.now();
 
+  const ids = [...new Set(incoming.filter((item) => item?.id).map((item) => item.id))];
+  const existingById = new Map<string, typeof exercises.$inferSelect>();
+  for (const part of chunk(ids, 50)) {
+    const rows = await db.select().from(exercises).where(inArray(exercises.id, part));
+    for (const row of rows) existingById.set(row.id, row);
+  }
+
   for (const item of incoming) {
     if (!item?.id || !item.name) continue;
-    const existingRows = await db
-      .select()
-      .from(exercises)
-      .where(eq(exercises.id, item.id))
-      .limit(1);
-    const existing = existingRows[0];
+    const existing = existingById.get(item.id);
     const existingName = existing ? normalizeText(existing.nameRu || existing.nameEn) : null;
     const incomingName = normalizeText(item.nameRu || item.name);
     const canReuse =
@@ -179,9 +217,6 @@ export async function mergeCustomExercises(
       targetId = await deterministicId("exercise", userId, item.id, incomingName);
       remap.set(item.id, targetId);
     }
-
-    const alreadyOwned = existing && existing.ownerId === userId && canReuse;
-    if (alreadyOwned) continue;
 
     const raw = {
       name: item.name,
@@ -203,8 +238,36 @@ export async function mergeCustomExercises(
     const nameRu = (item.nameRu || aliasRu || item.name).trim();
     const instructions = item.instructionStepsRu ?? [];
     const mediaUrl = item.mediaUrl ?? null;
-    const createdAt = item.createdAt ?? now;
+    const isActive = item.isActive !== false;
     const updatedAt = item.updatedAt ?? now;
+
+    const alreadyOwned = existing && existing.ownerId === userId && canReuse;
+    if (alreadyOwned) {
+      const incomingUpdatedAt = item.updatedAt ?? 0;
+      if (incomingUpdatedAt <= (existing.updatedAt ?? 0)) continue;
+      await db
+        .update(exercises)
+        .set({
+          nameEn: item.name,
+          nameRu,
+          searchText: buildSearchText(item.name, nameRu, aliasRu),
+          primaryMuscleGroupId: primary,
+          equipmentId,
+          categoryId: category,
+          targetId: targetIdValue,
+          instructionsRu: JSON.stringify(instructions),
+          mediaUrl,
+          attribution: item.attribution ?? null,
+          isActive,
+          updatedAt,
+        })
+        .where(eq(exercises.id, existing.id));
+      await db
+        .delete(exerciseSecondaryMuscleGroups)
+        .where(eq(exerciseSecondaryMuscleGroups.exerciseId, existing.id));
+      await insertExerciseExtras(db, existing.id, userId, aliasRu, item.nameRu, secondary);
+      continue;
+    }
 
     await db
       .insert(exercises)
@@ -223,38 +286,13 @@ export async function mergeCustomExercises(
         mediaUrl,
         attribution: item.attribution ?? null,
         isCustom: true,
-        isActive: item.isActive !== false,
-        createdAt,
+        isActive,
+        createdAt: item.createdAt ?? now,
         updatedAt,
       })
       .onConflictDoNothing();
 
-    const aliasValues = [
-      ...new Set([aliasRu, item.nameRu].filter((value): value is string => Boolean(value))),
-    ].map((alias) => ({
-      id: crypto.randomUUID(),
-      exerciseId: targetId,
-      alias,
-      normalizedAlias: normalizeText(alias),
-      locale: /[а-яё]/i.test(alias) ? "ru" : "en",
-      userId,
-      source: "user",
-    }));
-    if (aliasValues.length) {
-      await db.insert(exerciseAliases).values(aliasValues).onConflictDoNothing();
-    }
-    if (secondary.length) {
-      await db
-        .insert(exerciseSecondaryMuscleGroups)
-        .values(
-          secondary.map((groupId, index) => ({
-            exerciseId: targetId,
-            muscleGroupId: groupId,
-            position: index + 1,
-          })),
-        )
-        .onConflictDoNothing();
-    }
+    await insertExerciseExtras(db, targetId, userId, aliasRu, item.nameRu, secondary);
   }
 
   return remap;
@@ -305,10 +343,15 @@ export async function syncAll(
   const existingRows: Array<typeof workouts.$inferSelect> = [];
   for (const part of chunk(workoutIds, 50)) {
     existingRows.push(
-      ...(await db
-        .select()
-        .from(workouts)
-        .where(and(eq(workouts.userId, userId), inArray(workouts.id, part)))),
+      ...(await db.select().from(workouts).where(inArray(workouts.id, part))),
+    );
+  }
+  const foreign = existingRows.filter((row) => row.userId !== userId);
+  if (foreign.length) {
+    throw new ToolError(
+      "WORKOUT_ID_CONFLICT",
+      `Тренировка ${foreign[0]?.id ?? ""} уже принадлежит другому пользователю.`,
+      { hint: "Импорт чужой тренировки запрещён. Смените id или очистите локальные данные." },
     );
   }
   const existingById = new Map(existingRows.map((row) => [row.id, row]));
@@ -374,16 +417,25 @@ export async function syncAll(
       };
       await db.insert(workouts).values(workoutRow).onConflictDoNothing();
     } else {
+      // Notes are merged (never lost), scalar fields follow the newest edit so
+      // a deliberate date/time change is not reverted by the next pull.
+      const incomingIsNewer =
+        incoming.updatedAt === undefined || incoming.updatedAt > (existing.updatedAt ?? 0);
+      const date = incomingIsNewer ? incoming.date : existing.date;
+      const startTime = incomingIsNewer ? (incoming.startTime ?? null) : existing.startTime;
+      const endTime = incomingIsNewer ? (incoming.endTime ?? null) : existing.endTime;
       const note = mergeNotes(existing.note, incoming.note);
-      const startTime = existing.startTime || incoming.startTime || null;
-      const endTime = existing.endTime || incoming.endTime || null;
       const changed =
-        note !== existing.note || startTime !== existing.startTime || endTime !== existing.endTime;
+        note !== existing.note ||
+        date !== existing.date ||
+        startTime !== existing.startTime ||
+        endTime !== existing.endTime;
       if (changed) {
         workoutUpdatedAt = now;
         await db
           .update(workouts)
           .set({
+            date,
             note,
             startTime,
             endTime,
@@ -451,30 +503,28 @@ export async function syncAll(
           existingSet.workoutId === workoutId &&
           existingSet.exerciseId === exerciseId
         ) {
-          if (existingSet.weightKg === set.weight && existingSet.reps === set.reps) {
+          const samePosition = set.position === undefined || set.position === existingSet.position;
+          if (
+            existingSet.weightKg === set.weight &&
+            existingSet.reps === set.reps &&
+            samePosition
+          ) {
             continue;
           }
-          // Same set id, different values: keep both. The incoming copy gets a
-          // fresh id, because ids are the identity of a set.
-          nextPosition += 1;
-          newSets.push({
-            id: await deterministicId(
-              "set",
-              userId,
-              workoutId,
-              set.id,
-              String(set.weight),
-              String(set.reps),
-            ),
-            workoutId,
-            exerciseId,
-            position: nextPosition,
-            weightKg: set.weight,
-            reps: set.reps,
-            createdAt: set.createdAt ?? now,
-            updatedAt: set.updatedAt ?? now,
-            deletedAt: null,
-          });
+          // Same set id on the same exercise is an edit, not a new set: apply
+          // it last-writer-wins instead of growing a duplicate every time.
+          const canApply = set.updatedAt === undefined || set.updatedAt >= (existingSet.updatedAt ?? 0);
+          if (canApply) {
+            await db
+              .update(sets)
+              .set({
+                position: set.position ?? existingSet.position,
+                weightKg: set.weight,
+                reps: set.reps,
+                updatedAt: set.updatedAt ?? now,
+              })
+              .where(eq(sets.id, existingSet.id));
+          }
           continue;
         }
         if (existingSet) {
@@ -516,12 +566,6 @@ export async function syncAll(
     }
     for (const part of chunk(newSets, 10)) {
       await db.insert(sets).values(part).onConflictDoNothing();
-    }
-    if (newSets.length || newEntries.length) {
-      await db
-        .update(workouts)
-        .set({ updatedAt: workoutUpdatedAt })
-        .where(eq(workouts.id, workoutId));
     }
   }
 
