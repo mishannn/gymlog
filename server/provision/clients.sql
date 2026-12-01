@@ -51,13 +51,3 @@ VALUES
   ('link_gymlog_agent_api', 'gymlog-agent', 'https://gymlog-api.bxedi.workers.dev/api', CAST(strftime('%s','now') AS INTEGER) * 1000),
   ('link_gymlog_spa_mcp', 'gymlog-spa', 'https://gymlog-api.bxedi.workers.dev/mcp', CAST(strftime('%s','now') AS INTEGER) * 1000),
   ('link_gymlog_spa_api', 'gymlog-spa', 'https://gymlog-api.bxedi.workers.dev/api', CAST(strftime('%s','now') AS INTEGER) * 1000);
-
--- Клиент, который OpenCode зарегистрировал динамически 2026-11-30. Больше не
--- нужен: вместо него gymlog-agent с постоянным client_id. Таблицы токенов и
--- согласий ссылаются на oauthClient без ON DELETE CASCADE, поэтому чистим их
--- вручную и в правильном порядке.
-DELETE FROM oauthAccessToken WHERE clientId = 'pUWbppcjiTYIAWvRkWGPqAWGaZBuwTBf';
-DELETE FROM oauthRefreshToken WHERE clientId = 'pUWbppcjiTYIAWvRkWGPqAWGaZBuwTBf';
-DELETE FROM oauthConsent WHERE clientId = 'pUWbppcjiTYIAWvRkWGPqAWGaZBuwTBf';
-DELETE FROM oauthClientResource WHERE clientId = 'pUWbppcjiTYIAWvRkWGPqAWGaZBuwTBf';
-DELETE FROM oauthClient WHERE clientId = 'pUWbppcjiTYIAWvRkWGPqAWGaZBuwTBf';

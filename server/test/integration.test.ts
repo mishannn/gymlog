@@ -246,7 +246,6 @@ let userARefreshToken = "";
 let userBToken = "";
 let userBMcpToken = "";
 let userAReadOnlyToken = "";
-let userBId = "";
 let loggedWorkoutId = "";
 
 beforeAll(async () => {
@@ -275,7 +274,6 @@ beforeAll(async () => {
     body: JSON.stringify({ email: "b@example.com", password: "password12345", name: "B" }),
   });
   expect(createB.status).toBe(201);
-  userBId = ((await createB.json()) as { user: { id: string } }).user.id;
 
   const client = await SELF.fetch(`${BASE}/admin/oauth-clients`, {
     method: "POST",
@@ -473,6 +471,17 @@ describe("admin and OAuth", () => {
     const consent = await SELF.fetch(`${BASE}/consent?client_id=gymlog-spa`);
     expect(consent.headers.get("x-frame-options")).toBe("DENY");
     expect(consent.headers.get("cache-control")).toContain("no-store");
+  });
+
+  it("lets the form answer redirect to the client callback", async () => {
+    // The browser applies `form-action` to redirects of a form submission, so
+    // pinning it to 'self' silently drops the redirect to the client callback
+    // and leaves the user on the consent page with no message.
+    for (const path of ["/sign-in", "/consent?client_id=gymlog-spa"]) {
+      const response = await SELF.fetch(`${BASE}${path}`);
+      const policy = response.headers.get("content-security-policy") ?? "";
+      expect(policy).not.toContain("form-action");
+    }
   });
 });
 

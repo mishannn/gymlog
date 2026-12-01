@@ -393,14 +393,6 @@ export const TARGET_LABELS: Record<string, string> = {
   wrists: "Запястья",
 };
 
-export const EQUIPMENT_KIND_LABELS: Record<EquipmentKind, string> = {
-  free_weight: "Свободный вес",
-  machine: "Тренажёр",
-  bodyweight: "Свой вес",
-  cardio: "Кардио",
-  other: "Прочее",
-};
-
 export interface DatasetExercise {
   id: string;
   name: string;
@@ -483,10 +475,6 @@ for (const group of MUSCLE_GROUPS) {
   for (const alias of group.targetAliases) {
     TARGET_TO_GROUP.set(normalizeText(alias), group.id);
   }
-}
-
-export function isMuscleGroupId(value: string): value is MuscleGroupId {
-  return MUSCLE_GROUPS.some((group) => group.id === value);
 }
 
 function groupFromTarget(value: string) {

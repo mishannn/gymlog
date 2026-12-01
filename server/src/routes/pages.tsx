@@ -16,10 +16,17 @@ export const pageRoutes = new Hono<AppBindings>();
 
 // The consent screen is the only gate between a client and the user's diary,
 // so no page may be embedded by a third-party site (clickjacking).
+//
+// `form-action` is deliberately absent: the OAuth answer leaves this origin by
+// redirecting the form submission to the client's callback (the SPA, an MCP
+// client), and the browser applies `form-action` to those redirects too. With
+// `form-action 'self'` the browser silently drops the final redirect and the
+// user stays on the form forever. Both forms post only to this Worker, and the
+// pages contain no untrusted markup, so the directive protects nothing here.
 pageRoutes.use("*", async (c, next) => {
   c.header(
     "Content-Security-Policy",
-    "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
+    "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'",
   );
   c.header("X-Frame-Options", "DENY");
   c.header("X-Content-Type-Options", "nosniff");

@@ -742,9 +742,4 @@ export async function createCustomExercise(
   return { id, row, ref: toExerciseRef(row) };
 }
 
-export async function loadTargetsAndFacets(db: GymlogDb) {
-  const facets = await loadFacets(db);
-  return facets;
-}
-
 export { findFacet, exerciseSelect, visibleCondition };

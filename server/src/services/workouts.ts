@@ -1,8 +1,6 @@
-import { and, asc, count, desc, eq, gte, inArray, isNull, lte, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, isNull, lte, sql } from "drizzle-orm";
 import type { GymlogDb } from "../db";
 import {
-  exerciseCategories,
-  exerciseSecondaryMuscleGroups,
   exercises,
   equipment,
   muscleGroups,
@@ -761,17 +759,6 @@ export async function workoutSnapshot(db: GymlogDb, userId: string, workoutId: s
     .limit(1);
   if (!rows[0]) return null;
   return (await assembleBundles(db, userId, rows, { includeDeleted: true }))[0] ?? null;
-}
-
-export async function getLatestWorkout(db: GymlogDb, userId: string) {
-  const rows = await db
-    .select()
-    .from(workouts)
-    .where(and(eq(workouts.userId, userId), isNull(workouts.deletedAt)))
-    .orderBy(desc(workouts.date), desc(workouts.startTime), desc(workouts.createdAt))
-    .limit(1);
-  if (!rows.length) return null;
-  return (await assembleBundles(db, userId, rows))[0] ?? null;
 }
 
 export { loadSecondaryGroups, toExerciseRef, loadExerciseRefs };

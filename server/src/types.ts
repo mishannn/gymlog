@@ -144,9 +144,3 @@ export interface SyncResponse {
   customExercises: CustomExerciseOutput[];
   syncedAt: number;
 }
-
-export interface Page<T> {
-  items: T[];
-  hasMore: boolean;
-  total?: number;
-}

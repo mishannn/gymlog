@@ -47,7 +47,3 @@ export function weekRange(timeZone: string, from?: string, to?: string) {
   const end = to && isDateKey(to) ? to : today;
   return { from: start, to: end, today };
 }
-
-export function compareDateKeys(a: string, b: string) {
-  return a.localeCompare(b);
-}

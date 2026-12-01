@@ -113,18 +113,6 @@ export const exerciseAliases = sqliteTable(
   ],
 );
 
-export const userExercisePrefs = sqliteTable(
-  "user_exercise_prefs",
-  {
-    userId: text("user_id").notNull(),
-    exerciseId: text("exercise_id")
-      .notNull()
-      .references(() => exercises.id, { onDelete: "cascade" }),
-    hidden: integer("hidden", { mode: "boolean" }).notNull().default(false),
-  },
-  (table) => [primaryKey({ columns: [table.userId, table.exerciseId] })],
-);
-
 export const workouts = sqliteTable(
   "workouts",
   {
@@ -242,4 +230,3 @@ export const mcpAudit = sqliteTable(
 export type ExerciseRow = typeof exercises.$inferSelect;
 export type WorkoutRow = typeof workouts.$inferSelect;
 export type SetRow = typeof sets.$inferSelect;
-export type WorkoutExerciseRow = typeof workoutExercises.$inferSelect;
