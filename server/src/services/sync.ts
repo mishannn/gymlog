@@ -328,7 +328,6 @@ export async function syncAll(
   payload: SyncPayload,
 ): Promise<SyncResponse> {
   await getUserProfile(db, userId);
-  const remap = await mergeCustomExercises(db, userId, payload.customExercises ?? []);
   const incomingWorkouts = (payload.workouts ?? []).map(normalizeIncomingWorkout);
   const seenWorkoutIds = new Set<string>();
   for (const bundle of incomingWorkouts) {
@@ -340,6 +339,27 @@ export async function syncAll(
     }
     seenWorkoutIds.add(bundle.workout.id);
   }
+
+  // Refuse foreign ids before writing anything: a client must not be able to
+  // append exercises/sets to another user's workout (the insert would silently
+  // hit the primary key and the child rows would still be written).
+  const workoutIds = incomingWorkouts.map((bundle) => bundle.workout.id);
+  const existingRows: Array<typeof workouts.$inferSelect> = [];
+  for (const part of chunk(workoutIds, 50)) {
+    existingRows.push(
+      ...(await db.select().from(workouts).where(inArray(workouts.id, part))),
+    );
+  }
+  const foreign = existingRows.filter((row) => row.userId !== userId);
+  if (foreign.length) {
+    throw new ToolError(
+      "WORKOUT_ID_CONFLICT",
+      `Тренировка ${foreign[0]?.id ?? ""} уже принадлежит другому пользователю.`,
+      { hint: "Импорт чужой тренировки запрещён. Смените id или очистите локальные данные." },
+    );
+  }
+  const remap = await mergeCustomExercises(db, userId, payload.customExercises ?? []);
+  const existingById = new Map(existingRows.map((row) => [row.id, row]));
 
   const allExerciseIds = new Set<string>();
   for (const bundle of incomingWorkouts) {
@@ -363,22 +383,6 @@ export async function syncAll(
     );
   }
 
-  const workoutIds = incomingWorkouts.map((bundle) => bundle.workout.id);
-  const existingRows: Array<typeof workouts.$inferSelect> = [];
-  for (const part of chunk(workoutIds, 50)) {
-    existingRows.push(
-      ...(await db.select().from(workouts).where(inArray(workouts.id, part))),
-    );
-  }
-  const foreign = existingRows.filter((row) => row.userId !== userId);
-  if (foreign.length) {
-    throw new ToolError(
-      "WORKOUT_ID_CONFLICT",
-      `Тренировка ${foreign[0]?.id ?? ""} уже принадлежит другому пользователю.`,
-      { hint: "Импорт чужой тренировки запрещён. Смените id или очистите локальные данные." },
-    );
-  }
-  const existingById = new Map(existingRows.map((row) => [row.id, row]));
 
   const incomingSetIds = [
     ...new Set(
