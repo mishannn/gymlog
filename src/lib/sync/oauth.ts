@@ -132,7 +132,7 @@ export async function hasStoredSession() {
 
 export function beginLogin(returnTo = '/settings') {
   if (!SYNC_CONFIGURED) {
-    throw new Error('Синхронизация не настроена: не задан VITE_API_URL.');
+    throw new Error('Синхронизация не настроена: не задан адрес сервера.');
   }
   const verifier = randomToken(64);
   const state = randomToken(24);

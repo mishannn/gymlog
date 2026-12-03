@@ -11,12 +11,14 @@ import {
   Palette,
   RefreshCw,
   RotateCcw,
+  Server,
   Sparkles,
   Upload,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
+import { Input } from '@/components/ui/input';
 import { ThemeToggle } from '@/components/ThemeToggle';
 import { useAllExercisesIncludingHidden, useWorkoutCount } from '../lib/queries';
 import { generateDemoData } from '../lib/demo';
@@ -27,6 +29,8 @@ import { formatDate, plural } from '../lib/utils';
 import { beginLogin } from '../lib/sync/oauth';
 import { discardLocalSyncedData, logoutSync, syncNow } from '../lib/sync/engine';
 import { syncStatusLabel, useSyncStatus } from '../lib/sync/status';
+import { API_URL, BUILD_API_URL, hasStoredApiUrl } from '../lib/sync/config';
+import { applyServerUrl } from '../lib/sync/server';
 
 const SYNC_DOT: Record<string, string> = {
   'signed-out': 'bg-line-strong',
@@ -47,6 +51,10 @@ export function SettingsPage() {
   const [exporting, setExporting] = useState(false);
   const [authBusy, setAuthBusy] = useState(false);
   const [conflictBusy, setConflictBusy] = useState(false);
+  const [serverDraft, setServerDraft] = useState(API_URL);
+  const [serverError, setServerError] = useState('');
+  const [serverBusy, setServerBusy] = useState(false);
+  const [serverHasOverride, setServerHasOverride] = useState(hasStoredApiUrl);
 
   const customCount = exercises?.filter((exercise) => exercise.source === 'custom').length ?? 0;
   const totalCount = exercises?.length ?? 0;
@@ -72,6 +80,31 @@ export function SettingsPage() {
       setAuthBusy(false);
     }
   };
+
+  const persistServerUrl = async (value: string, message: string) => {
+    if (serverBusy) return;
+    setServerBusy(true);
+    setServerError('');
+    try {
+      const result = await applyServerUrl(value);
+      setServerDraft(result.address);
+      setServerHasOverride(hasStoredApiUrl());
+      if (result.changed) {
+        toast.success(`${message} Перезагружаем страницу…`);
+        window.location.reload();
+        return;
+      }
+      toast.success(message);
+    } catch (error) {
+      setServerError(error instanceof Error ? error.message : 'Не удалось сохранить адрес.');
+    } finally {
+      setServerBusy(false);
+    }
+  };
+
+  const handleServerSave = () => void persistServerUrl(serverDraft, 'Адрес сервера сохранён.');
+  const handleServerReset = () =>
+    void persistServerUrl('', 'Возвращён адрес сервера по умолчанию.');
 
   const lastSyncLabel = sync.lastSyncAt
     ? `${formatDate(sync.lastSyncAt, 'short')}, ${new Date(sync.lastSyncAt).toLocaleTimeString('ru-RU', {
@@ -188,10 +221,74 @@ export function SettingsPage() {
           )}
         </div>
 
+        <div className="mt-3 rounded-xl border border-line bg-panel-2 p-3">
+          <label
+            htmlFor="sync-server-url"
+            className="flex items-center gap-1.5 text-xs font-semibold"
+          >
+            <Server size={13} className="text-brand" />
+            Адрес сервера
+          </label>
+          <p className="mt-0.5 text-[11px] leading-relaxed text-quiet">
+            Этот адрес определяет, куда уходят копия дневника и OAuth-вход. Локальные тренировки
+            остаются в этом браузере.
+          </p>
+          <div className="mt-2 grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto]">
+            <Input
+              id="sync-server-url"
+              value={serverDraft}
+              onChange={(event) => {
+                setServerDraft(event.target.value);
+                if (serverError) setServerError('');
+              }}
+              placeholder="https://api.example.com"
+              inputMode="url"
+              autoCapitalize="none"
+              autoCorrect="off"
+              spellCheck={false}
+              aria-invalid={Boolean(serverError)}
+              className="bg-panel"
+              disabled={serverBusy}
+            />
+            <Button size="sm" className="sm:h-9" onClick={handleServerSave} disabled={serverBusy}>
+              Сохранить
+            </Button>
+          </div>
+          {serverError && (
+            <p className="mt-2 flex items-start gap-1.5 text-[11px] leading-relaxed text-danger">
+              <AlertTriangle size={13} className="mt-0.5 shrink-0" />
+              {serverError}
+            </p>
+          )}
+          <div className="mt-2 flex items-start justify-between gap-2">
+            <p className="text-[11px] leading-relaxed text-quiet">
+              Сохранённый адрес применится после перезагрузки страницы. При смене сервера вход и
+              сессия синхронизации сбрасываются, а тренировки в этом браузере остаются.
+            </p>
+            {serverHasOverride && (
+              <Button
+                variant="ghost"
+                size="xs"
+                className="shrink-0"
+                onClick={handleServerReset}
+                disabled={serverBusy}
+              >
+                Сбросить
+              </Button>
+            )}
+          </div>
+          <p className="mt-1 text-[11px] leading-relaxed text-quiet tnum">
+            {BUILD_API_URL
+              ? `По умолчанию из сборки: ${BUILD_API_URL}`
+              : 'В сборке адрес по умолчанию не задан.'}
+          </p>
+        </div>
+
         {!sync.configured ? (
           <p className="mt-2 text-xs leading-relaxed text-quiet">
-            Не настроена: в сборке не задан <code className="text-ink">VITE_API_URL</code>. Данные
-            остаются только в этом браузере.
+            Не настроена: адрес сервера не задан. Укажите его выше или задайте{' '}
+            <code className="text-ink">VITE_API_URL</code> при сборке. Данные остаются только в
+            этом браузере.
           </p>
         ) : !signedIn ? (
           <>

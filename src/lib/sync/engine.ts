@@ -447,7 +447,7 @@ async function doPush() {
     setSyncStatus({
       status: 'signed-out',
       configured: false,
-      error: 'Синхронизация не настроена: не задан VITE_API_URL.',
+      error: 'Синхронизация не настроена: не задан адрес сервера.',
       user: undefined,
     });
     return;

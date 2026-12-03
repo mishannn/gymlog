@@ -20,7 +20,7 @@ export function OAuthCallbackPage() {
 
     if (!SYNC_CONFIGURED) {
       setPhase('error');
-      setError('Синхронизация не настроена: не задан VITE_API_URL.');
+      setError('Синхронизация не настроена: не задан адрес сервера.');
       return;
     }
 

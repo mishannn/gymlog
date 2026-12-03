@@ -92,7 +92,7 @@ npm run dev
 
 Подробности: [`server/README.md`](server/README.md).
 
-Для сборки SPA с синхронизацией задайте `VITE_API_URL` и `VITE_OAUTH_CLIENT_ID` (например, в GitHub Actions variables). Бэкенд деплоится workflow `Deploy API to Cloudflare` при изменениях в `server/`. Без `VITE_API_URL` приложение работает как раньше — только локально. Для локальной разработки синк можно выключить через `VITE_SYNC_ENABLED=false`.
+Для сборки SPA с синхронизацией задайте `VITE_API_URL` и `VITE_OAUTH_CLIENT_ID` (например, в GitHub Actions variables). Адрес сервера можно переопределить в настройках приложения: он применяется после перезагрузки, а при смене сервера сессия синхронизации сбрасывается. Бэкенд деплоится workflow `Deploy API to Cloudflare` при изменениях в `server/`. Без `VITE_API_URL` приложение работает как раньше — только локально, пока адрес не задан в настройках. Для локальной разработки синк можно выключить через `VITE_SYNC_ENABLED=false`.
 
 ## CSV
 
