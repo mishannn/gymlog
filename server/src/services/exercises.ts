@@ -162,8 +162,8 @@ function findFacet<T extends { id: string; labelRu: string }>(
     (value) => value.id === input || normalizeText(value.labelRu) === normalized,
   );
   if (!found) {
-    throw new ToolError(code, `Неизвестное значение: ${input}`, {
-      hint: "Вызови get_exercise_facets и используй id или label_ru из ответа.",
+    throw new ToolError(code, `Unknown value: ${input}`, {
+      hint: "Call get_exercise_facets and use an id or label_ru from the response.",
     });
   }
   return found;
@@ -247,7 +247,7 @@ export async function getExerciseFacets(
       exercise_count: targetMap.get(item.id) ?? 0,
     })),
     usage_hint:
-      "Фильтруй search_exercises по id из этого ответа; не выдумывай названия групп.",
+      "Filter search_exercises by id from this response; do not invent group names.",
   };
 }
 
@@ -272,8 +272,8 @@ export async function searchExercises(
   );
   const query = input.query?.trim() ?? "";
   if (!query && !hasFilter) {
-    throw new ToolError("EMPTY_QUERY", "Укажи query или хотя бы один фильтр.", {
-      hint: "Сначала вызови get_exercise_facets, если не знаешь id группы или снаряда.",
+    throw new ToolError("EMPTY_QUERY", "Provide query or at least one filter.", {
+      hint: "Call get_exercise_facets first if you do not know a group or equipment id.",
     });
   }
 
@@ -432,7 +432,7 @@ export async function resolveExercise(
   value: string,
 ): Promise<ResolvedExercise> {
   const input = value.trim();
-  if (!input) throw new ToolError("INVALID_INPUT", "Название или id упражнения пустое.");
+  if (!input) throw new ToolError("INVALID_INPUT", "Exercise name or id is empty.");
 
   const byId = await loadExerciseRows(db, [input], userId);
   const direct = byId.get(input);
@@ -556,8 +556,8 @@ export async function resolveExercise(
   }
 
   if (candidates.length > 1) throw ambiguous(candidates as ExerciseRow[], secondary, input);
-  throw new ToolError("NOT_FOUND", `Упражнение не найдено: ${input}`, {
-    hint: "Вызови search_exercises с query или get_exercise_facets.",
+  throw new ToolError("NOT_FOUND", `Exercise not found: ${input}`, {
+    hint: "Call search_exercises with query or get_exercise_facets.",
   });
 }
 
@@ -571,8 +571,8 @@ function ambiguous(
     .map((row) => toExerciseRef(row, secondary.get(row.id) ?? []));
   return new ToolError(
     "AMBIGUOUS_EXERCISE",
-    `Уточни упражнение: «${input}» подходит к нескольким вариантам.`,
-    { candidates, hint: "Выбери один из candidates и передай его id." },
+    `Clarify the exercise: "${input}" matches several options.`,
+    { candidates, hint: "Choose one of the candidates and pass its id." },
   );
 }
 
@@ -674,7 +674,7 @@ export async function createCustomExercise(
   },
 ) {
   const name = input.name.trim();
-  if (!name) throw new ToolError("INVALID_INPUT", "Название упражнения пустое.");
+  if (!name) throw new ToolError("INVALID_INPUT", "Exercise name is empty.");
   const facets = await loadFacets(db);
   const group = findFacet(facets.muscle_groups, input.muscleGroup);
   const equipmentValue = findFacet(facets.equipment, input.equipment);
@@ -695,7 +695,7 @@ export async function createCustomExercise(
   const category = input.category
     ? findFacet(facets.categories, input.category)
     : facets.categories.find((item) => item.id === groupCategory) ?? facets.categories[0];
-  if (!category) throw new ToolError("UNKNOWN_FACET", "Нет категорий упражнений.");
+  if (!category) throw new ToolError("UNKNOWN_FACET", "No exercise categories.");
   const target = input.target ? findFacet(facets.targets, input.target) : null;
   const aliasRu = input.nameRu?.trim() || getAlias(name);
   const nameRu = (input.nameRu || aliasRu || name).trim();
@@ -738,7 +738,7 @@ export async function createCustomExercise(
       .onConflictDoNothing();
   }
   const row = (await loadExerciseRows(db, [id], userId)).get(id);
-  if (!row) throw new ToolError("INTERNAL", "Не удалось создать упражнение.");
+  if (!row) throw new ToolError("INTERNAL", "Could not create the exercise.");
   return { id, row, ref: toExerciseRef(row) };
 }
 

@@ -1,4 +1,5 @@
 import { db } from '../db';
+import { t } from '../i18n';
 import type { Exercise, Workout, WorkoutExercise, WorkoutSet } from '../types';
 import { SYNC_CONFIGURED } from './config';
 import {
@@ -410,6 +411,7 @@ async function applyUnion(response: SyncResponse, requestStart: number) {
         target: remote.target,
         muscleGroup: remote.muscleGroup,
         secondaryMuscles: remote.secondaryMuscles ?? [],
+        instructionStepsEn: [],
         instructionStepsRu: remote.instructionStepsRu ?? [],
         gifPath: remote.mediaUrl,
         attribution: remote.attribution,
@@ -447,7 +449,7 @@ async function doPush() {
     setSyncStatus({
       status: 'signed-out',
       configured: false,
-      error: 'Синхронизация не настроена: не задан адрес сервера.',
+      error: t('sync.error.notConfiguredAddress'),
       user: undefined,
     });
     return;
@@ -464,7 +466,7 @@ async function doPush() {
   if (owner && session.user.id && owner !== session.user.id) {
     setSyncStatus({
       status: 'conflict',
-      error: 'В этом браузере остались данные другого аккаунта — они не будут загружены.',
+      error: t('sync.error.otherAccount'),
       user: session.user,
     });
     return;
@@ -541,12 +543,12 @@ async function doPush() {
       return;
     }
     if (!navigator.onLine) {
-      setSyncStatus({ status: 'offline', error: 'Нет сети — данные сохранены локально.' });
+      setSyncStatus({ status: 'offline', error: t('sync.error.offline') });
       return;
     }
     setSyncStatus({
       status: 'error',
-      error: error instanceof Error ? error.message : 'Не удалось синхронизировать данные.',
+      error: error instanceof Error ? error.message : t('sync.error.syncFailed'),
     });
   }
 }
@@ -590,7 +592,7 @@ export function syncNow() {
  */
 export async function discardLocalSyncedData() {
   const session = await getStoredSession();
-  if (!session?.user.id) throw new Error('Нет активной сессии.');
+  if (!session?.user.id) throw new Error(t('sync.error.noSession'));
   if (pushInFlight) await pushInFlight.catch(() => undefined);
   const response = await pullSync();
   const requestStart = Date.now();

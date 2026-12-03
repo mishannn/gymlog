@@ -7,11 +7,13 @@ import { WorkoutSummaryCard } from '../components/WorkoutSummaryCard';
 import { EmptyState } from '../components/ui/EmptyState';
 import { Button } from '@/components/ui/button';
 import { PageLoading } from '../components/ui/PageState';
-import { dateKeyToTs, formatMonthYear, plural } from '../lib/utils';
+import { dateKeyToTs, formatMonthYear } from '../lib/utils';
+import { useI18n } from '../lib/i18n';
 
 export function HistoryPage() {
   const summaries = useWorkoutSummaries();
   const navigate = useNavigate();
+  const { t } = useI18n();
   const [creating, setCreating] = useState(false);
 
   const handleCreate = async () => {
@@ -40,25 +42,25 @@ export function HistoryPage() {
         <div>
           <p className="text-[13px] font-medium text-quiet">
             {summaries.length
-              ? `${summaries.length} ${plural(summaries.length, ['тренировка', 'тренировки', 'тренировок'])}`
-              : 'Пока пусто'}
+              ? t('common.workouts', { count: summaries.length })
+              : t('history.emptyCount')}
           </p>
-          <h1 className="mt-1 text-2xl font-semibold tracking-tight">История</h1>
+          <h1 className="mt-1 text-2xl font-semibold tracking-tight">{t('history.title')}</h1>
         </div>
         <Button size="sm" variant="secondary" onClick={handleCreate} disabled={creating}>
           <Plus size={15} />
-          Новая
+          {t('history.new')}
         </Button>
       </header>
 
       {summaries.length === 0 ? (
         <EmptyState
           icon={CalendarDays}
-          title="Пока нет тренировок"
+          title={t('history.emptyTitle')}
           action={
             <Button onClick={handleCreate} disabled={creating}>
               <Plus size={16} />
-              Создать тренировку
+              {t('history.create')}
             </Button>
           }
         />

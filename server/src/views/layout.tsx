@@ -1,5 +1,6 @@
 import { raw } from "hono/html";
 import type { Child } from "hono/jsx";
+import type { Locale } from "../i18n";
 
 /**
  * The Worker owns a few plain HTML pages (sign-in, consent, API index). They
@@ -31,11 +32,11 @@ const styles = `
   .row button { margin-top:0; }
 `;
 
-export function Layout(props: { title: string; children: Child }) {
+export function Layout(props: { title: string; children: Child; locale: Locale }) {
   return (
     <>
       {raw("<!doctype html>")}
-      <html lang="ru">
+      <html lang={props.locale}>
         <head>
           <meta charset="utf-8" />
           <meta name="viewport" content="width=device-width, initial-scale=1" />

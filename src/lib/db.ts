@@ -64,7 +64,7 @@ class GymlogDB extends Dexie {
 
 export const db = new GymlogDB();
 
-const SEED_VERSION = 2;
+const SEED_VERSION = 3;
 const DATASET_URL = `${import.meta.env.BASE_URL}data/exercises.json`;
 
 interface RawExercise {
@@ -76,6 +76,7 @@ interface RawExercise {
   target: string;
   muscle_group: string;
   secondary_muscles: string[];
+  steps_en?: string[];
   steps_ru: string[];
   image: string;
   gif: string;
@@ -99,7 +100,7 @@ async function seedExercises() {
 
   const response = await fetch(DATASET_URL);
   if (!response.ok) {
-    throw new Error(`Не удалось загрузить каталог упражнений (${response.status})`);
+    throw new Error(`Could not load the exercise catalog (${response.status})`);
   }
   const raw = (await response.json()) as RawExercise[];
 
@@ -124,6 +125,7 @@ async function seedExercises() {
       target: item.target,
       muscleGroup: item.muscle_group,
       secondaryMuscles: item.secondary_muscles ?? [],
+      instructionStepsEn: item.steps_en ?? [],
       instructionStepsRu: item.steps_ru ?? [],
       imagePath: item.image,
       gifPath: item.gif,

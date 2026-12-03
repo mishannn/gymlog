@@ -51,7 +51,7 @@ export function errorResult(error: unknown) {
     ok: false as const,
     error: {
       code: "INTERNAL" as const,
-      message: error instanceof Error ? error.message : "Неизвестная ошибка",
+      message: error instanceof Error ? error.message : "Unknown error",
     },
   };
 }

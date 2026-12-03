@@ -126,6 +126,7 @@ export async function createCustomExercise(input: CustomExerciseInput) {
   const name = input.name.trim();
   const aliasRu = input.aliasRu?.trim() || undefined;
   const nameRu = aliasRu ?? name;
+  const steps = input.steps.map((step) => step.trim()).filter(Boolean);
   const exercise: Exercise = {
     id: crypto.randomUUID(),
     source: 'custom',
@@ -136,7 +137,8 @@ export async function createCustomExercise(input: CustomExerciseInput) {
     equipment: input.equipment,
     target: input.target,
     secondaryMuscles: [],
-    instructionStepsRu: input.steps.map((step) => step.trim()).filter(Boolean),
+    instructionStepsEn: steps,
+    instructionStepsRu: steps,
     isActive: true,
     searchText: buildSearchText(name, nameRu, aliasRu),
     createdAt: now,
@@ -150,6 +152,7 @@ export async function updateCustomExercise(id: string, input: CustomExerciseInpu
   const name = input.name.trim();
   const aliasRu = input.aliasRu?.trim() || undefined;
   const nameRu = aliasRu ?? name;
+  const steps = input.steps.map((step) => step.trim()).filter(Boolean);
   await db.exercises.update(id, {
     name,
     nameRu,
@@ -157,7 +160,8 @@ export async function updateCustomExercise(id: string, input: CustomExerciseInpu
     category: input.category,
     equipment: input.equipment,
     target: input.target,
-    instructionStepsRu: input.steps.map((step) => step.trim()).filter(Boolean),
+    instructionStepsEn: steps,
+    instructionStepsRu: steps,
     searchText: buildSearchText(name, nameRu, aliasRu),
     updatedAt: Date.now(),
   });

@@ -9,7 +9,8 @@ import {
   equipmentLabel,
   exerciseDisplayName,
 } from '../lib/labels';
-import { cn, plural } from '../lib/utils';
+import { cn } from '../lib/utils';
+import { useI18n } from '../lib/i18n';
 import { ResponsiveSheet } from '@/components/ui/responsive-sheet';
 import { Input } from '@/components/ui/input';
 import { ExerciseListItem } from './ExerciseListItem';
@@ -38,10 +39,11 @@ export function ExercisePicker({
   open,
   onClose,
   onPick,
-  title = 'Выбери упражнение',
+  title,
   subtitle,
   initialQuery = '',
 }: ExercisePickerProps) {
+  const { t, locale } = useI18n();
   const exercises = useAllExercises();
   const recent = useRecentExercises(5);
   const [query, setQuery] = useState('');
@@ -61,9 +63,11 @@ export function ExercisePicker({
     const ordered = EQUIPMENT_ORDER.filter((value) => present.has(value));
     const extra = [...present]
       .filter((value) => !(EQUIPMENT_ORDER as readonly string[]).includes(value))
-      .sort((a, b) => equipmentLabel(a).localeCompare(equipmentLabel(b)));
+      .sort((a, b) =>
+        equipmentLabel(a).localeCompare(equipmentLabel(b), locale === 'ru' ? 'ru' : 'en'),
+      );
     return [...ordered, ...extra];
-  }, [exercises]);
+  }, [exercises, locale]);
 
   const prepared = useMemo(
     () =>
@@ -110,11 +114,11 @@ export function ExercisePicker({
       return (
         score(a) - score(b) ||
         a.sourceName.localeCompare(b.sourceName) ||
-        a.displayName.localeCompare(b.displayName, 'ru')
+        a.displayName.localeCompare(b.displayName, locale === 'ru' ? 'ru' : 'en')
       );
     });
     return list.map(({ exercise }) => exercise);
-  }, [prepared, query, category, equipment]);
+  }, [prepared, query, category, equipment, locale]);
 
   const isDefaultView = !query.trim() && category === 'all' && equipment === 'all';
   const recentIds = new Set((recent ?? []).map((exercise) => exercise.id));
@@ -127,12 +131,12 @@ export function ExercisePicker({
     <ResponsiveSheet
       open={open}
       onClose={onClose}
-      title={title}
+      title={title ?? t('catalog.pickExercise')}
       subtitle={
         subtitle ??
         (exercises
-          ? `${exercises.length.toLocaleString('ru-RU')} ${plural(exercises.length, ['упражнение', 'упражнения', 'упражнений'])} в каталоге`
-          : 'Загружаем каталог…')
+          ? t('common.exercises', { count: exercises.length })
+          : t('app.splash'))
       }
     >
       <div className="sticky top-0 z-10 space-y-3 border-b border-line bg-card px-4 py-3">
@@ -144,7 +148,7 @@ export function ExercisePicker({
           <Input
             value={query}
             onChange={(event) => setQuery(event.target.value)}
-            placeholder="Название упражнения…"
+            placeholder={t('catalog.searchPlaceholder')}
             className="h-11 rounded-xl border-border bg-secondary pl-9"
             autoFocus
           />
@@ -161,7 +165,7 @@ export function ExercisePicker({
                 : 'border-line bg-panel-2 text-quiet hover:text-ink',
             )}
           >
-            Все
+            {t('catalog.all')}
           </button>
           {CATEGORY_ORDER.map((value) => (
             <button
@@ -183,7 +187,7 @@ export function ExercisePicker({
         <div className="flex items-center gap-2">
           <span className="flex items-center gap-1.5 text-xs text-quiet">
             <SlidersHorizontal size={13} />
-            Снаряд
+            {t('manage.equipment')}
           </span>
           <div className="relative ml-auto w-44">
             <select
@@ -191,7 +195,7 @@ export function ExercisePicker({
               onChange={(event) => setEquipment(event.target.value)}
               className="h-9 w-full appearance-none rounded-lg border border-line bg-panel-2 px-3 pr-8 text-xs text-ink outline-none focus:border-line-strong"
             >
-              <option value="all">Любой</option>
+              <option value="all">{t('catalog.anyEquipment')}</option>
               {equipmentOptions.map((value) => (
                 <option key={value} value={value}>
                   {equipmentLabel(value)}
@@ -210,7 +214,7 @@ export function ExercisePicker({
         {isDefaultView && recent && recent.length > 0 ? (
           <section className="mb-4">
             <h3 className="mb-1 px-1 text-[11px] font-semibold uppercase tracking-wider text-quiet">
-              Недавние
+              {t('catalog.recent')}
             </h3>
             <div className="divide-y divide-line/60">
               {recent.map((exercise) => (
@@ -226,7 +230,7 @@ export function ExercisePicker({
 
         {isDefaultView ? (
           <h3 className="mb-1 px-1 text-[11px] font-semibold uppercase tracking-wider text-quiet">
-            Все упражнения
+            {t('catalog.allExercises')}
           </h3>
         ) : null}
 
@@ -242,14 +246,16 @@ export function ExercisePicker({
           </div>
         ) : (
           <p className="px-2 py-10 text-center text-sm text-quiet">
-            Ничего не нашлось. Попробуй другое название или фильтр.
+            {t('catalog.nothingFound')}
           </p>
         )}
 
         {mainList.length > RESULT_LIMIT ? (
           <p className="px-2 pt-4 text-center text-[11px] text-quiet">
-            Показаны первые {RESULT_LIMIT} из {mainList.length.toLocaleString('ru-RU')}. Уточни
-            поиск, чтобы увидеть остальные.
+            {t('catalog.limitMore', {
+              limit: RESULT_LIMIT,
+              total: mainList.length.toLocaleString(locale === 'ru' ? 'ru-RU' : 'en-US'),
+            })}
           </p>
         ) : null}
       </div>

@@ -19,19 +19,20 @@ import { PageLoading } from '@/components/ui/PageState';
 import { CoachInfoSheet } from '../components/CoachInfoSheet';
 import { MuscleGroupCard } from '../components/MuscleGroupCard';
 import { ProfileSheet } from '../components/ProfileSheet';
-import { MAX_FOCUS_GROUPS, MUSCLE_GROUPS } from '../lib/muscles';
+import { MAX_FOCUS_GROUPS, MUSCLE_GROUPS, muscleGroupLabel } from '../lib/muscles';
 import { toggleFocusGroup } from '../lib/profile';
 import { useCoachData, useProfile } from '../lib/queries';
 import { createWorkout } from '../lib/repo';
 import {
-  EXPERIENCE_LABELS,
-  MODE_LABELS,
   analyzeTraining,
+  experienceLabel,
+  modeLabel,
   type PlanAction,
   type PlanActionKind,
 } from '../lib/training';
 import type { MuscleGroupId } from '../lib/types';
 import { cn } from '../lib/utils';
+import { useI18n } from '../lib/i18n';
 
 const ACTION_META: Record<PlanActionKind, { icon: LucideIcon; tone: string }> = {
   focus: { icon: Target, tone: 'bg-brand/10 text-brand' },
@@ -71,6 +72,7 @@ function ActionCard({ action }: { action: PlanAction }) {
 }
 
 export function CoachPage() {
+  const { t, locale } = useI18n();
   const navigate = useNavigate();
   const profile = useProfile();
   const data = useCoachData();
@@ -88,26 +90,25 @@ export function CoachPage() {
       workouts: data.workouts,
       sets: data.sets,
     });
-  }, [profile, data]);
+  }, [profile, data, locale]);
 
   if (!profile || !data || !plan) return <PageLoading />;
 
-  const profileParts = [
-    MODE_LABELS[profile.mode],
-    EXPERIENCE_LABELS[profile.experience],
-    `${profile.daysPerWeek}\u00A0дн./нед`,
-  ];
   const profileSummary = profile.configured
-    ? profileParts.join(' · ')
-    : 'Проверь режим, опыт и число тренировок — так рекомендации точнее';
+    ? t('coach.profileSummary', {
+        mode: modeLabel(profile.mode),
+        experience: experienceLabel(profile.experience),
+        days: t('units.daysPerWeek', { count: profile.daysPerWeek }),
+      })
+    : t('coach.configureProfile');
   const focusCount = profile.focusGroups.length;
   const suggestedIds = new Set(plan.suggestedFocus.map((group) => group.id));
   const next = plan.nextSession;
   const heroKicker = {
-    start: 'Первый шаг',
-    'choose-focus': 'Фокус',
-    train: 'Следующая тренировка',
-    rest: 'Отдых',
+    start: t('coach.hero.start'),
+    'choose-focus': t('coach.hero.chooseFocus'),
+    train: t('coach.hero.train'),
+    rest: t('coach.hero.rest'),
   }[next.kind];
 
   const startWorkout = async () => {
@@ -127,10 +128,10 @@ export function CoachPage() {
     try {
       const result = await toggleFocusGroup(groupId);
       if (result === 'limit') {
-        toast(`В фокусе можно держать до ${MAX_FOCUS_GROUPS} групп. Сними одну, чтобы выбрать другую.`);
+        toast(t('coach.focusLimit', { max: MAX_FOCUS_GROUPS }));
       }
     } catch (reason) {
-      toast.error(reason instanceof Error ? reason.message : 'Не удалось сохранить фокус.');
+      toast.error(reason instanceof Error ? reason.message : t('coach.focusSaveError'));
     } finally {
       setFocusBusy(null);
     }
@@ -144,13 +145,13 @@ export function CoachPage() {
     <div className="space-y-5">
       <header className="flex items-start justify-between gap-3">
         <div>
-          <p className="text-[13px] font-medium text-quiet">Помощник по нагрузке</p>
-          <h1 className="mt-1 text-2xl font-semibold tracking-tight">Тренер</h1>
+          <p className="text-[13px] font-medium text-quiet">{t('coach.kicker')}</p>
+          <h1 className="mt-1 text-2xl font-semibold tracking-tight">{t('coach.title')}</h1>
         </div>
         <button
           type="button"
           onClick={() => setProfileOpen(true)}
-          aria-label="Мои параметры"
+          aria-label={t('coach.myParams')}
           className="grid h-10 w-10 place-items-center rounded-xl border border-line bg-panel-2 text-quiet transition-colors hover:text-ink"
         >
           <SlidersHorizontal size={17} />
@@ -163,10 +164,10 @@ export function CoachPage() {
         className="flex w-full items-start justify-between gap-3 rounded-2xl border border-line bg-panel px-4 py-3 text-left transition-colors hover:border-line-strong"
       >
         <div className="min-w-0">
-          <p className="text-xs font-semibold text-ink">Мои параметры</p>
+          <p className="text-xs font-semibold text-ink">{t('coach.myParams')}</p>
           <p className="mt-0.5 text-[11px] leading-relaxed text-quiet">{profileSummary}</p>
         </div>
-        <span className="shrink-0 text-xs font-medium text-brand">Изменить</span>
+        <span className="shrink-0 text-xs font-medium text-brand">{t('coach.change')}</span>
       </button>
 
       <section className="relative overflow-hidden rounded-3xl bg-brand-block p-5 text-brand-block-ink">
@@ -201,12 +202,12 @@ export function CoachPage() {
               disabled={creating}
             >
               <Plus size={16} />
-              {creating ? 'Создаю…' : 'Создать тренировку'}
+              {creating ? t('coach.creating') : t('coach.createWorkout')}
             </Button>
           ) : next.kind === 'choose-focus' ? (
             <Button variant="dark" className="mt-4 w-full sm:w-auto" onClick={scrollToFocus}>
               <Target size={16} />
-              Выбрать фокус
+              {t('coach.chooseFocus')}
             </Button>
           ) : null}
         </div>
@@ -215,11 +216,11 @@ export function CoachPage() {
       <section id="focus-groups" className="scroll-mt-20">
         <div className="flex items-end justify-between gap-3">
           <div>
-            <h2 className="text-sm font-semibold">Фокусные группы</h2>
+            <h2 className="text-sm font-semibold">{t('coach.focusGroups')}</h2>
             <p className="mt-0.5 text-[11px] leading-relaxed text-quiet">
               {profile.mode === 'growth'
-                ? `До ${MAX_FOCUS_GROUPS} групп. Фокус — максимум; чем больше фокусов, тем меньше базы остальным.`
-                : `До ${MAX_FOCUS_GROUPS} групп. Объём — на поддержание, фокус задаёт приоритет.`}
+                ? t('coach.focusGrowthHint', { max: MAX_FOCUS_GROUPS })
+                : t('coach.focusMaintainHint', { max: MAX_FOCUS_GROUPS })}
             </p>
           </div>
           <span className="shrink-0 text-[11px] font-medium text-quiet tnum">
@@ -229,7 +230,7 @@ export function CoachPage() {
 
         <div
           role="group"
-          aria-label="Фокусные группы"
+          aria-label={t('coach.focusGroups')}
           className="mt-2.5 flex flex-wrap gap-1.5"
         >
           {MUSCLE_GROUPS.map((group) => {
@@ -255,7 +256,7 @@ export function CoachPage() {
                 ) : suggested ? (
                   <Sparkles size={11} className="text-warn" />
                 ) : null}
-                {group.label}
+                {muscleGroupLabel(group.id)}
               </button>
             );
           })}
@@ -263,10 +264,12 @@ export function CoachPage() {
 
         <p className="mt-2 text-[11px] leading-relaxed text-quiet">
           {focusCount
-            ? `${plan.focusGroups.map((group) => group.label).join(', ')} — в приоритете.`
+            ? t('coach.focusPriority', {
+                groups: plan.focusGroups.map((group) => group.label).join(', '),
+              })
             : profile.mode === 'growth'
-              ? 'Пока не выбраны: все группы на базовом объёме. Выбери фокус для максимального роста.'
-              : 'Пока не выбраны: все группы на поддержании.'}
+              ? t('coach.focusNoneGrowth')
+              : t('coach.focusNoneMaintain')}
         </p>
       </section>
 
@@ -275,20 +278,19 @@ export function CoachPage() {
           <span className="mx-auto grid h-12 w-12 place-items-center rounded-2xl bg-panel-2 text-quiet">
             <Sparkles size={22} />
           </span>
-          <p className="mt-3 text-sm font-semibold">Пока нечего анализировать</p>
+          <p className="mt-3 text-sm font-semibold">{t('coach.noDataTitle')}</p>
           <p className="mx-auto mt-1 max-w-xs text-xs leading-relaxed text-quiet">
-            Добавь первую тренировку с подходами — или включи демо-историю в настройках, чтобы
-            сразу увидеть, как помощник считает уровень.
+            {t('coach.noDataDescription')}
           </p>
           <div className="mt-4 flex flex-col gap-2 sm:flex-row sm:justify-center">
             <Button onClick={startWorkout} disabled={creating}>
               <Plus size={16} />
-              Создать тренировку
+              {t('coach.createWorkout')}
             </Button>
             <Button variant="secondary" asChild>
               <Link to="/settings">
                 <Sparkles size={15} />
-                Демо-история
+                {t('coach.demoHistory')}
               </Link>
             </Button>
           </div>
@@ -298,9 +300,9 @@ export function CoachPage() {
           {plan.actions.length ? (
             <section>
               <div className="mb-2.5 flex items-end justify-between gap-3">
-                <h2 className="text-sm font-semibold">Что дальше</h2>
+                <h2 className="text-sm font-semibold">{t('coach.whatNext')}</h2>
                 <span className="text-right text-[10px] leading-tight text-quiet">
-                  по последним 28 дням
+                  {t('coach.last28')}
                 </span>
               </div>
               <div className="space-y-2">
@@ -317,9 +319,9 @@ export function CoachPage() {
           <section>
             <div className="mb-2.5 flex items-center justify-between gap-3">
               <div>
-                <h2 className="text-sm font-semibold">Уровень мышц</h2>
+                <h2 className="text-sm font-semibold">{t('coach.muscleLevel')}</h2>
                 <p className="mt-0.5 text-[11px] text-quiet">
-                  Сверху — кому сейчас нужнее нагрузка. Нажми на группу — покажу детали.
+                  {t('coach.muscleLevelHint')}
                 </p>
               </div>
               <button
@@ -328,7 +330,7 @@ export function CoachPage() {
                 className="inline-flex shrink-0 items-center gap-1 text-[11px] font-medium text-quiet transition-colors hover:text-ink"
               >
                 <Info size={13} />
-                Как считается
+                {t('coach.howCalculated')}
               </button>
             </div>
             <div className="space-y-2">
@@ -346,7 +348,7 @@ export function CoachPage() {
           </section>
 
           <p className="px-2 pb-1 text-center text-[10px] leading-relaxed text-quiet/70">
-            Помощник опирается на твой дневник и не заменяет тренера или врача.
+            {t('coach.disclaimer')}
           </p>
         </>
       )}

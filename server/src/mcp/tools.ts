@@ -79,9 +79,9 @@ export function registerGymlogTools(server: McpServer, ctx: ToolContext) {
   server.registerTool(
     "get_exercise_facets",
     {
-      title: "Словарь упражнений",
+      title: "Exercise vocabulary",
       description:
-        "Вернуть все группы мышц, снаряды, категории и цели с количеством упражнений. Вызывай первым, если не знаешь id для search_exercises.",
+        "Return all muscle groups, equipment, categories and targets with exercise counts. Call this first if you do not know the ids for search_exercises.",
       inputSchema: z.object({}),
     },
     async () => {
@@ -96,11 +96,11 @@ export function registerGymlogTools(server: McpServer, ctx: ToolContext) {
   server.registerTool(
     "list_muscle_groups",
     {
-      title: "Группы мышц",
+      title: "Muscle groups",
       description:
-        "Список 11 канонических групп мышц. include_counts=true добавляет число упражнений.",
+        "List the 11 canonical muscle groups. include_counts=true adds the exercise count.",
       inputSchema: z.object({
-        include_counts: z.boolean().optional().describe("Добавить exercise_count"),
+        include_counts: z.boolean().optional().describe("Add exercise_count"),
       }),
     },
     async (args) => {
@@ -115,14 +115,14 @@ export function registerGymlogTools(server: McpServer, ctx: ToolContext) {
   server.registerTool(
     "list_equipment",
     {
-      title: "Снаряды",
+      title: "Equipment",
       description:
-        "Список снарядов с русскими подписями. kind фильтрует free_weight, machine, bodyweight, cardio, other.",
+        "List equipment with Russian labels. kind filters free_weight, machine, bodyweight, cardio, other.",
       inputSchema: z.object({
         kind: z
           .enum(["free_weight", "machine", "bodyweight", "cardio", "other"])
           .optional()
-          .describe("Тип снаряда"),
+          .describe("Equipment type"),
       }),
     },
     async (args) => {
@@ -137,8 +137,8 @@ export function registerGymlogTools(server: McpServer, ctx: ToolContext) {
   server.registerTool(
     "list_exercise_categories",
     {
-      title: "Категории упражнений",
-      description: "Список 10 категорий датасета с русскими подписями.",
+      title: "Exercise categories",
+      description: "List the 10 dataset categories with Russian labels.",
       inputSchema: z.object({}),
     },
     async () => {
@@ -153,13 +153,13 @@ export function registerGymlogTools(server: McpServer, ctx: ToolContext) {
   server.registerTool(
     "search_exercises",
     {
-      title: "Поиск упражнений",
+      title: "Search exercises",
       description:
-        "Найти упражнения по названию и/или фильтрам. Фильтры принимают id или русскую подпись. Сначала вызови get_exercise_facets, если не знаешь id группы или снаряда.",
+        "Find exercises by name and/or filters. Filters accept an id or a Russian label. Call get_exercise_facets first if you do not know a group or equipment id.",
       inputSchema: z.object({
-        query: z.string().optional().describe("Название на русском или английском"),
-        muscle_group: z.string().optional().describe("id или русская подпись группы"),
-        equipment: z.string().optional().describe("id или русская подпись снаряда"),
+        query: z.string().optional().describe("Name in Russian or English"),
+        muscle_group: z.string().optional().describe("group id or Russian label"),
+        equipment: z.string().optional().describe("equipment id or Russian label"),
         category: z.string().optional(),
         target: z.string().optional(),
         include_secondary: z.boolean().optional(),
@@ -175,9 +175,9 @@ export function registerGymlogTools(server: McpServer, ctx: ToolContext) {
   server.registerTool(
     "get_exercise",
     {
-      title: "Карточка упражнения",
+      title: "Exercise card",
       description:
-        "Полная карточка: инструкция, медиа, все группы, история, PR и e1RM. Используй после search_exercises.",
+        "Full card: instructions, media, all groups, history, PR and e1RM. Use after search_exercises.",
       inputSchema: z.object({
         exercise_id: z.string().optional(),
         name: z.string().optional(),
@@ -187,7 +187,7 @@ export function registerGymlogTools(server: McpServer, ctx: ToolContext) {
       ensureScope(ctx, READ_SCOPE);
       return safe(async () => {
         const value = args.exercise_id ?? args.name;
-        if (!value) throw new ToolError("INVALID_INPUT", "Укажи exercise_id или name.");
+        if (!value) throw new ToolError("INVALID_INPUT", "Provide exercise_id or name.");
         const card = await getExerciseCard(ctx.db, ctx.userId, value);
         return { ok: true, exercise: card };
       });
@@ -198,9 +198,9 @@ export function registerGymlogTools(server: McpServer, ctx: ToolContext) {
   server.registerTool(
     "get_context",
     {
-      title: "Контекст пользователя",
+      title: "User context",
       description:
-        "Профиль, локальная дата, итоги недели и последняя тренировка. Вызывай в начале диалога.",
+        "Profile, local date, weekly totals and the latest workout. Call at the start of a conversation.",
       inputSchema: z.object({}),
     },
     async () => {
@@ -212,8 +212,8 @@ export function registerGymlogTools(server: McpServer, ctx: ToolContext) {
   server.registerTool(
     "get_workout",
     {
-      title: "Тренировка",
-      description: "Тренировка с упражнениями и подходами по id или дате (YYYY-MM-DD).",
+      title: "Workout",
+      description: "Workout with exercises and sets by id or date (YYYY-MM-DD).",
       inputSchema: z.object({
         id: z.string().optional(),
         date: z.string().optional().describe("YYYY-MM-DD"),
@@ -223,7 +223,7 @@ export function registerGymlogTools(server: McpServer, ctx: ToolContext) {
       ensureScope(ctx, READ_SCOPE);
       return safe(async () => {
         if (!args.id && !args.date) {
-          throw new ToolError("INVALID_INPUT", "Укажи id или date.");
+          throw new ToolError("INVALID_INPUT", "Provide id or date.");
         }
         const workout = await getWorkout(ctx.db, ctx.userId, args);
         return { ok: true, workout };
@@ -234,8 +234,8 @@ export function registerGymlogTools(server: McpServer, ctx: ToolContext) {
   server.registerTool(
     "list_workouts",
     {
-      title: "История тренировок",
-      description: "Сводки тренировок за период. Возвращает упражнения как ExerciseRef без дублей.",
+      title: "Workout history",
+      description: "Workout summaries for a period. Returns exercises as ExerciseRef without duplicates.",
       inputSchema: z.object({
         from: z.string().optional().describe("YYYY-MM-DD"),
         to: z.string().optional().describe("YYYY-MM-DD"),
@@ -251,11 +251,11 @@ export function registerGymlogTools(server: McpServer, ctx: ToolContext) {
   server.registerTool(
     "get_exercise_history",
     {
-      title: "История упражнения",
+      title: "Exercise history",
       description:
-        "История одного упражнения: PR, e1RM, сессии. Для инструкции и GIF используй get_exercise.",
+        "History of a single exercise: PR, e1RM, sessions. Use get_exercise for instructions and GIFs.",
       inputSchema: z.object({
-        exercise: z.string().describe("id или название"),
+        exercise: z.string().describe("id or name"),
         limit: z.number().int().min(1).max(50).optional(),
       }),
     },
@@ -268,8 +268,8 @@ export function registerGymlogTools(server: McpServer, ctx: ToolContext) {
   server.registerTool(
     "get_week_summary",
     {
-      title: "Итоги недели",
-      description: "Объём, подходы и тренировки с разбивкой по группам мышц и снарядам.",
+      title: "Week summary",
+      description: "Volume, sets and workouts broken down by muscle group and equipment.",
       inputSchema: z.object({
         from: z.string().optional().describe("YYYY-MM-DD"),
         to: z.string().optional().describe("YYYY-MM-DD"),
@@ -285,17 +285,17 @@ export function registerGymlogTools(server: McpServer, ctx: ToolContext) {
   server.registerTool(
     "log_workout",
     {
-      title: "Записать тренировку",
+      title: "Log workout",
       description:
-        "Создать тренировку с упражнениями и подходами. request_id обязателен и делает повтор безопасным.",
+        "Create a workout with exercises and sets. request_id is required and makes retries safe.",
       inputSchema: z.object({
         request_id: z.string(),
-        date: z.string().optional().describe("YYYY-MM-DD; по умолчанию сегодня в таймзоне"),
+        date: z.string().optional().describe("YYYY-MM-DD; defaults to today in the timezone"),
         note: z.string().optional(),
         exercises: z
           .array(
             z.object({
-              exercise: z.string().describe("id или название"),
+              exercise: z.string().describe("id or name"),
               sets: z
                 .array(z.object({ weight: z.number().min(0).max(500), reps: z.number().int().min(1).max(100) }))
                 .min(1),
@@ -327,8 +327,8 @@ export function registerGymlogTools(server: McpServer, ctx: ToolContext) {
   server.registerTool(
     "append_sets",
     {
-      title: "Добавить подходы",
-      description: "Добавить подходы к существующей тренировке. request_id обязателен.",
+      title: "Append sets",
+      description: "Append sets to an existing workout. request_id is required.",
       inputSchema: z.object({
         request_id: z.string(),
         workout_id: z.string(),
@@ -366,8 +366,8 @@ export function registerGymlogTools(server: McpServer, ctx: ToolContext) {
   server.registerTool(
     "update_set",
     {
-      title: "Изменить подход",
-      description: "Обновить вес и/или повторения подхода. request_id обязателен.",
+      title: "Update set",
+      description: "Update a set's weight and/or reps. request_id is required.",
       inputSchema: z.object({
         request_id: z.string(),
         set_id: z.string(),
@@ -404,8 +404,8 @@ export function registerGymlogTools(server: McpServer, ctx: ToolContext) {
   server.registerTool(
     "delete_set",
     {
-      title: "Удалить подход",
-      description: "Мягко удалить подход. request_id обязателен.",
+      title: "Delete set",
+      description: "Soft-delete a set. request_id is required.",
       inputSchema: z.object({
         request_id: z.string(),
         set_id: z.string(),
@@ -436,9 +436,9 @@ export function registerGymlogTools(server: McpServer, ctx: ToolContext) {
   server.registerTool(
     "delete_workout",
     {
-      title: "Удалить тренировку",
+      title: "Delete workout",
       description:
-        "Удаление в два шага: без confirm_token вернёт preview и одноразовый токен на 5 минут; с токеном удалит.",
+        "Two-step deletion: without confirm_token returns a preview and a one-time token valid for 5 minutes; with the token it deletes.",
       inputSchema: z.object({
         request_id: z.string(),
         workout_id: z.string(),
@@ -451,7 +451,7 @@ export function registerGymlogTools(server: McpServer, ctx: ToolContext) {
         write(ctx, "delete_workout", args.request_id, async () => {
           if (!args.confirm_token) {
             const preview = await workoutSnapshot(ctx.db, ctx.userId, args.workout_id);
-            if (!preview) throw new ToolError("WORKOUT_NOT_FOUND", "Тренировка не найдена.");
+            if (!preview) throw new ToolError("WORKOUT_NOT_FOUND", "Workout not found.");
             const confirm = await createDeleteWorkoutConfirm(ctx.db, ctx.userId, args.workout_id);
             return {
               ok: true as const,
@@ -459,7 +459,7 @@ export function registerGymlogTools(server: McpServer, ctx: ToolContext) {
               preview,
               confirm_token: confirm.token,
               expires_at: confirm.expiresAt,
-              hint: "Покажи preview пользователю. Для выполнения вызови delete_workout с confirm_token.",
+              hint: "Show the preview to the user. To proceed, call delete_workout with confirm_token.",
             };
           }
           const payload = await consumeConfirmToken(
@@ -469,7 +469,7 @@ export function registerGymlogTools(server: McpServer, ctx: ToolContext) {
             "delete_workout",
           );
           if (payload.workoutId !== args.workout_id) {
-            throw new ToolError("CONFIRM_INVALID", "Токен выдан для другой тренировки.");
+            throw new ToolError("CONFIRM_INVALID", "The token was issued for a different workout.");
           }
           const before = await workoutSnapshot(ctx.db, ctx.userId, args.workout_id);
           const response = await softDeleteWorkout(ctx.db, ctx.userId, args.workout_id);
@@ -498,9 +498,9 @@ export function registerGymlogTools(server: McpServer, ctx: ToolContext) {
   server.registerTool(
     "create_custom_exercise",
     {
-      title: "Своё упражнение",
+      title: "Create custom exercise",
       description:
-        "Создать личное упражнение. muscle_group, equipment, category и target принимают id или русскую подпись.",
+        "Create a personal exercise. muscle_group, equipment, category and target accept an id or a Russian label.",
       inputSchema: z.object({
         request_id: z.string(),
         name: z.string(),
@@ -543,8 +543,8 @@ export function registerGymlogTools(server: McpServer, ctx: ToolContext) {
   server.registerTool(
     "set_profile",
     {
-      title: "Настройки профиля",
-      description: "Обновить опыт, режим, число тренировок, фокусные группы или таймзону.",
+      title: "Profile settings",
+      description: "Update experience, mode, workout count, focus groups or timezone.",
       inputSchema: z.object({
         request_id: z.string(),
         experience: z.enum(["beginner", "intermediate", "advanced"]).optional(),
@@ -578,8 +578,8 @@ export function registerGymlogTools(server: McpServer, ctx: ToolContext) {
   server.registerTool(
     "undo_last_change",
     {
-      title: "Отменить последнее изменение",
-      description: "Откатить последнюю запись, сделанную через MCP. request_id обязателен.",
+      title: "Undo last change",
+      description: "Roll back the last write made through MCP. request_id is required.",
       inputSchema: z.object({ request_id: z.string() }),
     },
     async (args) => {

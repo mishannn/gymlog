@@ -1,4 +1,6 @@
 import type { Exercise, WorkoutImport, WorkoutImportExercise } from './types';
+import type { MessageKey } from './i18n/messages';
+import { t } from './i18n';
 import { parseDateCell, parseIntegerCell, parseNumberCell, parseTimeCell, stripCsvCell } from './csv';
 
 export type ImportField =
@@ -18,32 +20,41 @@ export type ColumnMapping = Record<ImportField, number | null>;
 
 export interface ImportFieldDefinition {
   key: ImportField;
-  label: string;
-  hint?: string;
+  labelKey: MessageKey;
+  hintKey?: MessageKey;
   required?: boolean;
   advanced?: boolean;
 }
 
 export const IMPORT_FIELDS: ImportFieldDefinition[] = [
-  { key: 'date', label: 'Дата', required: true },
-  { key: 'exercise', label: 'Упражнение', required: true },
-  { key: 'reps', label: 'Повторения', required: true },
-  { key: 'weight', label: 'Вес', hint: 'Пустое значение — свой вес.' },
-  { key: 'startTime', label: 'Начало', hint: 'Подойдёт и колонка с полной датой.' },
-  { key: 'endTime', label: 'Конец' },
-  { key: 'setNumber', label: 'Номер подхода' },
-  { key: 'note', label: 'Заметка' },
-  { key: 'workout', label: 'Тренировка', hint: 'Чтобы разделить записи за один день.', advanced: true },
+  { key: 'date', labelKey: 'import.field.date', required: true },
+  { key: 'exercise', labelKey: 'import.field.exercise', required: true },
+  { key: 'reps', labelKey: 'import.field.reps', required: true },
+  { key: 'weight', labelKey: 'import.field.weight', hintKey: 'import.field.weightHint' },
+  {
+    key: 'startTime',
+    labelKey: 'import.field.startTime',
+    hintKey: 'import.field.startTimeHint',
+  },
+  { key: 'endTime', labelKey: 'import.field.endTime' },
+  { key: 'setNumber', labelKey: 'import.field.setNumber' },
+  { key: 'note', labelKey: 'import.field.note' },
+  {
+    key: 'workout',
+    labelKey: 'import.field.workout',
+    hintKey: 'import.field.workoutHint',
+    advanced: true,
+  },
   {
     key: 'exerciseId',
-    label: 'ID упражнения',
-    hint: 'Пропустит ручное сопоставление.',
+    labelKey: 'import.field.exerciseId',
+    hintKey: 'import.field.exerciseIdHint',
     advanced: true,
   },
   {
     key: 'workoutId',
-    label: 'ID тренировки',
-    hint: 'Надёжно разделяет тренировки.',
+    labelKey: 'import.field.workoutId',
+    hintKey: 'import.field.workoutIdHint',
     advanced: true,
   },
 ];
@@ -348,7 +359,7 @@ export function analyzeCsv(
     const rowNumber = firstRowNumber + index;
     const parsedDate = parseDateCell(read(cells, 'date') || read(cells, 'startTime'));
     if (!parsedDate) {
-      errors.push({ row: rowNumber, reason: 'не удалось прочитать дату', cells });
+      errors.push({ row: rowNumber, reason: t('import.reason.badDate'), cells });
       return;
     }
 
@@ -368,11 +379,11 @@ export function analyzeCsv(
 
     if (!hasExercise) {
       if (rawId) {
-        errors.push({ row: rowNumber, reason: 'упражнение с таким ID не найдено', cells });
+        errors.push({ row: rowNumber, reason: t('import.reason.exerciseIdNotFound'), cells });
         return;
       }
       if (repsRaw || weightRaw) {
-        errors.push({ row: rowNumber, reason: 'не указано упражнение', cells });
+        errors.push({ row: rowNumber, reason: t('import.reason.noExercise'), cells });
         return;
       }
 
@@ -412,13 +423,13 @@ export function analyzeCsv(
     }
 
     if (!repsRaw) {
-      errors.push({ row: rowNumber, reason: 'нет повторений', cells });
+      errors.push({ row: rowNumber, reason: t('import.reason.noReps'), cells });
       return;
     }
 
     const reps = parseIntegerCell(repsRaw);
     if (reps === undefined) {
-      errors.push({ row: rowNumber, reason: 'не удалось прочитать повторения', cells });
+      errors.push({ row: rowNumber, reason: t('import.reason.badReps'), cells });
       return;
     }
 
@@ -430,7 +441,7 @@ export function analyzeCsv(
       if (!bodyweight) {
         const parsedWeight = parseNumberCell(weightRaw);
         if (parsedWeight === undefined) {
-          errors.push({ row: rowNumber, reason: 'не удалось прочитать вес', cells });
+          errors.push({ row: rowNumber, reason: t('import.reason.badWeight'), cells });
           return;
         }
         weight = Math.max(0, parsedWeight);
@@ -492,7 +503,7 @@ export function analyzeCsv(
     (a, b) =>
       b.setCount - a.setCount ||
       b.rowCount - a.rowCount ||
-      a.name.localeCompare(b.name, 'ru'),
+      a.name.localeCompare(b.name),
   );
 
   return {

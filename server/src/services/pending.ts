@@ -37,13 +37,13 @@ export async function consumeConfirmToken(
     .limit(1);
   const row = rows[0];
   if (!row || row.action !== action) {
-    throw new ToolError("CONFIRM_INVALID", "Токен подтверждения недействителен.");
+    throw new ToolError("CONFIRM_INVALID", "The confirmation token is invalid.");
   }
   if (row.consumedAt) {
-    throw new ToolError("CONFIRM_INVALID", "Токен подтверждения уже использован.");
+    throw new ToolError("CONFIRM_INVALID", "The confirmation token has already been used.");
   }
   if (row.expiresAt < Date.now()) {
-    throw new ToolError("CONFIRM_EXPIRED", "Токен подтверждения истёк (TTL 5 минут).");
+    throw new ToolError("CONFIRM_EXPIRED", "The confirmation token has expired (TTL 5 minutes).");
   }
   const consumed = await db
     .update(pendingActions)
@@ -51,7 +51,7 @@ export async function consumeConfirmToken(
     .where(and(eq(pendingActions.id, token), isNull(pendingActions.consumedAt)))
     .returning({ id: pendingActions.id });
   if (!consumed.length) {
-    throw new ToolError("CONFIRM_INVALID", "Токен подтверждения уже использован.");
+    throw new ToolError("CONFIRM_INVALID", "The confirmation token has already been used.");
   }
   return JSON.parse(row.payloadJson) as { workoutId: string };
 }

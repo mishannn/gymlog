@@ -8,6 +8,7 @@ import { dateKeyInTimeZone, shiftDateKey, startOfWeekKey } from "../src/lib/time
 import { mergeNotes } from "../src/services/sync";
 import { fetchClientMetadataResource, isPrivateHostname } from "../src/oauth-network";
 import { SignInPage } from "../src/views/pages";
+import { detectLocale } from "../src/i18n";
 
 const base = {
   name: "",
@@ -161,11 +162,21 @@ describe("auth pages", () => {
       SignInPage({
         csrf: `"><script>alert(1)</script>`,
         error: `<img src=x onerror="alert(1)">`,
+        locale: "en",
       }),
     );
     expect(html).not.toContain("<script>alert");
     expect(html).not.toContain("<img src=x");
     expect(html).toContain("&lt;script&gt;");
     expect(html).toContain("&lt;img src=x");
+  });
+});
+
+describe("locale detection", () => {
+  it("follows the primary Accept-Language and falls back to English", () => {
+    expect(detectLocale("ru-RU,ru;q=0.9,en;q=0.8")).toBe("ru");
+    expect(detectLocale("en-US,en;q=0.9")).toBe("en");
+    expect(detectLocale("de-DE,de;q=0.9,en;q=0.8")).toBe("en");
+    expect(detectLocale()).toBe("en");
   });
 });

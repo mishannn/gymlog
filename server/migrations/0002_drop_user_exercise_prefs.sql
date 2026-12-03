@@ -1,3 +1,3 @@
--- Таблица скрытых упражнений так и осталась без чтения и записи: приложение
--- её не использует. Убираем мёртвую схему из существующих баз.
+-- The hidden-exercises table still has no reads or writes: the app does not use
+-- it. Remove the dead schema from existing databases.
 DROP TABLE IF EXISTS `user_exercise_prefs`;

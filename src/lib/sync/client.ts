@@ -1,5 +1,6 @@
 import { API_URL, SYNC_CONFIGURED } from './config';
 import { getAccessToken, refreshAccessToken } from './oauth';
+import { t } from '../i18n';
 
 export interface SyncSetInput {
   id: string;
@@ -51,11 +52,11 @@ export interface SyncCustomExerciseInput {
 export interface SyncPayload {
   workouts: SyncWorkoutInput[];
   customExercises?: SyncCustomExerciseInput[];
-  /** Тренировки, удалённые в этом браузере: сервер ставит deletedAt. */
+  /** Workouts deleted in this browser: the server sets deletedAt. */
   deletedWorkoutIds?: string[];
-  /** Подходы, удалённые в этом браузере: сервер ставит deletedAt. */
+  /** Sets deleted in this browser: the server sets deletedAt. */
   deletedSetIds?: string[];
-  /** Свои упражнения, удалённые в этом браузере. */
+  /** Custom exercises deleted in this browser. */
   deletedExerciseIds?: string[];
 }
 
@@ -117,7 +118,7 @@ export interface SyncResponse {
 
 export class SyncNotConfiguredError extends Error {
   constructor() {
-    super('Синхронизация не настроена.');
+    super(t('sync.error.notConfigured'));
     this.name = 'SyncNotConfiguredError';
   }
 }
@@ -152,7 +153,7 @@ async function fetchWithRetry(url: string, init: RequestInit, retry: boolean) {
       if (attempt < attempts - 1) await delay(500 * 2 ** attempt);
     }
   }
-  throw lastError instanceof Error ? lastError : new Error('Сеть недоступна.');
+  throw lastError instanceof Error ? lastError : new Error(t('sync.error.network'));
 }
 
 async function authorizedFetch(path: string, init: RequestInit, options: RequestOptions = {}) {
@@ -190,10 +191,10 @@ async function readJson<T>(response: Response): Promise<T> {
     | null;
   if (!response.ok) {
     const message =
-      payload?.error?.message || payload?.message || `Сервер ответил ${response.status}.`;
+      payload?.error?.message || payload?.message || t('sync.error.serverStatus', { status: response.status });
     throw new SyncHttpError(response.status, message);
   }
-  if (!payload) throw new SyncHttpError(response.status, 'Сервер вернул пустой ответ.');
+  if (!payload) throw new SyncHttpError(response.status, t('sync.error.empty'));
   return payload;
 }
 

@@ -1,12 +1,12 @@
 <!doctype html>
-<html lang="ru">
+<html lang="en">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="theme-color" content="#f4f6ef" />
     <script>
-      // Ставим тему до первого кадра, чтобы не было вспышки чужой палитры.
-      // Значения синхронны с src/lib/theme.ts: ключ 'gymlog-theme', светлая по умолчанию.
+      // Apply the theme before the first frame to avoid a flash of the wrong palette.
+      // Values match src/lib/theme.ts: key 'gymlog-theme', light by default.
       (function () {
         try {
           var stored = localStorage.getItem('gymlog-theme');
@@ -19,16 +19,33 @@
             .querySelector('meta[name="theme-color"]')
             .setAttribute('content', dark ? '#0b0c0b' : '#f4f6ef');
         } catch (error) {
-          /* без localStorage остаёмся на светлой теме */
+          /* without localStorage we stay on the light theme */
+        }
+      })();
+
+      // Set the document language before the app renders. English and Russian
+      // are supported; any other system language falls back to English.
+      (function () {
+        try {
+          var stored = localStorage.getItem('gymlog-language');
+          var language =
+            stored === 'en' || stored === 'ru'
+              ? stored
+              : (navigator.language || '').toLowerCase().indexOf('ru') === 0
+                ? 'ru'
+                : 'en';
+          document.documentElement.lang = language;
+        } catch (error) {
+          document.documentElement.lang = 'en';
         }
       })();
     </script>
     <link rel="icon" type="image/svg+xml" href="%BASE_URL%favicon.svg" />
     <meta
       name="description"
-      content="Gymlog — дневник тренировок: упражнения, вес, повторения и прогресс."
+      content="Gymlog is a workout journal: exercises, weights, reps, and progress."
     />
-    <title>Gymlog — дневник тренировок</title>
+    <title>Gymlog — workout journal</title>
   </head>
   <body>
     <div id="root"></div>

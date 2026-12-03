@@ -6,6 +6,7 @@ import {
   Cloud,
   Download,
   Info,
+  Languages,
   LogIn,
   LogOut,
   Palette,
@@ -20,17 +21,19 @@ import { Button } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { Input } from '@/components/ui/input';
 import { ThemeToggle } from '@/components/ThemeToggle';
+import { LanguageToggle } from '@/components/LanguageToggle';
 import { useAllExercisesIncludingHidden, useWorkoutCount } from '../lib/queries';
 import { generateDemoData } from '../lib/demo';
 import { clearAllData } from '../lib/db';
 import { downloadCsvFile } from '../lib/csv';
 import { exportWorkoutsCsv } from '../lib/transfer';
-import { formatDate, plural } from '../lib/utils';
+import { formatDate } from '../lib/utils';
 import { beginLogin } from '../lib/sync/oauth';
 import { discardLocalSyncedData, logoutSync, syncNow } from '../lib/sync/engine';
 import { syncStatusLabel, useSyncStatus } from '../lib/sync/status';
 import { API_URL, BUILD_API_URL, hasStoredApiUrl } from '../lib/sync/config';
 import { applyServerUrl } from '../lib/sync/server';
+import { useI18n } from '../lib/i18n';
 
 const SYNC_DOT: Record<string, string> = {
   'signed-out': 'bg-line-strong',
@@ -42,6 +45,7 @@ const SYNC_DOT: Record<string, string> = {
 };
 
 export function SettingsPage() {
+  const { t, locale } = useI18n();
   const exercises = useAllExercisesIncludingHidden();
   const workoutCount = useWorkoutCount();
   const sync = useSyncStatus();
@@ -56,6 +60,7 @@ export function SettingsPage() {
   const [serverBusy, setServerBusy] = useState(false);
   const [serverHasOverride, setServerHasOverride] = useState(hasStoredApiUrl);
 
+  const tag = locale === 'ru' ? 'ru-RU' : 'en-US';
   const customCount = exercises?.filter((exercise) => exercise.source === 'custom').length ?? 0;
   const totalCount = exercises?.length ?? 0;
   const signedIn = sync.status !== 'signed-out';
@@ -67,7 +72,7 @@ export function SettingsPage() {
       beginLogin('/settings');
     } catch (error) {
       setAuthBusy(false);
-      toast.error(error instanceof Error ? error.message : 'Не удалось начать вход.');
+      toast.error(error instanceof Error ? error.message : t('settings.loginError'));
     }
   };
 
@@ -75,7 +80,7 @@ export function SettingsPage() {
     setAuthBusy(true);
     try {
       await logoutSync();
-      toast.success('Синхронизация отключена.');
+      toast.success(t('settings.logoutDone'));
     } finally {
       setAuthBusy(false);
     }
@@ -90,36 +95,36 @@ export function SettingsPage() {
       setServerDraft(result.address);
       setServerHasOverride(hasStoredApiUrl());
       if (result.changed) {
-        toast.success(`${message} Перезагружаем страницу…`);
+        toast.success(`${message} ${t('settings.reloading')}`);
         window.location.reload();
         return;
       }
       toast.success(message);
     } catch (error) {
-      setServerError(error instanceof Error ? error.message : 'Не удалось сохранить адрес.');
+      setServerError(error instanceof Error ? error.message : t('settings.serverSaveError'));
     } finally {
       setServerBusy(false);
     }
   };
 
-  const handleServerSave = () => void persistServerUrl(serverDraft, 'Адрес сервера сохранён.');
+  const handleServerSave = () => void persistServerUrl(serverDraft, t('settings.serverSaved'));
   const handleServerReset = () =>
-    void persistServerUrl('', 'Возвращён адрес сервера по умолчанию.');
+    void persistServerUrl('', t('settings.serverReset'));
 
   const lastSyncLabel = sync.lastSyncAt
-    ? `${formatDate(sync.lastSyncAt, 'short')}, ${new Date(sync.lastSyncAt).toLocaleTimeString('ru-RU', {
-        hour: '2-digit',
-        minute: '2-digit',
-      })}`
-    : 'ещё не было';
+    ? `${formatDate(sync.lastSyncAt, 'short')}, ${new Date(sync.lastSyncAt).toLocaleTimeString(
+        tag,
+        { hour: '2-digit', minute: '2-digit' },
+      )}`
+    : t('settings.never');
 
   const handleDiscard = async () => {
     setConflictBusy(true);
     try {
       await discardLocalSyncedData();
-      toast.success('Локальные данные заменены данными аккаунта.');
+      toast.success(t('settings.discarded'));
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Не удалось получить данные с сервера.');
+      toast.error(error instanceof Error ? error.message : t('settings.discardError'));
     } finally {
       setConflictBusy(false);
     }
@@ -131,15 +136,13 @@ export function SettingsPage() {
     try {
       const result = await exportWorkoutsCsv();
       if (!result.workouts) {
-        toast.error('Пока нет тренировок для экспорта.');
+        toast.error(t('settings.exportEmpty'));
         return;
       }
       downloadCsvFile(result.filename, result.content);
-      toast.success(
-        `Экспортировано ${result.workouts} ${plural(result.workouts, ['тренировка', 'тренировки', 'тренировок'])}.`,
-      );
+      toast.success(t('settings.exported', { count: result.workouts }));
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Не удалось экспортировать данные.');
+      toast.error(error instanceof Error ? error.message : t('settings.exportError'));
     } finally {
       setExporting(false);
     }
@@ -150,9 +153,9 @@ export function SettingsPage() {
     setBusy(true);
     try {
       const added = await generateDemoData();
-      toast.success(`Добавлено ${added} демо-тренировок.`);
+      toast.success(t('settings.demoAdded', { count: added }));
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Не удалось добавить демо-данные.');
+      toast.error(error instanceof Error ? error.message : t('settings.demoError'));
     } finally {
       setBusy(false);
     }
@@ -172,20 +175,28 @@ export function SettingsPage() {
   return (
     <div className="space-y-5">
       <header>
-        <h1 className="text-2xl font-semibold tracking-tight">Настройки</h1>
+        <h1 className="text-2xl font-semibold tracking-tight">{t('settings.title')}</h1>
       </header>
 
       <section className="rounded-2xl border border-line bg-panel p-4">
         <div className="flex items-center gap-2 text-sm font-semibold">
           <Palette size={15} className="text-brand" />
-          Тема
+          {t('theme.section')}
         </div>
-        <p className="mt-0.5 text-xs leading-relaxed text-quiet">
-          Выбор сохраняется в этом браузере. «Как в системе» следует настройкам устройства
-          и меняется вместе с ними.
-        </p>
+        <p className="mt-0.5 text-xs leading-relaxed text-quiet">{t('theme.description')}</p>
         <div className="mt-3">
           <ThemeToggle />
+        </div>
+      </section>
+
+      <section className="rounded-2xl border border-line bg-panel p-4">
+        <div className="flex items-center gap-2 text-sm font-semibold">
+          <Languages size={15} className="text-brand" />
+          {t('language.section')}
+        </div>
+        <p className="mt-0.5 text-xs leading-relaxed text-quiet">{t('language.description')}</p>
+        <div className="mt-3">
+          <LanguageToggle />
         </div>
       </section>
 
@@ -195,13 +206,16 @@ export function SettingsPage() {
           className="flex items-center justify-between gap-3 px-4 py-3.5 transition-colors hover:bg-ink/[0.03]"
         >
           <div>
-            <p className="text-sm font-semibold">Упражнения</p>
+            <p className="text-sm font-semibold">{t('settings.exercises')}</p>
             <p className="mt-0.5 text-xs text-quiet tnum">
-              {totalCount.toLocaleString('ru-RU')} в каталоге · своих: {customCount}
+              {t('settings.catalogCount', {
+                count: totalCount.toLocaleString(tag),
+                custom: customCount,
+              })}
             </p>
           </div>
           <span className="flex items-center gap-1 text-xs font-medium text-quiet">
-            Управление
+            {t('settings.manage')}
             <ChevronRight size={16} />
           </span>
         </Link>
@@ -211,7 +225,7 @@ export function SettingsPage() {
         <div className="flex items-center justify-between gap-3">
           <div className="flex items-center gap-2 text-sm font-semibold">
             <Cloud size={15} className="text-brand" />
-            Синхронизация
+            {t('sync.title')}
           </div>
           {sync.configured && (
             <span className="flex items-center gap-1.5 text-xs font-medium text-quiet">
@@ -227,11 +241,10 @@ export function SettingsPage() {
             className="flex items-center gap-1.5 text-xs font-semibold"
           >
             <Server size={13} className="text-brand" />
-            Адрес сервера
+            {t('sync.serverAddress')}
           </label>
           <p className="mt-0.5 text-[11px] leading-relaxed text-quiet">
-            Этот адрес определяет, куда уходят копия дневника и OAuth-вход. Локальные тренировки
-            остаются в этом браузере.
+            {t('sync.serverDescription')}
           </p>
           <div className="mt-2 grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto]">
             <Input
@@ -251,7 +264,7 @@ export function SettingsPage() {
               disabled={serverBusy}
             />
             <Button size="sm" className="sm:h-9" onClick={handleServerSave} disabled={serverBusy}>
-              Сохранить
+              {t('sync.save')}
             </Button>
           </div>
           {serverError && (
@@ -261,10 +274,7 @@ export function SettingsPage() {
             </p>
           )}
           <div className="mt-2 flex items-start justify-between gap-2">
-            <p className="text-[11px] leading-relaxed text-quiet">
-              Сохранённый адрес применится после перезагрузки страницы. При смене сервера вход и
-              сессия синхронизации сбрасываются, а тренировки в этом браузере остаются.
-            </p>
+            <p className="text-[11px] leading-relaxed text-quiet">{t('sync.serverSavedHint')}</p>
             {serverHasOverride && (
               <Button
                 variant="ghost"
@@ -273,28 +283,23 @@ export function SettingsPage() {
                 onClick={handleServerReset}
                 disabled={serverBusy}
               >
-                Сбросить
+                {t('sync.reset')}
               </Button>
             )}
           </div>
           <p className="mt-1 text-[11px] leading-relaxed text-quiet tnum">
             {BUILD_API_URL
-              ? `По умолчанию из сборки: ${BUILD_API_URL}`
-              : 'В сборке адрес по умолчанию не задан.'}
+              ? t('sync.defaultFromBuild', { url: BUILD_API_URL })
+              : t('sync.noDefault')}
           </p>
         </div>
 
         {!sync.configured ? (
-          <p className="mt-2 text-xs leading-relaxed text-quiet">
-            Не настроена: адрес сервера не задан. Укажите его выше или задайте{' '}
-            <code className="text-ink">VITE_API_URL</code> при сборке. Данные остаются только в
-            этом браузере.
-          </p>
+          <p className="mt-2 text-xs leading-relaxed text-quiet">{t('sync.notConfigured')}</p>
         ) : !signedIn ? (
           <>
             <p className="mt-2 text-xs leading-relaxed text-quiet">
-              Войдите, чтобы держать тренировки на сервере и открывать их через MCP. Локальные
-              данные останутся в браузере.
+              {t('sync.signInDescription')}
             </p>
             {sync.error && (
               <p className="mt-2 flex items-start gap-1.5 text-xs leading-relaxed text-danger">
@@ -304,19 +309,20 @@ export function SettingsPage() {
             )}
             <Button className="mt-3 w-full" onClick={handleLogin} disabled={authBusy}>
               <LogIn size={15} />
-              Войти
+              {t('sync.signIn')}
             </Button>
           </>
         ) : sync.status === 'conflict' ? (
           <>
             <p className="mt-2 text-xs leading-relaxed text-quiet">
-              В этом браузере остались данные другого аккаунта
-              {sync.user?.email ? ` (сейчас: ${sync.user.email})` : ''}. Чтобы они не попали в
-              текущий дневник, синхронизация остановлена.
+              {t('sync.conflictDescription', {
+                suffix: sync.user?.email
+                  ? t('sync.conflictSuffix', { email: sync.user.email })
+                  : '',
+              })}
             </p>
             <p className="mt-2 text-xs leading-relaxed text-quiet">
-              Если эти данные ещё нужны, сначала скачайте их в CSV ниже — они относятся к
-              прошлому аккаунту.
+              {t('sync.conflictCsvHint')}
             </p>
             <div className="mt-3 grid gap-2">
               <Button
@@ -326,7 +332,7 @@ export function SettingsPage() {
                 disabled={conflictBusy}
               >
                 <RefreshCw size={15} />
-                Стереть локальные и скачать с сервера
+                {t('sync.discard')}
               </Button>
               <Button
                 variant="secondary"
@@ -335,15 +341,19 @@ export function SettingsPage() {
                 disabled={conflictBusy || authBusy}
               >
                 <LogOut size={15} />
-                Выйти
+                {t('sync.signOut')}
               </Button>
             </div>
           </>
         ) : (
           <>
             <p className="mt-2 text-xs leading-relaxed text-quiet tnum">
-              {sync.user?.email ? `${sync.user.email} · ` : ''}
-              Последняя синхронизация: {lastSyncLabel}
+              {sync.user?.email
+                ? t('sync.lastSyncLine', {
+                    email: sync.user.email,
+                    time: lastSyncLabel,
+                  })
+                : t('sync.lastSyncLineNoEmail', { time: lastSyncLabel })}
             </p>
             {sync.error && (
               <p className="mt-2 flex items-start gap-1.5 text-xs leading-relaxed text-danger">
@@ -359,7 +369,7 @@ export function SettingsPage() {
                 disabled={syncing}
               >
                 <RefreshCw size={15} className={syncing ? 'animate-spin' : undefined} />
-                {syncing ? 'Синхронизируем…' : 'Синхронизировать'}
+                {syncing ? t('sync.syncing') : t('sync.syncNow')}
               </Button>
               <Button
                 variant="secondary"
@@ -368,7 +378,7 @@ export function SettingsPage() {
                 disabled={authBusy}
               >
                 <LogOut size={15} />
-                Выйти
+                {t('sync.signOut')}
               </Button>
             </div>
           </>
@@ -378,7 +388,7 @@ export function SettingsPage() {
       <section className="rounded-2xl border border-line bg-panel p-4">
         <div className="flex items-center gap-2 text-sm font-semibold">
           <Download size={15} className="text-brand" />
-          Данные
+          {t('settings.data')}
         </div>
         <div className="mt-3 grid grid-cols-2 gap-2">
           <Button
@@ -392,12 +402,12 @@ export function SettingsPage() {
             ) : (
               <Download size={15} />
             )}
-            {exporting ? 'Готовим…' : 'Скачать CSV'}
+            {exporting ? t('settings.preparing') : t('settings.downloadCsv')}
           </Button>
           <Button variant="secondary" className="w-full" asChild>
             <Link to="/import">
               <Upload size={15} />
-              Импорт CSV
+              {t('settings.importCsv')}
             </Link>
           </Button>
         </div>
@@ -409,9 +419,9 @@ export function SettingsPage() {
             <Sparkles size={17} />
           </span>
           <div className="min-w-0 flex-1">
-            <p className="text-sm font-semibold">Демо-история</p>
+            <p className="text-sm font-semibold">{t('settings.demoTitle')}</p>
             <p className="mt-0.5 text-xs leading-relaxed text-quiet">
-              8 тренировок за 4 недели.
+              {t('settings.demoDescription')}
             </p>
           </div>
         </div>
@@ -423,7 +433,7 @@ export function SettingsPage() {
           disabled={busy}
         >
           <Sparkles size={15} />
-          Добавить демо-историю
+          {t('settings.addDemo')}
         </Button>
 
         <div className="mt-4 border-t border-line pt-4">
@@ -432,11 +442,9 @@ export function SettingsPage() {
               <RotateCcw size={17} />
             </span>
             <div className="min-w-0 flex-1">
-              <p className="text-sm font-semibold">Стереть все данные</p>
+              <p className="text-sm font-semibold">{t('settings.resetTitle')}</p>
               <p className="mt-0.5 text-xs leading-relaxed text-quiet">
-                {signedIn
-                  ? 'Локальная копия в этом браузере будет удалена и синхронизация отключена. Данные в аккаунте сохранятся.'
-                  : 'Удалятся все тренировки, свои упражнения и настройки.'}
+                {signedIn ? t('settings.resetLocal') : t('settings.resetAll')}
               </p>
             </div>
           </div>
@@ -448,7 +456,7 @@ export function SettingsPage() {
             disabled={busy}
           >
             <RotateCcw size={15} />
-            Стереть все данные
+            {t('settings.resetButton')}
           </Button>
         </div>
       </section>
@@ -456,11 +464,10 @@ export function SettingsPage() {
       <section className="rounded-2xl border border-line bg-panel p-4">
         <div className="flex items-center gap-2 text-sm font-semibold">
           <Info size={15} className="text-brand" />
-          О приложении
+          {t('settings.about')}
         </div>
         <p className="mt-2 text-xs leading-relaxed text-quiet">
-          Gymlog 0.1.0 · {totalCount.toLocaleString('ru-RU')}{' '}
-          {plural(totalCount, ['упражнение', 'упражнения', 'упражнений'])}.
+          Gymlog 0.1.0 · {t('common.exercises', { count: totalCount })}.
         </p>
         <ul className="mt-3 space-y-2 text-xs leading-relaxed">
           <li>
@@ -472,7 +479,7 @@ export function SettingsPage() {
             >
               exercises-dataset
             </a>{' '}
-            <span className="text-quiet">— MIT</span>
+            <span className="text-quiet">{t('settings.licenseMit')}</span>
           </li>
           <li>
             <a
@@ -483,7 +490,7 @@ export function SettingsPage() {
             >
               Gym visual
             </a>{' '}
-            <span className="text-quiet">— медиа</span>
+            <span className="text-quiet">{t('settings.media')}</span>
           </li>
         </ul>
       </section>
@@ -491,18 +498,18 @@ export function SettingsPage() {
       <ConfirmDialog
         open={demoOpen}
         onClose={() => setDemoOpen(false)}
-        title="Добавить демо-тренировки?"
-        description="Добавятся 8 тренировок за прошлые недели."
-        confirmLabel="Добавить"
+        title={t('settings.demoConfirmTitle')}
+        description={t('settings.demoConfirmDescription')}
+        confirmLabel={t('settings.add')}
         onConfirm={runDemo}
       />
 
       <ConfirmDialog
         open={resetOpen}
         onClose={() => setResetOpen(false)}
-        title="Стереть все данные?"
-        description="Удалятся все тренировки, упражнения и настройки."
-        confirmLabel="Стереть"
+        title={t('settings.resetConfirmTitle')}
+        description={t('settings.resetConfirmDescription')}
+        confirmLabel={t('settings.erase')}
         confirmVariant="danger"
         onConfirm={runReset}
       />

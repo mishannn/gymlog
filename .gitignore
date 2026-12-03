@@ -7,10 +7,10 @@ dist-ssr
 *.log
 .playwright-cli
 
-# Личные выгрузки тренировок
+# Personal workout exports
 gymlog-import-*.csv
 
-# Python-артефакты
+# Python artifacts
 .venv/
 __pycache__/
 *.py[cod]

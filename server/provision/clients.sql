@@ -1,22 +1,23 @@
--- Провижининг OAuth-клиентов при деплое.
+-- OAuth client provisioning at deploy time.
 --
--- ВАЖНО: файл рассчитан только на продакшен-базу (workflow запускает его с
--- `--remote`). Для локальной разработки клиентов создавайте через
--- `POST /admin/oauth-clients` (см. server/README.md): URL ресурсов здесь
--- продакшенные, и локальный Worker их не примет.
+-- IMPORTANT: this file targets the production database only (the workflow runs
+-- it with `--remote`). For local development, create clients through
+-- `POST /admin/oauth-clients` (see server/README.md): the resource URLs here are
+-- production URLs and a local Worker will reject them.
 --
--- Админ-сессия для `/admin/oauth-clients` в CI недоступна, поэтому клиенты с
--- фиксированным публичным callback живут здесь. CIMD-клиентам (Claude, ChatGPT,
--- Inspector, локальный OpenCode) ничего создавать не нужно.
+-- An admin session for `/admin/oauth-clients` is not available in CI, so clients
+-- with a fixed public callback live here. CIMD clients (Claude, ChatGPT,
+-- Inspector, local OpenCode) do not need one.
 --
--- Файл идемпотентен: повторный прогон обновляет известных клиентов и не
--- трогает остальных. `disabled` намеренно не перезаписывается: отзыв клиента —
--- это `disabled = 1` (здесь или через админку), а не удаление строки из файла.
--- При смене домена Worker обновите URL здесь и в `wrangler.jsonc` (`vars`).
+-- The file is idempotent: re-running it updates known clients and leaves the
+-- others alone. `disabled` is intentionally not overwritten: revoking a client
+-- means `disabled = 1` (here or through the admin API), not deleting its row.
+-- When the Worker domain changes, update the URLs here and in `wrangler.jsonc`
+-- (`vars`).
 --
--- `gymlog-agent` — публичный клиент с фиксированным callback хостингового
--- OpenCode. CIMD ему не подходит (redirect_uri задан явно), поэтому client_id
--- прописан в конфиге OpenCode (`oauth.client_id`).
+-- `gymlog-agent` is a public client with the fixed callback of the hosted
+-- OpenCode. CIMD does not fit it (redirect_uri is explicit), so its client_id
+-- is set in the OpenCode config (`oauth.client_id`).
 
 INSERT OR IGNORE INTO oauthResource
   (id, identifier, name, accessTokenTtl, refreshTokenTtl, allowedScopes, disabled, policyVersion, createdAt, updatedAt)

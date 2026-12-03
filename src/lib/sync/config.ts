@@ -1,3 +1,5 @@
+import { t } from '../i18n';
+
 const rawApiUrl = (import.meta.env.VITE_API_URL as string | undefined)?.trim();
 
 /**
@@ -11,15 +13,15 @@ export const BUILD_API_URL = rawApiUrl
     ? ''
     : 'http://localhost:8787';
 
-/** Адрес, сохранённый в настройках приложения. Перекрывает адрес из сборки. */
+/** Address saved in app settings. Overrides the build-time address. */
 export const API_URL_STORAGE_KEY = 'gymlog.sync.apiUrl';
 
 const LOCAL_HTTP_HOSTS = new Set(['localhost', '127.0.0.1']);
 
 /**
- * Приводит адрес сервера к виду без пробелов и хвостовых слэшей.
- * Пустая строка означает «использовать значение из сборки».
- * Бросает Error с понятным текстом для неверного адреса.
+ * Normalizes a server address: trims whitespace and trailing slashes.
+ * An empty string means "use the build-time value".
+ * Throws an Error with a readable message for an invalid address.
  */
 export function normalizeApiUrl(input: string): string {
   const value = input.trim();
@@ -29,27 +31,25 @@ export function normalizeApiUrl(input: string): string {
   try {
     url = new URL(value);
   } catch {
-    throw new Error('Введите полный адрес, например https://api.example.com.');
+    throw new Error(t('sync.server.invalid'));
   }
 
   const isLocalHttp = url.protocol === 'http:' && LOCAL_HTTP_HOSTS.has(url.hostname);
   if (url.protocol !== 'https:' && !isLocalHttp) {
-    throw new Error(
-      'Можно использовать только HTTPS. HTTP разрешён только для localhost и 127.0.0.1.',
-    );
+    throw new Error(t('sync.server.httpsOnly'));
   }
   if (url.username || url.password) {
-    throw new Error('Адрес не должен содержать логин или пароль.');
+    throw new Error(t('sync.server.noCredentials'));
   }
   if (url.search || url.hash) {
-    throw new Error('Адрес не должен содержать параметры запроса или якорь.');
+    throw new Error(t('sync.server.noQuery'));
   }
 
   const path = url.pathname.replace(/\/+$/, '');
   return `${url.protocol}//${url.host}${path}`;
 }
 
-/** Сохранённый пользователем адрес или null, если его нет либо он невалиден. */
+/** User-saved address, or null when it is missing or invalid. */
 export function readStoredApiUrl(): string | null {
   try {
     const raw = localStorage.getItem(API_URL_STORAGE_KEY);
@@ -65,7 +65,7 @@ export function hasStoredApiUrl() {
   return readStoredApiUrl() !== null;
 }
 
-/** Сохраняет адрес; пустая строка удаляет override. */
+/** Saves the address; an empty string removes the override. */
 export function saveApiUrl(input: string) {
   const normalized = normalizeApiUrl(input);
   if (!normalized) {
@@ -76,7 +76,7 @@ export function saveApiUrl(input: string) {
   return normalized;
 }
 
-/** Фактический адрес: сохранённый override, иначе значение из сборки. */
+/** Effective address: saved override, otherwise the build-time value. */
 export const API_URL = readStoredApiUrl() ?? BUILD_API_URL;
 
 const syncEnabled = (import.meta.env.VITE_SYNC_ENABLED as string | undefined) !== 'false';

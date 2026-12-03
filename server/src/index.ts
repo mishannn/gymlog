@@ -51,7 +51,7 @@ app.route("/admin", adminRoutes);
 app.all("/mcp", (c) => getMcpRoute(getAuth(c.env), c.env)(c.req.raw));
 app.route("/", pageRoutes);
 
-app.notFound((c) => jsonError(c, 404, "NOT_FOUND", "Маршрут не найден."));
+app.notFound((c) => jsonError(c, 404, "NOT_FOUND", "Route not found."));
 
 app.onError((error, c) => {
   if (error instanceof ApiAuthError) {
@@ -79,7 +79,7 @@ app.onError((error, c) => {
   if (error instanceof HTTPException) return error.getResponse();
 
   console.error("gymlog-api error", error);
-  return jsonError(c, 500, "INTERNAL", "Внутренняя ошибка сервера.");
+  return jsonError(c, 500, "INTERNAL", "Internal server error.");
 });
 
 export default app;

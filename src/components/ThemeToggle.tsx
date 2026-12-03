@@ -1,33 +1,31 @@
 import { Monitor, Moon, Sun, type LucideIcon } from 'lucide-react';
 import { cn } from '../lib/utils';
 import { useTheme, type ThemeChoice } from '../lib/theme';
+import { useI18n } from '../lib/i18n';
 
-const OPTIONS: Array<{
-  value: ThemeChoice;
-  label: string;
-  hint: string;
-  icon: LucideIcon;
-}> = [
-  { value: 'light', label: 'Светлая', hint: 'Бумажный фон', icon: Sun },
-  { value: 'dark', label: 'Тёмная', hint: 'Ночная', icon: Moon },
-  { value: 'system', label: 'Как в системе', hint: 'Настройки устройства', icon: Monitor },
-];
-
-/**
- * Переключатель темы: светлая, тёмная и «как в системе».
- * compact — только иконки (сайдбарк), иначе — подписи (настройки).
- */
 export function ThemeToggle({ compact = false }: { compact?: boolean }) {
   const [theme, setTheme] = useTheme();
+  const { t } = useI18n();
+
+  const options: Array<{
+    value: ThemeChoice;
+    label: string;
+    hint: string;
+    icon: LucideIcon;
+  }> = [
+    { value: 'light', label: t('theme.light'), hint: t('theme.lightHint'), icon: Sun },
+    { value: 'dark', label: t('theme.dark'), hint: t('theme.darkHint'), icon: Moon },
+    { value: 'system', label: t('theme.system'), hint: t('theme.systemHint'), icon: Monitor },
+  ];
 
   if (compact) {
     return (
       <div
         role="group"
-        aria-label="Тема"
+        aria-label={t('theme.aria')}
         className="grid grid-cols-3 gap-1 rounded-xl border border-line bg-panel-2 p-1"
       >
-        {OPTIONS.map(({ value, label, icon: Icon }) => {
+        {options.map(({ value, label, icon: Icon }) => {
           const active = theme === value;
           return (
             <button
@@ -35,7 +33,7 @@ export function ThemeToggle({ compact = false }: { compact?: boolean }) {
               type="button"
               onClick={() => setTheme(value)}
               aria-pressed={active}
-              title={`Тема: ${label.toLowerCase()}`}
+              title={t('theme.title', { label: label.toLowerCase() })}
               className={cn(
                 'grid h-7 place-items-center rounded-lg transition-colors',
                 active ? 'bg-brand text-brand-ink' : 'text-quiet hover:text-ink',
@@ -52,10 +50,10 @@ export function ThemeToggle({ compact = false }: { compact?: boolean }) {
   return (
     <div
       role="group"
-      aria-label="Тема"
+      aria-label={t('theme.aria')}
       className="grid grid-cols-3 gap-1.5 rounded-xl border border-line bg-panel-2 p-1"
     >
-      {OPTIONS.map(({ value, label, hint, icon: Icon }) => {
+      {options.map(({ value, label, hint, icon: Icon }) => {
         const active = theme === value;
         return (
           <button

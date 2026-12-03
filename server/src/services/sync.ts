@@ -58,28 +58,28 @@ export function mergeNotes(server: string | null | undefined, client: string | n
 
 function normalizeIncomingWorkout(input: WorkoutBundleInput): WorkoutBundleInput {
   if (!input?.workout?.id || typeof input.workout.id !== "string") {
-    throw new ToolError("INVALID_INPUT", "У тренировки нет id.");
+    throw new ToolError("INVALID_INPUT", "The workout has no id.");
   }
   if (!isDateKey(input.workout.date)) {
-    throw new ToolError("INVALID_INPUT", `Некорректная дата тренировки ${input.workout.id}: YYYY-MM-DD`);
+    throw new ToolError("INVALID_INPUT", `Invalid workout date ${input.workout.id}: YYYY-MM-DD`);
   }
   const seenExercises = new Set<string>();
   const exercisesInput = (input.exercises ?? []).map((item) => {
-    if (!item.exerciseId) throw new ToolError("INVALID_INPUT", "У упражнения нет exerciseId.");
+    if (!item.exerciseId) throw new ToolError("INVALID_INPUT", "The exercise has no exerciseId.");
     if (seenExercises.has(item.exerciseId)) {
       throw new ToolError(
         "INVALID_INPUT",
-        `Упражнение ${item.exerciseId} встречается в тренировке дважды; объедини подходы.`,
+        `Exercise ${item.exerciseId} appears twice in the workout; merge the sets.`,
       );
     }
     seenExercises.add(item.exerciseId);
     const seenSets = new Set<string>();
     const setsInput = (item.sets ?? []).map((set) => {
       if (!set.id || typeof set.id !== "string") {
-        throw new ToolError("INVALID_INPUT", "У подхода нет id.");
+        throw new ToolError("INVALID_INPUT", "The set has no id.");
       }
       if (seenSets.has(set.id)) {
-        throw new ToolError("INVALID_INPUT", `Подход ${set.id} встречается дважды.`);
+        throw new ToolError("INVALID_INPUT", `Set ${set.id} appears twice.`);
       }
       seenSets.add(set.id);
       validateSet({ weight: set.weight, reps: set.reps });
@@ -379,7 +379,7 @@ export async function syncAll(
     if (seenWorkoutIds.has(bundle.workout.id)) {
       throw new ToolError(
         "INVALID_INPUT",
-        `Тренировка ${bundle.workout.id} встречается в запросе дважды; отправь её одним bundle.`,
+        `Workout ${bundle.workout.id} appears twice in the request; send it as a single bundle.`,
       );
     }
     seenWorkoutIds.add(bundle.workout.id);
@@ -399,8 +399,8 @@ export async function syncAll(
   if (foreign.length) {
     throw new ToolError(
       "WORKOUT_ID_CONFLICT",
-      `Тренировка ${foreign[0]?.id ?? ""} уже принадлежит другому пользователю.`,
-      { hint: "Импорт чужой тренировки запрещён. Смените id или очистите локальные данные." },
+      `Workout ${foreign[0]?.id ?? ""} already belongs to another user.`,
+      { hint: "Importing another user's workout is not allowed. Change the id or clear local data." },
     );
   }
   const deletedWorkoutIds = [...new Set(payload.deletedWorkoutIds ?? [])];
@@ -417,8 +417,8 @@ export async function syncAll(
   if (foreignDeletion.length) {
     throw new ToolError(
       "WORKOUT_ID_CONFLICT",
-      `Тренировка ${foreignDeletion[0]?.id ?? ""} уже принадлежит другому пользователю.`,
-      { hint: "Удалять чужие тренировки нельзя." },
+      `Workout ${foreignDeletion[0]?.id ?? ""} already belongs to another user.`,
+      { hint: "Deleting another user's workouts is not allowed." },
     );
   }
   const deletedSetIds = [...new Set(payload.deletedSetIds ?? [])];
@@ -436,8 +436,8 @@ export async function syncAll(
   if (foreignSetDeletion.length) {
     throw new ToolError(
       "SET_ID_CONFLICT",
-      `Подход ${foreignSetDeletion[0]?.id ?? ""} принадлежит чужой тренировке.`,
-      { hint: "Удалять чужие подходы нельзя." },
+      `Set ${foreignSetDeletion[0]?.id ?? ""} belongs to another user's workout.`,
+      { hint: "Deleting another user's sets is not allowed." },
     );
   }
   // Both ownership checks passed: only now touch the rows, so a foreign id
@@ -479,7 +479,7 @@ export async function syncAll(
   if (missing.length) {
     throw new ToolError(
       "INVALID_INPUT",
-      `Неизвестные упражнения: ${missing.slice(0, 10).join(", ")}. Передай их в customExercises.`,
+      `Unknown exercises: ${missing.slice(0, 10).join(", ")}. Pass them in customExercises.`,
     );
   }
 

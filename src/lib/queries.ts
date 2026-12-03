@@ -4,6 +4,7 @@ import { exerciseDisplayName } from './labels';
 import { normalizeProfile, PROFILE_KEY } from './profile';
 import type { Exercise, Workout, WorkoutExercise, WorkoutSet } from './types';
 import { startOfWeekKey, todayKey, workoutTimestamp } from './utils';
+import { useI18n } from './i18n';
 
 export interface WorkoutBundleItem {
   entry: WorkoutExercise;
@@ -32,21 +33,31 @@ export interface ExerciseStats {
 }
 
 export function useAllExercises() {
+  const { locale } = useI18n();
   return useLiveQuery(async () => {
     const exercises = await db.exercises.toArray();
     return exercises
       .filter((exercise) => exercise.isActive)
-      .sort((a, b) => exerciseDisplayName(a).localeCompare(exerciseDisplayName(b), 'ru'));
-  }, []);
+      .sort((a, b) =>
+        exerciseDisplayName(a).localeCompare(
+          exerciseDisplayName(b),
+          locale === 'ru' ? 'ru' : 'en',
+        ),
+      );
+  }, [locale]);
 }
 
 export function useAllExercisesIncludingHidden() {
+  const { locale } = useI18n();
   return useLiveQuery(async () => {
     const exercises = await db.exercises.toArray();
     return exercises.sort((a, b) =>
-      exerciseDisplayName(a).localeCompare(exerciseDisplayName(b), 'ru'),
+      exerciseDisplayName(a).localeCompare(
+        exerciseDisplayName(b),
+        locale === 'ru' ? 'ru' : 'en',
+      ),
     );
-  }, []);
+  }, [locale]);
 }
 
 export function useExerciseById(exerciseId?: string) {
@@ -87,6 +98,7 @@ export function useWorkoutBundle(workoutId?: string) {
 }
 
 export function useWorkoutSummaries(limit?: number) {
+  const { locale } = useI18n();
   return useLiveQuery(async () => {
     const workouts = await db.workouts.orderBy('date').reverse().toArray();
     workouts.sort(
@@ -126,7 +138,7 @@ export function useWorkoutSummaries(limit?: number) {
         volume: workoutSets.reduce((sum, set) => sum + set.weight * set.reps, 0),
       };
     });
-  }, [limit]);
+  }, [limit, locale]);
 }
 
 export function useWorkoutCount() {
@@ -235,7 +247,7 @@ export interface CoachData {
   sets: WorkoutSet[];
 }
 
-/** Данные, нужные помощнику: только упражнения, которые уже встречались в подходах. */
+/** Data needed by the coach: only exercises that already appear in sets. */
 export function useCoachData() {
   return useLiveQuery(async () => {
     const [workouts, sets] = await Promise.all([

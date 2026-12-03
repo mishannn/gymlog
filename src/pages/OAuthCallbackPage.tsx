@@ -5,10 +5,12 @@ import { Button } from '@/components/ui/button';
 import { SYNC_CONFIGURED } from '../lib/sync/config';
 import { completeLogin } from '../lib/sync/oauth';
 import { startSyncEngine, syncNow } from '../lib/sync/engine';
+import { useI18n } from '../lib/i18n';
 
 let exchangeStarted = false;
 
 export function OAuthCallbackPage() {
+  const { t } = useI18n();
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
   const [phase, setPhase] = useState<'working' | 'done' | 'error'>('working');
@@ -20,7 +22,7 @@ export function OAuthCallbackPage() {
 
     if (!SYNC_CONFIGURED) {
       setPhase('error');
-      setError('Синхронизация не настроена: не задан адрес сервера.');
+      setError(t('oauth.notConfigured'));
       return;
     }
 
@@ -28,7 +30,7 @@ export function OAuthCallbackPage() {
     if (oauthError) {
       setPhase('error');
       setError(
-        searchParams.get('error_description') || 'Сервер отклонил авторизацию. Попробуйте снова.',
+        searchParams.get('error_description') || t('oauth.rejected'),
       );
       return;
     }
@@ -37,7 +39,7 @@ export function OAuthCallbackPage() {
     const state = searchParams.get('state') ?? '';
     if (!code) {
       setPhase('error');
-      setError('В ссылке нет кода авторизации. Начните вход заново.');
+      setError(t('oauth.noCode'));
       return;
     }
 
@@ -50,10 +52,10 @@ export function OAuthCallbackPage() {
         window.setTimeout(() => navigate(result.returnTo, { replace: true }), 700);
       } catch (reason) {
         setPhase('error');
-        setError(reason instanceof Error ? reason.message : 'Не удалось завершить вход.');
+        setError(reason instanceof Error ? reason.message : t('oauth.failed'));
       }
     })();
-  }, [navigate, searchParams]);
+  }, [navigate, searchParams, t]);
 
   return (
     <div className="grid min-h-dvh place-items-center bg-canvas px-6">
@@ -63,9 +65,9 @@ export function OAuthCallbackPage() {
             <span className="mx-auto grid h-12 w-12 place-items-center rounded-2xl bg-brand/10 text-brand">
               <Loader2 size={22} className="animate-spin" />
             </span>
-            <h1 className="mt-4 text-lg font-semibold">Завершаем вход…</h1>
+            <h1 className="mt-4 text-lg font-semibold">{t('oauth.workingTitle')}</h1>
             <p className="mt-1.5 text-sm leading-relaxed text-quiet">
-              Обмениваем код на токен и синхронизируем тренировки.
+              {t('oauth.workingDescription')}
             </p>
           </>
         )}
@@ -75,9 +77,9 @@ export function OAuthCallbackPage() {
             <span className="mx-auto grid h-12 w-12 place-items-center rounded-2xl bg-brand/10 text-brand">
               <Check size={22} />
             </span>
-            <h1 className="mt-4 text-lg font-semibold">Готово</h1>
+            <h1 className="mt-4 text-lg font-semibold">{t('oauth.doneTitle')}</h1>
             <p className="mt-1.5 text-sm leading-relaxed text-quiet">
-              Возвращаемся в приложение.
+              {t('oauth.doneDescription')}
             </p>
           </>
         )}
@@ -87,10 +89,10 @@ export function OAuthCallbackPage() {
             <span className="mx-auto grid h-12 w-12 place-items-center rounded-2xl bg-danger/10 text-danger">
               <AlertTriangle size={22} />
             </span>
-            <h1 className="mt-4 text-lg font-semibold">Вход не завершён</h1>
+            <h1 className="mt-4 text-lg font-semibold">{t('oauth.errorTitle')}</h1>
             <p className="mt-1.5 text-sm leading-relaxed text-quiet">{error}</p>
             <Button className="mt-5" asChild>
-              <Link to="/settings">Вернуться в настройки</Link>
+              <Link to="/settings">{t('oauth.backToSettings')}</Link>
             </Button>
           </>
         )}

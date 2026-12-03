@@ -229,7 +229,7 @@ export function parseDateCell(rawValue: string): ParsedDateValue | undefined {
     const year = Number(match[3]) < 100 ? 2000 + Number(match[3]) : Number(match[3]);
 
     if (day > 12 && month <= 12) {
-      // дд.мм.гггг
+      // dd.mm.yyyy
     } else if (month > 12 && day <= 12) {
       day = Number(match[2]);
       month = Number(match[1]);

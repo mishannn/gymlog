@@ -9,6 +9,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
+import { useI18n } from "@/lib/i18n"
 
 interface ConfirmDialogProps {
   open: boolean
@@ -29,12 +30,13 @@ export function ConfirmDialog({
   title,
   description,
   children,
-  confirmLabel = "Подтвердить",
-  cancelLabel = "Отмена",
+  confirmLabel,
+  cancelLabel,
   onConfirm,
   confirmVariant = "primary",
   hideCancel,
 }: ConfirmDialogProps) {
+  const { t } = useI18n()
   return (
     <AlertDialog
       open={open}
@@ -57,7 +59,7 @@ export function ConfirmDialog({
         <AlertDialogFooter className="mt-5 flex-row gap-2">
           {!hideCancel ? (
             <AlertDialogCancel variant="secondary" className="flex-1">
-              {cancelLabel}
+              {cancelLabel ?? t("common.cancel")}
             </AlertDialogCancel>
           ) : null}
           {onConfirm ? (
@@ -66,7 +68,7 @@ export function ConfirmDialog({
               className="flex-1"
               onClick={() => onConfirm()}
             >
-              {confirmLabel}
+              {confirmLabel ?? t("common.confirm")}
             </AlertDialogAction>
           ) : null}
         </AlertDialogFooter>

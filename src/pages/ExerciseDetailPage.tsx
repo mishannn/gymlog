@@ -21,12 +21,16 @@ import {
   categoryLabel,
   equipmentLabel,
   exerciseDisplayName,
+  exerciseSecondaryName,
+  exerciseSteps,
   mediaUrl,
   targetLabel,
 } from '../lib/labels';
-import { formatDate, formatWeight, plural } from '../lib/utils';
+import { formatDate, formatWeight } from '../lib/utils';
+import { useI18n } from '../lib/i18n';
 
 export function ExerciseDetailPage() {
+  const { t } = useI18n();
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const exercise = useExerciseById(id);
@@ -35,7 +39,7 @@ export function ExerciseDetailPage() {
   const [working, setWorking] = useState(false);
 
   if (exercise === undefined) return <PageLoading />;
-  if (exercise === null) return <PageNotFound message="Упражнение не найдено" />;
+  if (exercise === null) return <PageNotFound message={t('exercise.notFound')} />;
 
   const handleAdd = async () => {
     setWorking(true);
@@ -48,6 +52,8 @@ export function ExerciseDetailPage() {
   };
 
   const gif = mediaUrl(exercise.gifPath);
+  const secondaryName = exerciseSecondaryName(exercise);
+  const steps = exerciseSteps(exercise);
   const chartData =
     stats?.points.map((point) => ({
       label: formatDate(point.ts, 'short'),
@@ -61,7 +67,7 @@ export function ExerciseDetailPage() {
         className="inline-flex items-center gap-1 text-sm font-medium text-quiet transition-colors hover:text-ink"
       >
         <ChevronLeft size={17} />
-        Каталог
+        {t('exercise.catalog')}
       </Link>
 
       <div className="flex flex-col items-center text-center">
@@ -69,7 +75,7 @@ export function ExerciseDetailPage() {
           {gif && !imageBroken ? (
             <img
               src={gif}
-              alt={`Техника: ${exerciseDisplayName(exercise)}`}
+              alt={t('exercise.techniqueAlt', { name: exerciseDisplayName(exercise) })}
               loading="lazy"
               className="h-full w-full object-cover"
               onError={() => setImageBroken(true)}
@@ -82,8 +88,8 @@ export function ExerciseDetailPage() {
         <h1 className="mt-4 max-w-[22rem] text-2xl font-semibold leading-tight tracking-tight">
           {exerciseDisplayName(exercise)}
         </h1>
-        {exercise.nameRu && exercise.nameRu.toLowerCase() !== exercise.name.toLowerCase() ? (
-          <p className="mt-1 text-sm capitalize text-quiet">{exercise.name}</p>
+        {secondaryName ? (
+          <p className="mt-1 text-sm capitalize text-quiet">{secondaryName}</p>
         ) : null}
 
         <div className="mt-3 flex flex-wrap justify-center gap-1.5">
@@ -101,41 +107,39 @@ export function ExerciseDetailPage() {
 
       <Button variant="default" size="lg" className="w-full" onClick={handleAdd} disabled={working}>
         <Play size={17} fill="currentColor" />
-        Новая тренировка с упражнением
+        {t('exercise.newWorkout')}
       </Button>
 
       {exercise.secondaryMuscles.length ? (
         <p className="text-center text-[11px] leading-relaxed text-quiet">
-          Также работают: {exercise.secondaryMuscles.map(targetLabel).join(', ')}
+          {t('exercise.alsoWork', { muscles: exercise.secondaryMuscles.map(targetLabel).join(', ') })}
         </p>
       ) : null}
 
       <section className="rounded-2xl border border-line bg-panel p-4">
         <div className="flex items-start justify-between gap-3">
           <div>
-            <h2 className="text-sm font-semibold">Прогресс</h2>
+            <h2 className="text-sm font-semibold">{t('exercise.progress')}</h2>
             <p className="mt-0.5 text-[11px] text-quiet">
               {stats ? (
                 stats.totalWorkouts > 0 ? (
                   <>
-                    {stats.totalWorkouts}{' '}
-                    {plural(stats.totalWorkouts, ['тренировка', 'тренировки', 'тренировок'])} с
-                    упражнением
+                    {t('exercise.workoutsWithExercise', { count: stats.totalWorkouts })}
                   </>
                 ) : (
-                  'Пока нет данных'
+                  t('exercise.noData')
                 )
               ) : (
-                'Считаем…'
+                t('exercise.calculating')
               )}
             </p>
           </div>
           {stats && stats.totalWorkouts > 0 ? (
             <div className="text-right">
               <p className="text-xl font-semibold leading-none tracking-tight tnum text-brand">
-                {stats.usesWeight ? `${formatWeight(stats.pr)} кг` : `${stats.prReps} повт`}
+                {stats.usesWeight ? t('units.kgValue', { value: formatWeight(stats.pr) }) : t('units.repsShort', { value: stats.prReps })}
               </p>
-              <p className="mt-1 text-[10px] font-medium text-quiet">личный рекорд</p>
+              <p className="mt-1 text-[10px] font-medium text-quiet">{t('exercise.personalRecord')}</p>
             </div>
           ) : null}
         </div>
@@ -146,7 +150,7 @@ export function ExerciseDetailPage() {
           <div className="mt-3">
             <div className="mb-1.5 flex items-center gap-1.5 text-[11px] text-quiet">
               <TrendingUp size={13} className="text-brand" />
-              {stats.usesWeight ? 'Максимальный вес по тренировкам' : 'Повторения за тренировку'}
+              {stats.usesWeight ? t('exercise.maxWeightChart') : t('exercise.repsChart')}
             </div>
             <div className="h-44 w-full">
               <ResponsiveContainer width="100%" height="100%">
@@ -179,7 +183,7 @@ export function ExerciseDetailPage() {
                   <Line
                     type="monotone"
                     dataKey="value"
-                    name={stats.usesWeight ? 'Макс. вес, кг' : 'Повторения'}
+                    name={stats.usesWeight ? t('exercise.maxWeightSeries') : t('exercise.repsSeries')}
                     stroke="var(--color-brand)"
                     strokeWidth={2.5}
                     dot={{ r: 3, fill: 'var(--color-brand)', strokeWidth: 0 }}
@@ -193,10 +197,10 @@ export function ExerciseDetailPage() {
       </section>
 
       <section>
-        <h2 className="mb-2.5 text-sm font-semibold">Техника</h2>
-        {exercise.instructionStepsRu.length ? (
+        <h2 className="mb-2.5 text-sm font-semibold">{t('exercise.technique')}</h2>
+        {steps.length ? (
           <ol className="space-y-2.5">
-            {exercise.instructionStepsRu.map((step, index) => (
+            {steps.map((step, index) => (
               <li key={`${index}-${step.slice(0, 12)}`} className="flex gap-3">
                 <span className="mt-0.5 grid h-5 w-5 shrink-0 place-items-center rounded-full bg-panel-2 text-[10px] font-semibold text-brand">
                   {index + 1}
@@ -207,31 +211,13 @@ export function ExerciseDetailPage() {
           </ol>
         ) : (
           <p className="rounded-xl border border-dashed border-line px-3 py-4 text-xs text-quiet">
-            Инструкция пока не добавлена.
+            {t('exercise.noInstructions')}
           </p>
         )}
       </section>
 
       <p className="pb-2 text-[10px] leading-relaxed text-quiet/60">
-        Упражнение из открытого{' '}
-        <a
-          href="https://github.com/hasaneyldrm/exercises-dataset"
-          target="_blank"
-          rel="noreferrer"
-          className="underline underline-offset-2 hover:text-quiet"
-        >
-          exercises-dataset
-        </a>{' '}
-        (данные — MIT). Медиа: ©{' '}
-        <a
-          href="https://gymvisual.com/"
-          target="_blank"
-          rel="noreferrer"
-          className="underline underline-offset-2 hover:text-quiet"
-        >
-          Gym visual
-        </a>
-        .
+        {t('exercise.attribution')}
       </p>
     </div>
   );

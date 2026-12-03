@@ -33,10 +33,12 @@ import {
   formatWeight,
   workoutDurationMs,
 } from '../lib/utils';
+import { t, useI18n } from '../lib/i18n';
 
 export function WorkoutPage() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
+  const { t } = useI18n();
   const bundle = useWorkoutBundle(id);
 
   const [pickerOpen, setPickerOpen] = useState(false);
@@ -57,13 +59,13 @@ export function WorkoutPage() {
     setStartDraft(bundle.workout.startTime ?? '');
     setEndDraft(bundle.workout.endTime ?? '');
     setTimeOpen(Boolean(bundle.workout.startTime || bundle.workout.endTime));
-    // Синхронизируем черновики только при открытии другой тренировки, чтобы
-    // промежуточное сохранение не затирало то, что пользователь ещё вводит.
+    // Sync drafts only when another workout opens, so an intermediate save
+    // does not overwrite what the user is still typing.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [workoutId]);
 
   if (bundle === undefined) return <PageLoading />;
-  if (bundle === null) return <PageNotFound message="Тренировка не найдена" />;
+  if (bundle === null) return <PageNotFound message={t('workout.notFound')} />;
 
   const { workout, items } = bundle;
   const totalSets = items.reduce((sum, item) => sum + item.sets.length, 0);
@@ -141,14 +143,14 @@ export function WorkoutPage() {
         <div className="flex min-w-0 items-center gap-2">
           <Link
             to="/history"
-            aria-label="Назад"
+            aria-label={t('workout.back')}
             className="grid h-10 w-10 shrink-0 place-items-center rounded-xl text-quiet transition-colors hover:bg-ink/5 hover:text-ink"
           >
             <ChevronLeft size={20} />
           </Link>
           <div className="min-w-0">
             <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-quiet">
-              Тренировка
+              {t('workout.kicker')}
             </p>
             <h1 className="truncate text-lg font-semibold tracking-tight">
               {formatRelativeDay(dateKeyToTs(workout.date))}
@@ -157,14 +159,14 @@ export function WorkoutPage() {
         </div>
         <Button size="sm" variant="secondary" className="shrink-0" onClick={() => navigate('/history')}>
           <Check size={15} />
-          Готово
+          {t('workout.done')}
         </Button>
       </div>
 
       <section className="rounded-2xl border border-line bg-panel p-4">
         <div className="flex items-center justify-between gap-3">
           <p className="text-[11px] font-semibold uppercase tracking-wider text-quiet">
-            Дата и время
+            {t('workout.dateTime')}
           </p>
           {duration ? (
             <span className="text-[11px] font-medium text-quiet tnum">
@@ -179,36 +181,36 @@ export function WorkoutPage() {
           onBlur={() => {
             if (!dateDraft) setDateDraft(workout.date);
           }}
-          aria-label="Дата тренировки"
+          aria-label={t('home.dateLabel')}
           className="mt-2 h-11 rounded-xl border-border bg-secondary font-medium"
         />
         {timeOpen ? (
           <div className="mt-2 grid grid-cols-2 gap-2">
             <label className="block">
-              <span className="text-[11px] font-medium text-quiet">Начало</span>
+              <span className="text-[11px] font-medium text-quiet">{t('workout.start')}</span>
               <Input
                 type="time"
                 value={startDraft}
                 onChange={(event) => setStartDraft(event.target.value)}
                 onBlur={() => void saveSchedule()}
-                aria-label="Время начала"
+                aria-label={t('workout.startTime')}
                 className="mt-1 h-11 rounded-xl border-border bg-secondary"
               />
             </label>
             <label className="block">
-              <span className="text-[11px] font-medium text-quiet">Конец</span>
+              <span className="text-[11px] font-medium text-quiet">{t('workout.end')}</span>
               <Input
                 type="time"
                 value={endDraft}
                 onChange={(event) => setEndDraft(event.target.value)}
                 onBlur={() => void saveSchedule()}
-                aria-label="Время окончания"
+                aria-label={t('workout.endTime')}
                 className="mt-1 h-11 rounded-xl border-border bg-secondary"
               />
             </label>
             {invalidTime ? (
               <p className="col-span-2 text-[11px] font-medium text-danger">
-                Конец должен быть позже начала.
+                {t('workout.endAfterStart')}
               </p>
             ) : null}
             <button
@@ -217,7 +219,7 @@ export function WorkoutPage() {
               disabled={scheduleBusy}
               className="col-span-2 text-left text-[11px] font-medium text-quiet underline-offset-4 hover:text-ink hover:underline"
             >
-              Убрать время
+              {t('workout.removeTime')}
             </button>
           </div>
         ) : (
@@ -227,7 +229,7 @@ export function WorkoutPage() {
             className="mt-2 inline-flex items-center gap-1.5 text-xs font-medium text-quiet transition-colors hover:text-ink"
           >
             <Clock size={14} />
-            Добавить время
+            {t('workout.addTime')}
           </button>
         )}
       </section>
@@ -236,17 +238,17 @@ export function WorkoutPage() {
         <div className="grid grid-cols-3 divide-x divide-line/60">
           <div className="pr-3">
             <p className="text-lg font-semibold leading-none tracking-tight tnum">{items.length}</p>
-            <p className="mt-1 text-[10px] text-quiet">упражнений</p>
+            <p className="mt-1 text-[10px] text-quiet">{t('workout.exerciseLabel', { count: items.length })}</p>
           </div>
           <div className="px-3">
             <p className="text-lg font-semibold leading-none tracking-tight tnum">{totalSets}</p>
-            <p className="mt-1 text-[10px] text-quiet">подходов</p>
+            <p className="mt-1 text-[10px] text-quiet">{t('workout.setLabel', { count: totalSets })}</p>
           </div>
           <div className="pl-3">
             <p className="text-lg font-semibold leading-none tracking-tight tnum">
               {formatVolume(volume)}
             </p>
-            <p className="mt-1 text-[10px] text-quiet">объём</p>
+            <p className="mt-1 text-[10px] text-quiet">{t('workout.volumeLabel')}</p>
           </div>
         </div>
       </section>
@@ -260,7 +262,7 @@ export function WorkoutPage() {
           <span className="grid h-12 w-12 place-items-center rounded-2xl bg-brand/10 text-brand">
             <Plus size={22} />
           </span>
-          <span className="text-sm font-semibold">Добавь первое упражнение</span>
+          <span className="text-sm font-semibold">{t('workout.addFirstExercise')}</span>
         </button>
       ) : (
         <div className="space-y-3">
@@ -283,13 +285,13 @@ export function WorkoutPage() {
           onClick={() => setPickerOpen(true)}
         >
           <Plus size={18} />
-          Добавить упражнение
+          {t('workout.addExercise')}
         </Button>
       ) : null}
 
       <label className="block pt-1">
         <span className="mb-1.5 block text-[11px] font-semibold uppercase tracking-wider text-quiet">
-          Заметка
+          {t('workout.note')}
         </span>
         <Textarea
           value={note}
@@ -309,7 +311,7 @@ export function WorkoutPage() {
           onClick={() => setDeleteOpen(true)}
         >
           <Trash2 size={17} />
-          Удалить тренировку
+          {t('workout.delete')}
         </Button>
       </div>
 
@@ -318,9 +320,9 @@ export function WorkoutPage() {
       <ConfirmDialog
         open={deleteOpen}
         onClose={() => setDeleteOpen(false)}
-        title="Удалить тренировку?"
-        description="Тренировка, подходы и заметка будут удалены безвозвратно."
-        confirmLabel="Удалить"
+        title={t('workout.deleteTitle')}
+        description={t('workout.deleteDescription')}
+        confirmLabel={t('common.delete')}
         confirmVariant="danger"
         onConfirm={handleCancel}
       />
@@ -328,13 +330,15 @@ export function WorkoutPage() {
       <ConfirmDialog
         open={Boolean(removeTarget)}
         onClose={() => setRemoveTarget(null)}
-        title="Убрать упражнение?"
+        title={t('workout.removeExerciseTitle')}
         description={
           removeTarget
-            ? `«${exerciseDisplayName(removeTarget.exercise)}» и все его подходы удалятся из этой тренировки.`
+            ? t('workout.removeExerciseDescription', {
+                name: exerciseDisplayName(removeTarget.exercise),
+              })
             : undefined
         }
-        confirmLabel="Убрать"
+        confirmLabel={t('workout.remove')}
         confirmVariant="danger"
         onConfirm={handleRemoveExercise}
       />
@@ -343,7 +347,9 @@ export function WorkoutPage() {
 }
 
 function formatSet(set: WorkoutSet) {
-  return set.weight > 0 ? `${formatWeight(set.weight)} кг × ${set.reps}` : `Свой вес × ${set.reps}`;
+  return set.weight > 0
+    ? t('workout.setWeightReps', { weight: formatWeight(set.weight), reps: set.reps })
+    : t('workout.setBodyweightReps', { reps: set.reps });
 }
 
 interface WorkoutExerciseCardProps {
@@ -353,6 +359,7 @@ interface WorkoutExerciseCardProps {
 }
 
 function WorkoutExerciseCard({ workoutId, item, onRemove }: WorkoutExerciseCardProps) {
+  const { t } = useI18n();
   const lastHistorical = useLastSetForExercise(item.exercise.id);
   const lastInWorkout = item.sets.length ? item.sets[item.sets.length - 1] : null;
   const prefill = lastInWorkout ?? lastHistorical;
@@ -390,7 +397,7 @@ function WorkoutExerciseCard({ workoutId, item, onRemove }: WorkoutExerciseCardP
         <button
           type="button"
           onClick={onRemove}
-          aria-label="Убрать упражнение"
+          aria-label={t('workout.removeExerciseAria')}
           className="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-quiet/70 transition-colors hover:bg-danger/10 hover:text-danger"
         >
           <X size={15} />
@@ -424,8 +431,8 @@ function WorkoutExerciseCard({ workoutId, item, onRemove }: WorkoutExerciseCardP
               value={weight}
               onChange={setWeightOverride}
               step={2.5}
-              suffix="кг"
-              ariaLabel="вес"
+              suffix={t('units.kg')}
+              ariaLabel={t('workout.weight')}
             />
             <Stepper
               className="flex-1"
@@ -434,13 +441,13 @@ function WorkoutExerciseCard({ workoutId, item, onRemove }: WorkoutExerciseCardP
               step={1}
               min={1}
               max={100}
-              suffix="повт"
-              ariaLabel="повторения"
+              suffix={t('units.repsSuffix')}
+              ariaLabel={t('workout.reps')}
             />
           </div>
           <Button className="w-full" onClick={handleLog} disabled={saving}>
             <Check size={16} />
-            Записать подход
+            {t('workout.logSet')}
           </Button>
         </div>
       </div>
@@ -449,6 +456,7 @@ function WorkoutExerciseCard({ workoutId, item, onRemove }: WorkoutExerciseCardP
 }
 
 function SetEditor({ set, onDone }: { set: WorkoutSet; onDone: () => void }) {
+  const { t } = useI18n();
   const [weight, setWeight] = useState(set.weight);
   const [reps, setReps] = useState(set.reps);
   const [busy, setBusy] = useState(false);
@@ -481,8 +489,8 @@ function SetEditor({ set, onDone }: { set: WorkoutSet; onDone: () => void }) {
           value={weight}
           onChange={setWeight}
           step={2.5}
-          suffix="кг"
-          ariaLabel="вес"
+          suffix={t('units.kg')}
+          ariaLabel={t('workout.weight')}
         />
         <Stepper
           className="flex-1"
@@ -491,25 +499,25 @@ function SetEditor({ set, onDone }: { set: WorkoutSet; onDone: () => void }) {
           step={1}
           min={1}
           max={100}
-          suffix="повт"
-          ariaLabel="повторения"
+          suffix={t('units.repsSuffix')}
+          ariaLabel={t('workout.reps')}
         />
       </div>
       <div className="flex gap-2">
         <Button size="sm" className="flex-1" onClick={save} disabled={busy}>
           <Check size={15} />
-          Сохранить
+          {t('workout.save')}
         </Button>
         <Button
           size="sm"
           variant="destructive"
           onClick={remove}
           disabled={busy}
-          aria-label="Удалить подход"
+          aria-label={t('workout.deleteSet')}
         >
           <Trash2 size={15} />
         </Button>
-        <Button size="sm" variant="ghost" onClick={onDone} disabled={busy} aria-label="Отмена">
+        <Button size="sm" variant="ghost" onClick={onDone} disabled={busy} aria-label={t('workout.cancel')}>
           <X size={15} />
         </Button>
       </div>

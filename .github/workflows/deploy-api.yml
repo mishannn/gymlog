@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
     inputs:
       seed:
-        description: 'Перезалить каталог упражнений в D1'
+        description: 'Re-upload the exercise catalog to D1'
         type: boolean
         default: false
 
@@ -44,7 +44,7 @@ jobs:
 
       - run: npm test
 
-      # Миграции идемпотентны: применяются только новые файлы.
+      # Migrations are idempotent: only new files are applied.
       - name: Apply D1 migrations
         run: npx wrangler d1 migrations apply gymlog --remote
 
@@ -56,13 +56,13 @@ jobs:
         run: npm run seed:remote
 
       - name: Deploy Worker
-        # Cloudflare API иногда отдаёт 503 на загрузке версии; три попытки.
+        # The Cloudflare API sometimes returns 503 while uploading a version; three attempts.
         run: |
           for attempt in 1 2 3; do
             if npx wrangler deploy; then
               exit 0
             fi
-            echo "Попытка $attempt не удалась, повтор через $((attempt * 15)) с"
+            echo "Attempt $attempt failed, retrying in $((attempt * 15)) s"
             sleep $((attempt * 15))
           done
           exit 1

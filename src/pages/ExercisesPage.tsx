@@ -10,14 +10,16 @@ import {
   equipmentLabel,
 } from '../lib/labels';
 import type { Exercise } from '../lib/types';
-import { cn, plural } from '../lib/utils';
+import { cn } from '../lib/utils';
 import { ExerciseListItem } from '../components/ExerciseListItem';
 import { Input } from '@/components/ui/input';
 import { PageLoading } from '../components/ui/PageState';
+import { useI18n } from '../lib/i18n';
 
 const RESULT_LIMIT = 200;
 
 export function ExercisesPage() {
+  const { t, locale } = useI18n();
   const exercises = useAllExercises();
   const navigate = useNavigate();
   const [query, setQuery] = useState('');
@@ -30,9 +32,11 @@ export function ExercisesPage() {
     const ordered = EQUIPMENT_ORDER.filter((value) => present.has(value));
     const extra = [...present]
       .filter((value) => !(EQUIPMENT_ORDER as readonly string[]).includes(value))
-      .sort((a, b) => equipmentLabel(a).localeCompare(equipmentLabel(b)));
+      .sort((a, b) =>
+        equipmentLabel(a).localeCompare(equipmentLabel(b), locale === 'ru' ? 'ru' : 'en'),
+      );
     return [...ordered, ...extra];
-  }, [exercises]);
+  }, [exercises, locale]);
 
   const filtered = useMemo(() => {
     const normalized = query.trim().toLowerCase().replace(/ё/g, 'е');
@@ -59,19 +63,20 @@ export function ExercisesPage() {
 
   if (exercises === undefined) return <PageLoading />;
 
+  const tag = locale === 'ru' ? 'ru-RU' : 'en-US';
+
   return (
     <div className="space-y-4">
       <header className="flex items-start justify-between gap-3">
         <div>
           <p className="text-[13px] font-medium text-quiet tnum">
-            {exercises.length.toLocaleString('ru-RU')}{' '}
-            {plural(exercises.length, ['упражнение', 'упражнения', 'упражнений'])}
+            {t('common.exercises', { count: exercises.length })}
           </p>
-          <h1 className="mt-1 text-2xl font-semibold tracking-tight">Каталог</h1>
+          <h1 className="mt-1 text-2xl font-semibold tracking-tight">{t('catalog.title')}</h1>
         </div>
         <Link
           to="/manage"
-          aria-label="Управление упражнениями"
+          aria-label={t('catalog.manageAria')}
           className="grid h-10 w-10 place-items-center rounded-xl border border-line bg-panel-2 text-quiet transition-colors hover:text-ink"
         >
           <SlidersHorizontal size={17} />
@@ -86,7 +91,7 @@ export function ExercisesPage() {
         <Input
           value={query}
           onChange={(event) => setQuery(event.target.value)}
-          placeholder="Поиск по названию…"
+          placeholder={t('catalog.searchPlaceholder')}
           className="h-11 rounded-xl border-border bg-card pl-9"
         />
       </div>
@@ -102,7 +107,7 @@ export function ExercisesPage() {
               : 'border-line bg-panel-2 text-quiet hover:text-ink',
           )}
         >
-          Все
+          {t('catalog.all')}
         </button>
         {CATEGORY_ORDER.map((value) => (
           <button
@@ -123,8 +128,7 @@ export function ExercisesPage() {
 
       <div className="flex items-center justify-between gap-2">
         <span className="text-xs text-quiet tnum">
-          {filtered.length.toLocaleString('ru-RU')}{' '}
-          {plural(filtered.length, ['совпадение', 'совпадения', 'совпадений'])}
+          {t('common.matches', { count: filtered.length })}
         </span>
         <div className="relative w-44">
           <select
@@ -132,7 +136,7 @@ export function ExercisesPage() {
             onChange={(event) => setEquipment(event.target.value)}
             className="h-9 w-full appearance-none rounded-lg border border-line bg-panel-2 px-3 pr-8 text-xs text-ink outline-none focus:border-line-strong"
           >
-            <option value="all">Любой снаряд</option>
+            <option value="all">{t('catalog.anyEquipment')}</option>
             {equipmentOptions.map((value) => (
               <option key={value} value={value}>
                 {equipmentLabel(value)}
@@ -159,7 +163,7 @@ export function ExercisesPage() {
                   <button
                     type="button"
                     onClick={() => handleQuickAdd(exercise)}
-                    aria-label="Новая тренировка с упражнением"
+                    aria-label={t('catalog.addToWorkoutAria')}
                     disabled={Boolean(addingId)}
                     className="grid h-9 w-9 place-items-center rounded-lg border border-line bg-panel-2 text-quiet transition-colors hover:text-ink disabled:opacity-40"
                   >
@@ -175,14 +179,15 @@ export function ExercisesPage() {
           })}
         </div>
       ) : (
-        <p className="px-2 py-12 text-center text-sm text-quiet">
-          Ничего не нашлось. Попробуй другое название или фильтр.
-        </p>
+        <p className="px-2 py-12 text-center text-sm text-quiet">{t('catalog.nothingFound')}</p>
       )}
 
       {filtered.length > RESULT_LIMIT ? (
         <p className="px-2 text-center text-[11px] text-quiet">
-          Показаны первые {RESULT_LIMIT} из {filtered.length.toLocaleString('ru-RU')}. Уточни поиск.
+          {t('catalog.limit', {
+            limit: RESULT_LIMIT,
+            total: filtered.length.toLocaleString(tag),
+          })}
         </p>
       ) : null}
     </div>

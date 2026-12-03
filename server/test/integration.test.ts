@@ -545,7 +545,7 @@ describe("MCP vocabulary and reads", () => {
     const first = await tool(userAToken, "log_workout", {
       request_id: "test-log-1",
       date: "2026-11-30",
-      note: "первая",
+      note: "first",
       exercises: [
         {
           exercise: "Жим штанги лёжа",
@@ -562,7 +562,7 @@ describe("MCP vocabulary and reads", () => {
     const second = await tool(userAToken, "log_workout", {
       request_id: "test-log-1",
       date: "2026-11-30",
-      note: "первая",
+      note: "first",
       exercises: [{ exercise: "Жим штанги лёжа", sets: [{ weight: 80, reps: 5 }] }],
     });
     expect(second.duplicate).toBe(true);
@@ -604,7 +604,7 @@ describe("MCP vocabulary and reads", () => {
 });
 
 describe("negative MCP cases", () => {
-  it("asks for clarification instead of guessing on «Жим»", async () => {
+  it("asks for clarification instead of guessing on an ambiguous name", async () => {
     const result = await tool(userAToken, "log_workout", {
       request_id: "ambiguous-1",
       exercises: [{ exercise: "Жим", sets: [{ weight: 50, reps: 5 }] }],

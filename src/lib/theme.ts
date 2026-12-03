@@ -17,7 +17,7 @@ function readChoice(): ThemeChoice {
     const value = localStorage.getItem(STORAGE_KEY);
     if (isThemeChoice(value)) return value;
   } catch {
-    /* приватный режим браузера — просто берём светлую */
+    /* private browsing — fall back to light */
   }
   return 'light';
 }
@@ -29,7 +29,7 @@ function prefersDark(): boolean {
   return window.matchMedia('(prefers-color-scheme: dark)').matches;
 }
 
-/** Фактическая тема для выбранного режима: «system» раскрывается в light/dark. */
+/** Effective theme for a choice: "system" resolves to light/dark. */
 export function resolveTheme(value: ThemeChoice = choice): ResolvedTheme {
   if (value === 'dark') return 'dark';
   if (value === 'system') return prefersDark() ? 'dark' : 'light';
@@ -57,7 +57,7 @@ export function setTheme(next: ThemeChoice) {
   try {
     localStorage.setItem(STORAGE_KEY, next);
   } catch {
-    /* без localStorage тема живёт до перезагрузки */
+    /* without localStorage the theme lasts until reload */
   }
   applyTheme();
   notify();
@@ -70,18 +70,18 @@ function subscribe(listener: () => void) {
   };
 }
 
-/** Реактивный доступ к выбору темы для UI. */
+/** Reactive theme choice for the UI. */
 export function useTheme(): [ThemeChoice, (next: ThemeChoice) => void] {
   const value = useSyncExternalStore(subscribe, getTheme);
   return [value, setTheme];
 }
 
-// Инициализация: boot-скрипт в index.html уже поставил класс до первого
-// кадра, здесь лишь доводим meta theme-color до актуального значения.
+// Initialization: the boot script in index.html already set the class before
+// the first frame; here we only bring meta theme-color up to date.
 if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   applyTheme();
   window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
-    // Режим «как в системе» реагирует на смену системной темы на лету.
+    // System mode reacts to system theme changes on the fly.
     if (choice === 'system') {
       applyTheme();
       notify();

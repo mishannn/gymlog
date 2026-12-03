@@ -3,9 +3,10 @@ import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { ResponsiveSheet } from '@/components/ui/responsive-sheet';
 import { saveProfile } from '../lib/profile';
-import { EXPERIENCE_LABELS, MODE_LABELS } from '../lib/training';
+import { experienceLabel, modeLabel } from '../lib/training';
 import type { ExperienceLevel, TrainingMode, UserProfile } from '../lib/types';
 import { cn } from '../lib/utils';
+import { useI18n } from '../lib/i18n';
 
 interface ProfileSheetProps {
   open: boolean;
@@ -13,20 +14,10 @@ interface ProfileSheetProps {
   profile: UserProfile;
 }
 
-const EXPERIENCE_HINTS: Record<ExperienceLevel, string> = {
-  beginner: 'до года',
-  intermediate: '1–3 года',
-  advanced: '3+ года',
-};
-
-const MODE_HINTS: Record<TrainingMode, string> = {
-  growth: 'фокус — максимум, остальным — база',
-  maintain: 'всем — сохранить мышцы',
-};
-
 const DAYS = [2, 3, 4, 5, 6];
 
 export function ProfileSheet({ open, onClose, profile }: ProfileSheetProps) {
+  const { t } = useI18n();
   const [experience, setExperience] = useState<ExperienceLevel>('intermediate');
   const [mode, setMode] = useState<TrainingMode>('growth');
   const [daysPerWeek, setDaysPerWeek] = useState(4);
@@ -48,10 +39,10 @@ export function ProfileSheet({ open, onClose, profile }: ProfileSheetProps) {
         mode,
         daysPerWeek,
       });
-      toast.success('Параметры сохранены.');
+      toast.success(t('profile.saved'));
       onClose();
     } catch (reason) {
-      toast.error(reason instanceof Error ? reason.message : 'Не удалось сохранить параметры.');
+      toast.error(reason instanceof Error ? reason.message : t('profile.saveError'));
     } finally {
       setSaving(false);
     }
@@ -61,24 +52,23 @@ export function ProfileSheet({ open, onClose, profile }: ProfileSheetProps) {
     <ResponsiveSheet
       open={open}
       onClose={onClose}
-      title="Мои параметры"
-      subtitle="Только твой дневник и настройки: объём, восстановление и динамика — без внешних нормативов."
+      title={t('profile.title')}
+      subtitle={t('profile.subtitle')}
       footer={
         <Button className="w-full" size="lg" onClick={save} disabled={saving}>
-          {saving ? 'Сохраняю…' : 'Сохранить параметры'}
+          {saving ? t('profile.saving') : t('profile.save')}
         </Button>
       }
     >
       <div className="space-y-4 p-5">
         <div className="rounded-xl border border-line bg-panel-2/60 px-3 py-2.5 text-[11px] leading-relaxed text-quiet">
-          Помощник не сравнивает тебя с таблицами силы. Он смотрит на подходы, повторения,
-          прогресс и время восстановления.
+          {t('profile.intro')}
         </div>
 
         <fieldset>
-          <legend className="text-xs font-semibold text-ink">Опыт тренировок</legend>
+          <legend className="text-xs font-semibold text-ink">{t('profile.experience')}</legend>
           <div className="mt-1.5 grid grid-cols-3 gap-1.5 rounded-xl border border-line bg-panel-2 p-1">
-            {(Object.keys(EXPERIENCE_LABELS) as ExperienceLevel[]).map((value) => {
+            {(['beginner', 'intermediate', 'advanced'] as ExperienceLevel[]).map((value) => {
               const active = experience === value;
               return (
                 <button
@@ -91,14 +81,14 @@ export function ProfileSheet({ open, onClose, profile }: ProfileSheetProps) {
                     active ? 'bg-brand text-brand-ink' : 'text-quiet hover:text-ink',
                   )}
                 >
-                  <span className="block text-xs font-semibold">{EXPERIENCE_LABELS[value]}</span>
+                  <span className="block text-xs font-semibold">{experienceLabel(value)}</span>
                   <span
                     className={cn(
                       'mt-0.5 block text-[10px]',
                       active ? 'text-brand-ink/70' : 'text-quiet',
                     )}
                   >
-                    {EXPERIENCE_HINTS[value]}
+                    {t(`profile.experience.${value}Hint` as const)}
                   </span>
                 </button>
               );
@@ -107,9 +97,9 @@ export function ProfileSheet({ open, onClose, profile }: ProfileSheetProps) {
         </fieldset>
 
         <fieldset>
-          <legend className="text-xs font-semibold text-ink">Режим</legend>
+          <legend className="text-xs font-semibold text-ink">{t('profile.mode')}</legend>
           <div className="mt-1.5 grid grid-cols-2 gap-1.5 rounded-xl border border-line bg-panel-2 p-1">
-            {(Object.keys(MODE_LABELS) as TrainingMode[]).map((value) => {
+            {(['growth', 'maintain'] as TrainingMode[]).map((value) => {
               const active = mode === value;
               return (
                 <button
@@ -122,26 +112,26 @@ export function ProfileSheet({ open, onClose, profile }: ProfileSheetProps) {
                     active ? 'bg-brand text-brand-ink' : 'text-quiet hover:text-ink',
                   )}
                 >
-                  <span className="block text-xs font-semibold">{MODE_LABELS[value]}</span>
+                  <span className="block text-xs font-semibold">{modeLabel(value)}</span>
                   <span
                     className={cn(
                       'mt-0.5 block text-[10px]',
                       active ? 'text-brand-ink/70' : 'text-quiet',
                     )}
                   >
-                    {MODE_HINTS[value]}
+                    {t(`profile.mode.${value}Hint` as const)}
                   </span>
                 </button>
               );
             })}
           </div>
           <p className="mt-1.5 text-[11px] leading-relaxed text-quiet">
-            Жиросжигание не нужно выбирать отдельно: для сохранения мышц подходит поддержание.
+            {t('profile.modeHint')}
           </p>
         </fieldset>
 
         <fieldset>
-          <legend className="text-xs font-semibold text-ink">Тренировок в неделю</legend>
+          <legend className="text-xs font-semibold text-ink">{t('profile.days')}</legend>
           <div className="mt-1.5 grid grid-cols-5 gap-1.5">
             {DAYS.map((value) => {
               const active = daysPerWeek === value;
@@ -164,7 +154,7 @@ export function ProfileSheet({ open, onClose, profile }: ProfileSheetProps) {
             })}
           </div>
           <p className="mt-1.5 text-[11px] leading-relaxed text-quiet">
-            От этого зависит недельный бюджет подходов и цели для фокусных групп.
+            {t('profile.daysHint')}
           </p>
         </fieldset>
       </div>

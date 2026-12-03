@@ -47,11 +47,11 @@ function isPublicHttpsUrl(value: string) {
 
 const redirectUriString = z
   .string()
-  .refine(isAllowedRedirectUri, "Нужен https:// или loopback http:// без credentials и fragment");
+  .refine(isAllowedRedirectUri, "Expected https:// or loopback http:// without credentials or a fragment");
 
 const publicHttpsUrl = z
   .string()
-  .refine(isPublicHttpsUrl, "Нужен публичный https URL без credentials и fragment");
+  .refine(isPublicHttpsUrl, "Expected a public https URL without credentials or a fragment");
 
 const createUserSchema = z.object({
   email: z.string().email(),
@@ -109,9 +109,9 @@ function publicUser(row: {
 
 async function adminOnly(c: Context<AppBindings>, next: Next) {
   const session = await getAuth(c.env).api.getSession({ headers: c.req.raw.headers });
-  if (!session) return jsonError(c, 401, "UNAUTHORIZED", "Нужна сессия.");
+  if (!session) return jsonError(c, 401, "UNAUTHORIZED", "A session is required.");
   if ((session.user as { role?: string }).role !== "admin") {
-    return jsonError(c, 403, "FORBIDDEN", "Нужна роль admin.");
+    return jsonError(c, 403, "FORBIDDEN", "The admin role is required.");
   }
   await next();
 }
@@ -125,16 +125,16 @@ for (const path of ["/users", "/users/*", "/seed-exercises", "/oauth-clients"]) 
 adminRoutes.post("/bootstrap", async (c) => {
   const expected = c.env.ADMIN_BOOTSTRAP_TOKEN ?? "";
   if (!expected) {
-    return jsonError(c, 500, "NOT_CONFIGURED", "ADMIN_BOOTSTRAP_TOKEN не задан.");
+    return jsonError(c, 500, "NOT_CONFIGURED", "ADMIN_BOOTSTRAP_TOKEN is not set.");
   }
   if (!safeEqual(c.req.header("X-Bootstrap-Token") ?? "", expected)) {
-    return jsonError(c, 403, "FORBIDDEN", "Неверный bootstrap-токен.");
+    return jsonError(c, 403, "FORBIDDEN", "Invalid bootstrap token.");
   }
 
   const db = createDb(c.env.DB);
   const rows = await db.select({ value: count() }).from(user);
   if (Number(rows[0]?.value ?? 0) > 0) {
-    return jsonError(c, 409, "ALREADY_BOOTSTRAPPED", "Пользователи уже есть.");
+    return jsonError(c, 409, "ALREADY_BOOTSTRAPPED", "Users already exist.");
   }
 
   const body = createUserSchema.parse({ ...(await c.req.json()), role: "admin" });
@@ -188,7 +188,7 @@ adminRoutes.patch("/users/:id", async (c) => {
   }
 
   const rows = await createDb(c.env.DB).select().from(user).where(eq(user.id, id)).limit(1);
-  if (!rows[0]) return jsonError(c, 404, "NOT_FOUND", "Пользователь не найден.");
+  if (!rows[0]) return jsonError(c, 404, "NOT_FOUND", "User not found.");
   return c.json({ ok: true, user: publicUser(rows[0]) });
 });
 
@@ -201,7 +201,7 @@ adminRoutes.post("/seed-exercises", async (c) => {
   } else if (parsed.url) {
     const response = await fetch(parsed.url, { redirect: "manual" });
     if (response.status >= 300 && response.status < 400) {
-      return jsonError(c, 502, "FETCH_FAILED", "Редиректы при импорте запрещены.");
+      return jsonError(c, 502, "FETCH_FAILED", "Redirects are not allowed during import.");
     }
     if (!response.ok) {
       return jsonError(c, 502, "FETCH_FAILED", `HTTP ${response.status}`);
@@ -214,11 +214,11 @@ adminRoutes.post("/seed-exercises", async (c) => {
       c,
       400,
       "INVALID_INPUT",
-      "Передай exercises или url. Для полного каталога используй npm run seed.",
+      "Pass exercises or url. Use npm run seed for the full catalog.",
     );
   }
   if (!Array.isArray(dataset) || dataset.length === 0 || dataset.length > 5000) {
-    return jsonError(c, 400, "INVALID_INPUT", "Некорректный каталог.");
+    return jsonError(c, 400, "INVALID_INPUT", "Invalid catalog.");
   }
 
   const stats = await seedDataset(createDb(c.env.DB), dataset);

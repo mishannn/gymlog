@@ -22,7 +22,7 @@ export interface UserProfile {
   mode: TrainingMode;
   daysPerWeek: number;
   focusGroups: MuscleGroupId[];
-  /** Пользователь сохранял параметры вручную. */
+  /** The user saved the parameters manually. */
   configured: boolean;
   updatedAt: number;
 }
@@ -39,6 +39,7 @@ export interface Exercise {
   target: string;
   muscleGroup?: string;
   secondaryMuscles: string[];
+  instructionStepsEn: string[];
   instructionStepsRu: string[];
   imagePath?: string;
   gifPath?: string;
@@ -51,11 +52,11 @@ export interface Exercise {
 
 export interface Workout {
   id: string;
-  /** Локальная дата тренировки в формате YYYY-MM-DD. */
+  /** Local workout date in YYYY-MM-DD format. */
   date: string;
-  /** Необязательное время начала в формате HH:mm. */
+  /** Optional start time in HH:mm format. */
   startTime?: string;
-  /** Необязательное время окончания в формате HH:mm. */
+  /** Optional end time in HH:mm format. */
   endTime?: string;
   note?: string;
   createdAt: number;

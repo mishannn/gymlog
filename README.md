@@ -1,130 +1,132 @@
 # Gymlog
 
-Дневник тренировок: упражнения, подходы, вес и повторения, история, личные рекорды и прогресс. **Приложение:** https://mishannn.github.io/gymlog/
+Workout diary: exercises, sets, weight and reps, history, personal records and progress. **App:** https://mishannn.github.io/gymlog/
 
-## Краткое описание продукта
+## Product overview
 
-Gymlog помогает записывать силовые тренировки без лишних шагов: выбрали дату, добавили упражнения и подходы — приложение посчитало объём, показало историю и рекорды. Записи ведутся в браузере, поэтому дневник открывается и заполняется офлайн, а данные остаются на устройстве.
+Gymlog makes it easy to log strength workouts without extra steps: pick a date, add exercises and sets, and the app calculates volume, then shows history and records. Entries live in the browser, so the diary opens and works offline, and the data stays on the device.
 
-Приложение подходит тем, кто ходит в зал с телефоном и хочет видеть прогресс по упражнениям, а не вести таблицу вручную. Каталог на 1 324 упражнения с техникой и GIF помогает быстро найти нужное движение, тренер подсказывает распределение нагрузки, а CSV позволяет перенести старую историю.
+The app is for people who bring their phone to the gym and want to see progress per exercise instead of keeping a spreadsheet. A catalog of 1,324 exercises with instructions and GIFs helps you find the right movement quickly; the coach suggests how to distribute training load, and CSV lets you bring over an old history.
 
-Сервер не обязателен. Без него Gymlog работает как локальный дневник. Если нужна синхронизация между устройствами или доступ из Claude/ChatGPT через MCP, подключается отдельный backend на Cloudflare Workers: он хранит копию дневника и не заменяет локальные данные.
+The server is optional. Without it, Gymlog works as a local diary. If you need sync between devices or access from Claude/ChatGPT through MCP, add the separate backend on Cloudflare Workers: it stores a copy of the diary and never replaces local data.
 
-## Возможности
+## Features
 
-- **Быстрая запись тренировки.** Дата, необязательное время начала и конца, заметка, упражнения и подходы с весом и повторениями. Запись можно открыть и исправить позже.
-- **Каталог на 1 324 упражнения.** Поиск на русском и английском, фильтры по группе мышц и снаряду, GIF-анимация и пошаговая инструкция. Русские названия подобраны как в зале: «жим лёжа», «румынская тяга», «разгибание на трицепс».
-- **История по месяцам.** Каждая тренировка с датой, временем и итогами; из истории можно вернуться к записи и отредактировать её.
-- **Прогресс и личные рекорды.** По каждому упражнению виден лучший результат и график по тренировкам. Для упражнений с весом рекорд считается по максимальному весу, для упражнений с собственным весом — по повторениям.
-- **Тренер.** Оценка нагрузки по 11 группам мышц за последние 28 дней, режимы «Рост» и «Поддержание», до трёх фокусных групп и советы по объёму, весу и восстановлению.
-- **CSV-импорт и экспорт.** Выгрузка всей истории и импорт из другого приложения: сопоставление колонок, поиск упражнений с превью и проверка перед добавлением.
-- **Свои упражнения.** Можно добавить личное упражнение или скрыть ненужное из датасета.
-- **Демо-история.** В настройках включаются 8 тренировок за 4 недели, чтобы сразу посмотреть статистику и графики.
-- **Синхронизация и MCP.** Вход через OAuth, копия тренировок в Cloudflare D1 и доступ к тому же дневнику из Claude/ChatGPT через MCP.
-- **Темы и мобильный интерфейс.** Светлая, тёмная и системная тема; на телефоне — нижняя навигация, на десктопе — сайдбар; крупные элементы управления под использование в зале.
+- **Fast workout logging.** Date, optional start and end times, a note, exercises and sets with weight and reps. An entry can be opened and edited later.
+- **Catalog of 1,324 exercises.** Search in Russian and English, filters by muscle group and equipment, GIF animations and step-by-step instructions. Russian names follow gym usage (the Russian equivalents of "bench press", "Romanian deadlift" and "triceps pushdown").
+- **History by month.** Every workout with its date, time and totals; you can jump back from history to view or edit an entry.
+- **Progress and personal records.** Each exercise shows its best result and a chart across workouts. For weighted exercises the record is the heaviest weight lifted; for bodyweight exercises it is the highest number of reps.
+- **Coach.** Load estimate across 11 muscle groups over the last 28 days, "Growth" and "Maintain" modes, up to three focus groups, and advice on volume, weight and recovery.
+- **CSV import and export.** Export the full history and import from another app: column mapping, exercise search with previews, and a review step before adding.
+- **Custom exercises.** Add a personal exercise or hide an unwanted one from the dataset.
+- **Demo history.** Settings can enable 8 workouts over 4 weeks so you can explore statistics and charts right away.
+- **Sync and MCP.** OAuth sign-in, a copy of workouts in Cloudflare D1, and access to the same diary from Claude/ChatGPT through MCP.
+- **Languages, themes and mobile UI.** English and Russian UI. By default the app follows the system language and falls back to English; a manual choice is saved in the browser. Light, dark and system themes; bottom navigation on phones, a sidebar on desktop; large controls made for use at the gym.
 
-## Скриншоты
+## Screenshots
 
-<img src="docs/screenshots/light-home.png" alt="Главная страница Gymlog" width="720">
+<img src="docs/screenshots/light-home.png" alt="Gymlog home page" width="720">
 
-*Главная: последние тренировки и быстрый переход к записи.*
+*Home: recent workouts and a quick shortcut to logging.*
 
-<img src="docs/screenshots/light-workout.png" alt="Экран тренировки" width="720">
+<img src="docs/screenshots/light-workout.png" alt="Workout screen" width="720">
 
-*Тренировка: упражнения, подходы, вес и повторения.*
+*Workout: exercises, sets, weight and reps.*
 
-<img src="docs/screenshots/light-settings.png" alt="Настройки Gymlog" width="720">
+<img src="docs/screenshots/light-settings.png" alt="Gymlog settings" width="720">
 
-*Настройки: тема, адрес сервера, синхронизация и данные.*
+*Settings: theme, server address, sync and data.*
 
-<img src="docs/screenshots/dark-home.png" alt="Главная страница в тёмной теме" width="720">
+<img src="docs/screenshots/dark-home.png" alt="Home page in the dark theme" width="720">
 
-*Главная в тёмной теме.*
+*Home in the dark theme.*
 
-Тема переключается: **Светлая** / **Тёмная** / **Как в системе**. По умолчанию — светлая.
+The theme can be switched: **Light** / **Dark** / **System**. The default is light.
+
+The language can be switched in **Settings → Language**: **System** / **English** / **Russian**. The default is the system language; if it is neither English nor Russian, English is used. A manual choice is saved in this browser.
 
 ## MCP
 
-MCP-сервер даёт Claude, ChatGPT и другим MCP-клиентам доступ к тому же дневнику, который синхронизируется с приложением. Можно не переключаться в браузер:
+The MCP server gives Claude, ChatGPT and other MCP clients access to the same diary that syncs with the app. You do not have to switch to the browser:
 
-- «Запиши сегодня жим лёжа 80 × 8, 80 × 8 и 77,5 × 7».
-- «Добавь к тренировке от 1 декабря подтягивания 3 подхода по 10».
-- «Что было на этой неделе и сколько подходов пришлось на спину?».
-- «Покажи историю приседаний и мой рекорд».
-- «Найди упражнения на трицепс с гантелями».
-- «Удали тренировку от 12 ноября» — агент сначала покажет превью и попросит подтверждение.
+- "Log today's bench press 80 × 8, 80 × 8 and 77.5 × 7."
+- "Add 3 sets of 10 pull-ups to the December 1 workout."
+- "What did I do this week, and how many sets went to my back?"
+- "Show my squat history and my record."
+- "Find dumbbell exercises for triceps."
+- "Delete the November 12 workout" — the agent first shows a preview and asks for confirmation.
 
-### Подключение
+### Connecting
 
-1. **Адрес MCP-сервера:** `https://gymlog-api.bxedi.workers.dev/mcp`.
-2. **Вход.** OAuth 2.1, Authorization Code + PKCE. Нужны scopes `gymlog:read` и `gymlog:write`; `offline_access` даёт refresh-токен, чтобы не входить заново после истечения access-токена. Access-токен живёт 1 час.
+1. **MCP server URL:** `https://gymlog-api.bxedi.workers.dev/mcp`.
+2. **Sign-in.** OAuth 2.1, Authorization Code + PKCE. The `gymlog:read` and `gymlog:write` scopes are required; `offline_access` issues a refresh token so you do not have to sign in again when the access token expires. An access token lives for 1 hour.
 3. **Claude Code:**
    ```bash
    claude mcp add --transport http gymlog https://gymlog-api.bxedi.workers.dev/mcp
    ```
-   После добавления пройдите вход по предложенной ссылке.
-4. **Claude.ai и ChatGPT.** Динамической регистрации клиентов нет. Если коннектор поддерживает CIMD, достаточно указать URL. Клиентам с фиксированным callback нужен `client_id`: его заводит админ через `POST /admin/oauth-clients` (см. [server/README.md](server/README.md#администратор-и-oauth-клиенты)), после чего адрес и `client_id` указываются в настройках коннектора.
+   After adding it, sign in through the link the client provides.
+4. **Claude.ai and ChatGPT.** Dynamic client registration is not available. If the connector supports CIMD, entering the URL is enough. Clients with a fixed callback need a `client_id`: an admin creates one through `POST /admin/oauth-clients` (see [server/README.md](server/README.md#administrator-and-oauth-clients)), after which the URL and `client_id` are entered in the connector settings.
 
-### Инструменты
+### Tools
 
-Агент получает только операции дневника, без доступа к чужим данным:
+The agent gets only diary operations, with no access to other users' data:
 
-- чтение: `get_context`, `get_workout`, `list_workouts`, `get_exercise_history`, `get_week_summary`;
-- каталог: `get_exercise_facets`, `list_muscle_groups`, `list_equipment`, `list_exercise_categories`, `search_exercises`, `get_exercise`;
-- запись: `log_workout`, `append_sets`, `update_set`, `delete_set`, `create_custom_exercise`, `set_profile`;
-- удаление и отмена: `delete_workout`, `undo_last_change`.
+- read: `get_context`, `get_workout`, `list_workouts`, `get_exercise_history`, `get_week_summary`;
+- catalog: `get_exercise_facets`, `list_muscle_groups`, `list_equipment`, `list_exercise_categories`, `search_exercises`, `get_exercise`;
+- write: `log_workout`, `append_sets`, `update_set`, `delete_set`, `create_custom_exercise`, `set_profile`;
+- deletion and undo: `delete_workout`, `undo_last_change`.
 
-### Безопасность
+### Security
 
-- `delete_workout` работает в два шага: без `confirm_token` возвращает превью и одноразовый токен на 5 минут, а удаляет только по этому токену. Случайное «удали» не сработает без подтверждения.
-- `undo_last_change` отменяет последнее изменение, сделанное через MCP.
-- Все операции привязаны к пользователю из OAuth-токена. Сервер проверяет владельца тренировки и подхода до записи; чужие ID отклоняют запрос целиком.
+- `delete_workout` works in two steps: without a `confirm_token` it returns a preview and a one-time token valid for 5 minutes, and it deletes only with that token. An accidental "delete" does nothing without confirmation.
+- `undo_last_change` reverts the last change made through MCP.
+- Every operation is tied to the user from the OAuth token. Before writing, the server checks the owner of the workout and set; a foreign ID rejects the whole request.
 
-## Детали по тренировкам
+## Workout details
 
-**Тренировка.** Хранится с датой в формате `YYYY-MM-DD`, необязательными временем начала и конца (`HH:mm`) и заметкой. Внутри — упорядоченный список упражнений, у каждого свои подходы. Подход — это вес в килограммах и число повторений. Тренировку можно создать вручную, открыть из истории и отредактировать.
+**Workout.** Stored with a `YYYY-MM-DD` date, optional start and end times (`HH:mm`) and a note. Inside is an ordered list of exercises, each with its own sets. A set is a weight in kilograms and a number of reps. A workout can be created manually, opened from history and edited.
 
-**История.** Тренировки сгруппированы по месяцам. В списке сразу видны дата, необязательный интервал времени и итоги; запись открывается для просмотра и правки.
+**History.** Workouts are grouped by month. The list shows the date, the optional time range and totals at a glance; an entry opens for viewing and editing.
 
-**Личные рекорды.** Для упражнения с весом рекорд — максимальный поднятый вес, для упражнения с собственным весом — максимальное число повторений. Рядом с рекордом строится график прогресса по тренировкам.
+**Personal records.** For a weighted exercise the record is the maximum weight lifted; for a bodyweight exercise it is the maximum number of reps. A progress chart across workouts is shown next to the record.
 
-**Тренер.** Считает нагрузку по 11 группам мышц за 28 дней и учитывает настройки профиля: режим, опыт, число тренировок в неделю и фокусные группы. В режиме «Рост» фокусные группы получают максимум объёма, остальные — базовый; в «Поддержании» объём сохраняющий. Список групп отсортирован по приоритету: сверху те, кому сейчас нужнее нагрузка.
+**Coach.** Calculates load across 11 muscle groups over 28 days and takes profile settings into account: mode, experience, workouts per week and focus groups. In "Growth" mode focus groups get the maximum volume and the rest get a base volume; in "Maintain" mode volume is maintenance-level. The group list is sorted by priority: the groups that need load most come first.
 
-**Офлайн и IndexedDB.** Источник данных для интерфейса — Dexie поверх IndexedDB. Каталог упражнений лежит в `public/data/exercises.json` и импортируется при первом открытии; после этого интернет для дневника не нужен. Медиа (превью и GIF) подгружаются с CDN jsDelivr по мере просмотра.
+**Offline and IndexedDB.** The interface reads data from Dexie on top of IndexedDB. The exercise catalog lives in `public/data/exercises.json` and is imported on first open; after that the diary needs no internet. Media (previews and GIFs) load from the jsDelivr CDN as you browse.
 
-**CSV.** Экспорт выгружает все тренировки: одна строка — один подход, с датой, временем, упражнением, весом, повторениями, заметкой и техническими ID для точного обратного импорта. Файл в UTF-8 с BOM и разделителем `;` открывается в Excel без настройки. Импорт идёт в три шага: сопоставление колонок, сопоставление названий упражнений (поиск с превью и ручной выбор) и проверка перед добавлением. Поддерживаются даты, время, числа с запятой, кодировка Windows-1251 и выгрузки других приложений; строки с ошибками показываются отдельно.
+**CSV.** Export writes all workouts: one row per set, with date, time, exercise, weight, reps, note and technical IDs for an exact re-import. The UTF-8 file with a BOM and `;` separator opens in Excel without configuration. Import has three steps: column mapping, exercise-name matching (search with previews and manual choice) and a review before adding. Dates, times, decimal numbers with commas, Windows-1251 encoding and exports from other apps are supported; rows with errors are shown separately.
 
-**Синхронизация.** После входа приложение отправляет полный набор тренировок, и сервер объединяет его с уже сохранёнными данными по ID — без диалогов конфликтов. Если тренировка или подход удалены, сервер помечает их `deletedAt` (soft delete): удалённое не возвращается со старой копии другого устройства и не показывается через MCP. До записи сервер проверяет владельца: чужой ID тренировки или подхода отклоняет весь запрос, а не создаёт частичные данные. Локальные тренировки при этом остаются в Dexie, сервер хранит копию.
+**Sync.** After sign-in the app sends the full set of workouts, and the server merges it with the data it already has by ID, without conflict dialogs. If a workout or set was deleted, the server marks it `deletedAt` (soft delete): deleted items do not come back from another device's stale copy and are not shown through MCP. Before writing, the server checks ownership: a workout or set ID belonging to someone else rejects the entire request instead of creating partial data. Local workouts stay in Dexie; the server keeps a copy.
 
-## Установка у себя
+## Self-hosting
 
 ### UI
 
-Нужны Node.js 22+ и npm.
+You need Node.js 22+ and npm.
 
 ```bash
 npm install
 npm run dev
 ```
 
-Разработка открывается на `http://localhost:5173/` в корне. Продакшен-сборка:
+The dev server serves the app from the root at `http://localhost:5173/`. Production build:
 
 ```bash
 npm run build
 npm run preview
 ```
 
-`npm run build` выполняет проверку типов и собирает `dist/`. Прод-сборка использует базовый путь `/gymlog/` (так её раздаёт GitHub Pages), поэтому `npm run preview` открывается на `http://localhost:4173/gymlog/`. Если раздаёте приложение из корня домена, измените `base` в `vite.config.ts`. Для статического хостинга загрузите содержимое `dist/` и настройте SPA-fallback на `index.html`; на GitHub Pages сборка копирует `index.html` в `404.html`.
+`npm run build` runs type checking and builds `dist/`. The production build uses the `/gymlog/` base path (that is how GitHub Pages serves it), so `npm run preview` opens at `http://localhost:4173/gymlog/`. If you serve the app from a domain root, change `base` in `vite.config.ts`. For static hosting, upload the contents of `dist/` and configure an SPA fallback to `index.html`; on GitHub Pages the build copies `index.html` to `404.html`.
 
-Переменные сборки:
+Build variables:
 
-| Переменная | Назначение |
+| Variable | Purpose |
 | --- | --- |
-| `VITE_API_URL` | Адрес API по умолчанию. Если не задан, прод-сборка стартует в локальном режиме, пока адрес не указан в настройках. |
-| `VITE_OAUTH_CLIENT_ID` | Публичный OAuth `client_id` приложения. По умолчанию `gymlog-spa`. |
-| `VITE_SYNC_ENABLED` | `false` полностью выключает синхронизацию и OAuth в сборке. |
+| `VITE_API_URL` | Default API URL. If unset, the production build starts in local mode until an address is entered in settings. |
+| `VITE_OAUTH_CLIENT_ID` | Public OAuth `client_id` of the app. Defaults to `gymlog-spa`. |
+| `VITE_SYNC_ENABLED` | `false` disables sync and OAuth entirely in the build. |
 
-Пример сборки с синхронизацией:
+Example build with sync enabled:
 
 ```bash
 VITE_API_URL=https://gymlog-api.bxedi.workers.dev \
@@ -132,63 +134,63 @@ VITE_OAUTH_CLIENT_ID=gymlog-spa \
 npm run build
 ```
 
-**Настройка «Адрес сервера».** В приложении откройте **Настройки → Синхронизация → Адрес сервера** и укажите адрес API. Это переопределяет адрес из сборки и применяется после перезагрузки страницы. При смене сервера вход, токены и служебные отметки синхронизации сбрасываются, чтобы данные одного сервера не ушли на другой; локальные тренировки в браузере остаются. Кнопка «Сбросить» возвращает адрес из сборки. Принимается только HTTPS, HTTP разрешён для `localhost` и `127.0.0.1`; логин, пароль, параметры запроса и якорь в адресе не допускаются.
+**"Server address" setting.** In the app, open **Settings → Sync → Server address** and enter the API URL. This overrides the build-time address and takes effect after a page reload. Changing the server resets the sign-in, tokens and sync bookkeeping so data from one server does not go to another; local workouts in the browser remain. The "Reset" button restores the build-time address. Only HTTPS is accepted; HTTP is allowed for `localhost` and `127.0.0.1`; a username, password, query string or fragment in the address is not allowed.
 
-### Серверная часть
+### Server
 
-Backend лежит в `server/`: Cloudflare Workers, D1, Hono, Drizzle ORM, Better Auth и MCP SDK. Нужны Node.js 22+, аккаунт Cloudflare и Wrangler (устанавливается вместе с зависимостями `server/`).
+The backend lives in `server/`: Cloudflare Workers, D1, Hono, Drizzle ORM, Better Auth and the MCP SDK. You need Node.js 22+, a Cloudflare account and Wrangler (installed with the dependencies in `server/`).
 
-Локальный запуск:
+Local run:
 
 ```bash
 cd server
 npm install
 cp .dev.vars.example .dev.vars
-# задайте BETTER_AUTH_SECRET и ADMIN_BOOTSTRAP_TOKEN
+# set BETTER_AUTH_SECRET and ADMIN_BOOTSTRAP_TOKEN
 npm exec wrangler d1 migrations apply gymlog --local
 npm run seed
 npm run dev
 ```
 
-Worker поднимается на `http://localhost:8787`, MCP — на `/mcp`, sync API — на `/api`. В `.dev.vars.example` также есть локальные `BETTER_AUTH_URL=http://localhost:8787` и `APP_ORIGIN=http://localhost:5173`. MCP- и sync-ресурсы вычисляются из `BETTER_AUTH_URL`.
+The Worker starts at `http://localhost:8787`, MCP at `/mcp`, the sync API at `/api`. `.dev.vars.example` also contains local `BETTER_AUTH_URL=http://localhost:8787` and `APP_ORIGIN=http://localhost:5173`. The MCP and sync resources are derived from `BETTER_AUTH_URL`.
 
-Для продакшена:
+For production:
 
-1. Создайте D1-базу и укажите её `database_id` в `server/wrangler.jsonc` (там же имя `gymlog` и `migrations_dir`).
-2. Задайте переменные `BETTER_AUTH_URL` (публичный URL Worker-а) и `APP_ORIGIN` (origin UI) в `server/wrangler.jsonc`. `APP_ORIGIN` используется для CORS и доверенных origin-ов Better Auth.
-3. Сохраните секреты Worker-а:
+1. Create a D1 database and set its `database_id` in `server/wrangler.jsonc` (the name `gymlog` and `migrations_dir` are there too).
+2. Set `BETTER_AUTH_URL` (the public URL of the Worker) and `APP_ORIGIN` (the UI origin) in `server/wrangler.jsonc`. `APP_ORIGIN` is used for CORS and Better Auth trusted origins.
+3. Store the Worker secrets:
    ```bash
    cd server
    npx wrangler secret put BETTER_AUTH_SECRET
    npx wrangler secret put ADMIN_BOOTSTRAP_TOKEN
    ```
-4. Примените миграции и задеплойте:
+4. Apply migrations and deploy:
    ```bash
    npm run db:migrate:remote
    npx wrangler deploy
    ```
-5. Создайте первого администратора bootstrap-токеном, затем заведите OAuth-клиентов. Публичной регистрации нет: пользователей создаёт админ. Клиент — это `POST /admin/oauth-clients` с полями `clientId`, `name`, `redirectUris`; SPA-клиент публичный, с PKCE. Готовые клиенты `gymlog-spa` и `gymlog-agent` лежат в `server/provision/clients.sql` (файл рассчитан на продакшен-базу и применяется с `--remote`).
+5. Create the first administrator with the bootstrap token, then create OAuth clients. There is no public registration: an admin creates users. A client is created with `POST /admin/oauth-clients` using the `clientId`, `name` and `redirectUris` fields; the SPA client is public and uses PKCE. Ready-made clients `gymlog-spa` and `gymlog-agent` live in `server/provision/clients.sql` (the file targets the production database and is applied with `--remote`).
 
    ```bash
    npx wrangler d1 execute gymlog --remote --file=provision/clients.sql
    ```
-6. Перезалейте каталог упражнений при необходимости: `npm run seed:remote` или GitHub Actions → «Deploy API to Cloudflare» → `seed=true`.
+6. Re-upload the exercise catalog when needed: `npm run seed:remote` or GitHub Actions → "Deploy API to Cloudflare" → `seed=true`.
 
-Деплой можно автоматизировать. Workflow `.github/workflows/deploy-api.yml` запускается при push в `main` с изменениями в `server/`, выполняет typecheck, тесты, миграции D1, провижининг OAuth-клиентов и `wrangler deploy`. Ему нужны secret `CLOUDFLARE_API_TOKEN` и variable `CLOUDFLARE_ACCOUNT_ID`.
+Deployment can be automated. The `.github/workflows/deploy-api.yml` workflow runs on a push to `main` with changes under `server/`, and performs typecheck, tests, D1 migrations, OAuth client provisioning and `wrangler deploy`. It needs the `CLOUDFLARE_API_TOKEN` secret and the `CLOUDFLARE_ACCOUNT_ID` variable.
 
-MCP-адрес своего сервера: `<BETTER_AUTH_URL>/mcp`, например `https://gymlog-api.bxedi.workers.dev/mcp`.
+The MCP URL of your own server: `<BETTER_AUTH_URL>/mcp`, for example `https://gymlog-api.bxedi.workers.dev/mcp`.
 
-### Подключение UI к своему серверу
+### Connecting the UI to your server
 
-1. Задеплойте API и запомните публичный адрес Worker-а.
-2. Заведите OAuth-клиента с callback вашего UI. Для этого приложения в продакшене это `https://<ваш-домен>/gymlog/oauth/callback`, локально — `http://localhost:5173/oauth/callback`; если UI раздаётся из корня, путь будет `/oauth/callback`. Клиент публичный, Authorization Code + PKCE, scopes `gymlog:read` и `gymlog:write` (плюс `offline_access` для refresh-токена).
-3. Соберите UI с `VITE_API_URL` и `VITE_OAUTH_CLIENT_ID` либо укажите адрес сервера в настройках уже собранного приложения — второе не требует пересборки и меняет только адрес API.
-4. Откройте настройки, сохраните адрес, перезагрузите страницу и войдите.
+1. Deploy the API and note the Worker's public URL.
+2. Create an OAuth client with your UI's callback. For this app in production that is `https://<your-domain>/gymlog/oauth/callback`, locally `http://localhost:5173/oauth/callback`; if the UI is served from the root, the path is `/oauth/callback`. The client is public, uses Authorization Code + PKCE, with the `gymlog:read` and `gymlog:write` scopes (plus `offline_access` for a refresh token).
+3. Build the UI with `VITE_API_URL` and `VITE_OAUTH_CLIENT_ID`, or enter the server address in the settings of an already built app — the latter needs no rebuild and changes only the API address.
+4. Open settings, save the address, reload the page and sign in.
 
-Ограничение: `client_id` задаётся при сборке через `VITE_OAUTH_CLIENT_ID`, по умолчанию `gymlog-spa`. Настройка «Адрес сервера» меняет только адрес API и не меняет `client_id`. Если админ выдал другой `client_id`, пересоберите UI с нужным `VITE_OAUTH_CLIENT_ID`; одного изменения адреса в настройках недостаточно.
+Limitation: `client_id` is set at build time through `VITE_OAUTH_CLIENT_ID`, defaulting to `gymlog-spa`. The "Server address" setting changes only the API address and does not change `client_id`. If an admin issued a different `client_id`, rebuild the UI with the required `VITE_OAUTH_CLIENT_ID`; changing the address in settings alone is not enough.
 
-## Лицензии
+## Licenses
 
-- **Код проекта:** MIT, см. [LICENSE](./LICENSE).
-- **Данные и инструкции:** [hasaneyldrm/exercises-dataset](https://github.com/hasaneyldrm/exercises-dataset), лицензия MIT.
-- **Медиа (превью и GIF):** © [Gym visual](https://gymvisual.com/), предоставлены в датасете с атрибуцией и ограничениями. При публичном развёртывании сохраняйте атрибуцию и учитывайте условия Gym visual. Ссылки на медиа собраны в `src/lib/labels.ts` (`MEDIA_BASE`), поэтому их можно перевести на собственный хостинг.
+- **Project code:** MIT, see [LICENSE](./LICENSE).
+- **Data and instructions:** [hasaneyldrm/exercises-dataset](https://github.com/hasaneyldrm/exercises-dataset), MIT license.
+- **Media (previews and GIFs):** © [Gym visual](https://gymvisual.com/), provided in the dataset with attribution and restrictions. Keep the attribution when deploying publicly and respect Gym visual's terms. Media links are collected in `src/lib/labels.ts` (`MEDIA_BASE`), so they can be moved to your own hosting.

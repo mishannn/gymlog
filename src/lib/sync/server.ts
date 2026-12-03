@@ -9,17 +9,16 @@ const OAUTH_SESSION_KEYS = [
 ];
 
 export interface ServerUrlChangeResult {
-  /** Фактический адрес, который будет использовать приложение после перезагрузки. */
+  /** Effective address the app will use after reload. */
   address: string;
-  /** Изменился ли адрес относительно текущего (тогда сброшена сессия синхронизации). */
+  /** Whether the address changed from the current one (sync session was reset). */
   changed: boolean;
 }
 
 /**
- * Сохраняет адрес сервера. Если адрес меняется, стирает токены, сессию
- * синхронизации и служебные отметки (владелец, последняя синхронизация,
- * tombstones), чтобы данные одного сервера не ушли на другой.
- * Локальные тренировки в Dexie не трогаются.
+ * Saves the server address. If it changes, clears tokens, the sync session,
+ * and service markers (owner, last sync, tombstones) so data from one server
+ * does not leak into another. Local workouts in Dexie stay untouched.
  */
 export async function applyServerUrl(input: string): Promise<ServerUrlChangeResult> {
   const normalized = normalizeApiUrl(input);

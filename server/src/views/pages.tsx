@@ -1,19 +1,11 @@
+import { scopeLabel, t, type Locale } from "../i18n";
 import { Layout } from "./layout";
 
-const SCOPE_LABELS: Record<string, string> = {
-  "gymlog:read": "Чтение тренировок и упражнений",
-  "gymlog:write": "Запись тренировок и упражнений",
-  openid: "Базовый профиль (OpenID)",
-  profile: "Профиль",
-  email: "Email",
-  offline_access: "Доступ без повторного входа (refresh token)",
-};
-
-export function HomePage() {
+export function HomePage(props: { locale: Locale }) {
   return (
-    <Layout title="Gymlog API">
+    <Layout title="Gymlog API" locale={props.locale}>
       <h1>Gymlog API</h1>
-      <p>Сервер дневника тренировок.</p>
+      <p>{t(props.locale, "home.description")}</p>
       <ul>
         <li>
           MCP: <code>/mcp</code>
@@ -32,23 +24,28 @@ export function HomePage() {
   );
 }
 
-export function SignInPage(props: { oauthQuery?: string; error?: string; csrf: string }) {
+export function SignInPage(props: {
+  oauthQuery?: string;
+  error?: string;
+  csrf: string;
+  locale: Locale;
+}) {
   return (
-    <Layout title="Вход">
-      <h1>Вход в Gymlog</h1>
-      <p>Аккаунт создаёт администратор. Публичной регистрации нет.</p>
+    <Layout title={t(props.locale, "signIn.title")} locale={props.locale}>
+      <h1>{t(props.locale, "signIn.heading")}</h1>
+      <p>{t(props.locale, "signIn.description")}</p>
       {props.error ? <div class="error">{props.error}</div> : null}
       <form method="post" action="/sign-in">
         <input type="hidden" name="csrf" value={props.csrf} />
         <input type="hidden" name="oauth_query" value={props.oauthQuery ?? ""} />
-        <label for="email">Email</label>
+        <label for="email">{t(props.locale, "signIn.email")}</label>
         <input id="email" name="email" type="email" autocomplete="username" required />
-        <label for="password">Пароль</label>
+        <label for="password">{t(props.locale, "signIn.password")}</label>
         <input id="password" name="password" type="password" autocomplete="current-password" required />
-        <button type="submit">Войти</button>
+        <button type="submit">{t(props.locale, "signIn.submit")}</button>
       </form>
       <p class="meta" style="margin-top:16px">
-        Если вы открыли эту страницу из MCP-клиента, после входа вернитесь в клиент.
+        {t(props.locale, "signIn.mcpHint")}
       </p>
     </Layout>
   );
@@ -62,20 +59,19 @@ export function ConsentPage(props: {
   oauthQuery: string;
   csrf: string;
   error?: string;
+  locale: Locale;
 }) {
   return (
-    <Layout title="Согласие">
-      <h1>Разрешить доступ?</h1>
-      <p>
-        <strong>{props.clientName}</strong> запрашивает доступ к вашему дневнику тренировок.
-      </p>
+    <Layout title={t(props.locale, "consent.title")} locale={props.locale}>
+      <h1>{t(props.locale, "consent.heading")}</h1>
+      <p>{t(props.locale, "consent.request", { client: props.clientName })}</p>
       {props.error ? <div class="error">{props.error}</div> : null}
-      <p class="meta">Пользователь: {props.email}</p>
-      <p class="meta">Client ID: {props.clientId}</p>
+      <p class="meta">{t(props.locale, "consent.user", { email: props.email })}</p>
+      <p class="meta">{t(props.locale, "consent.clientId", { id: props.clientId })}</p>
       <ul>
         {props.scopes.map((scope) => (
           <li>
-            {SCOPE_LABELS[scope] ?? scope} <span class="meta">({scope})</span>
+            {scopeLabel(props.locale, scope)} <span class="meta">({scope})</span>
           </li>
         ))}
       </ul>
@@ -84,10 +80,10 @@ export function ConsentPage(props: {
         <input type="hidden" name="oauth_query" value={props.oauthQuery} />
         <div class="row">
           <button type="submit" name="decision" value="allow">
-            Разрешить
+            {t(props.locale, "consent.allow")}
           </button>
           <button type="submit" name="decision" value="deny" class="secondary">
-            Запретить
+            {t(props.locale, "consent.deny")}
           </button>
         </div>
       </form>
@@ -95,13 +91,14 @@ export function ConsentPage(props: {
   );
 }
 
-export function MessagePage(props: { title: string; message: string }) {
+
+export function MessagePage(props: { title: string; message: string; locale: Locale }) {
   return (
-    <Layout title={props.title}>
+    <Layout title={props.title} locale={props.locale}>
       <h1>{props.title}</h1>
       <p>{props.message}</p>
       <p class="meta">
-        <a href="/">На главную</a>
+        <a href="/">{t(props.locale, "message.home")}</a>
       </p>
     </Layout>
   );

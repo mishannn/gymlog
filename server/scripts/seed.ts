@@ -42,7 +42,7 @@ const capitalizeWords = (value: string) =>
 const catalogPath = fileURLToPath(new URL("../../public/data/exercises.json", import.meta.url));
 const dataset = JSON.parse(readFileSync(catalogPath, "utf8")) as DatasetExercise[];
 if (!Array.isArray(dataset) || dataset.length < 1000) {
-  throw new Error(`Неожиданный каталог: ${catalogPath}`);
+  throw new Error(`Unexpected catalog: ${catalogPath}`);
 }
 
 const lines: string[] = [
@@ -150,7 +150,7 @@ const output = `${outputDir}/seed.sql`;
 writeFileSync(output, lines.join("\n\n"));
 
 console.log(
-  `Сгенерировано ${dataset.length} упражнений, ${aliasCount} алиасов, ${secondaryCount} вторичных групп.`,
+  `Generated ${dataset.length} exercises, ${aliasCount} aliases, ${secondaryCount} secondary groups.`,
 );
 
 const result = spawnSync(

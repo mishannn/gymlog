@@ -2,6 +2,7 @@ import { db } from './db';
 import { addWorkoutToHistory } from './repo';
 import type { Workout, WorkoutExercise, WorkoutSet } from './types';
 import { formatTimeValue, toDateKey } from './utils';
+import { t } from './i18n';
 
 interface ProgramItem {
   datasetId: string;
@@ -11,7 +12,7 @@ interface ProgramItem {
 }
 
 const PROGRAM_A: ProgramItem[] = [
-  // Жим лёжа специально стоит на месте: так демо показывает совет «пора добавить вес».
+  // The bench press intentionally stays flat: the demo then shows a "time to add weight" hint.
   { datasetId: '0025', base: 65, step: 0, reps: [8, 8, 7] },
   { datasetId: '0047', base: 45, step: 2.5, reps: [10, 9, 8] },
   { datasetId: '0091', base: 35, step: 2.5, reps: [10, 8, 8] },
@@ -35,7 +36,7 @@ const DAY_OFFSETS = [25, 23, 18, 16, 11, 9, 4, 2];
 export async function generateDemoData() {
   const datasetExercises = await db.exercises.where('source').equals('dataset').toArray();
   if (!datasetExercises.length) {
-    throw new Error('Каталог упражнений ещё не загружен');
+    throw new Error(t('demo.catalogMissing'));
   }
   const byDatasetId = new Map(
     datasetExercises
@@ -58,7 +59,7 @@ export async function generateDemoData() {
       date: toDateKey(date),
       startTime: formatTimeValue(date),
       endTime: formatTimeValue(new Date(startedAt + durationMinutes * 60000)),
-      note: i === DAY_OFFSETS.length - 1 ? 'Самочувствие хорошее, движения идут легко.' : undefined,
+      note: i === DAY_OFFSETS.length - 1 ? t('demo.note') : undefined,
       createdAt: startedAt,
       updatedAt: now,
     };

@@ -1,47 +1,50 @@
 # Gymlog API
 
-Бэкенд Gymlog на Cloudflare Workers: D1, Better Auth (email/password и OAuth 2.1
-для MCP), endpoint `/mcp`, sync API `/api/sync` и страницы входа/согласия.
-SPA остаётся офлайн-first: сервер хранит копию данных и даёт доступ MCP-клиентам.
+Gymlog backend on Cloudflare Workers: D1, Better Auth (email/password and OAuth 2.1
+for MCP), the `/mcp` endpoint, the `/api/sync` sync API and sign-in/consent pages.
+The SPA stays offline-first: the server stores a copy of the data and gives MCP
+clients access. Sign-in and consent pages follow the browser `Accept-Language`:
+Russian when the primary language is Russian, English otherwise.
 
-## Структура
+## Structure
 
 ```
 src/
-  index.ts          Hono app: middleware, маршруты, обработка ошибок
-  env.ts            Env и производные URL (MCP/sync — от BETTER_AUTH_URL)
-  auth.ts           Better Auth: плагины, OAuth, кэш инстанса
-  api-auth.ts       проверка Bearer-токена для /api/sync
-  views/            JSX-страницы (Hono JSX, автоэкранирование)
+  index.ts          Hono app: middleware, routes, error handling
+  env.ts            Env and derived URLs (MCP/sync come from BETTER_AUTH_URL)
+  auth.ts           Better Auth: plugins, OAuth, instance cache
+  api-auth.ts       Bearer token validation for /api/sync
+  i18n.ts           English/Russian copy for server-rendered pages
+  views/            JSX pages (Hono JSX, auto-escaping)
   routes/           admin, pages, sync, spa-auth
-  services/         упражнения, тренировки, sync, аудит, идемпотентность
-  catalog/          словарь, resolver, сид
-  mcp/              MCP server и tools
-  db/               Drizzle-схемы домена и Better Auth
-migrations/         SQL для D1
+  services/         exercises, workouts, sync, audit, idempotency
+  catalog/          vocabulary, resolver, seed
+  mcp/              MCP server and tools
+  db/               Drizzle schemas for the domain and Better Auth
+migrations/         SQL for D1
 scripts/            seed, generate-auth
 test/               unit + Miniflare/D1 integration
 ```
 
-## Локальный запуск
+## Local run
 
-Нужен Node 22+ и npm.
+You need Node 22+ and npm.
 
 ```bash
 cd server
 npm install
-cp .dev.vars.example .dev.vars   # задайте BETTER_AUTH_SECRET и ADMIN_BOOTSTRAP_TOKEN
+cp .dev.vars.example .dev.vars   # set BETTER_AUTH_SECRET and ADMIN_BOOTSTRAP_TOKEN
 
 npm exec wrangler d1 migrations apply gymlog --local
 npm run seed
 npm run dev
 ```
 
-`BETTER_AUTH_URL` задаёт origin Worker-а; MCP (`/mcp`) и sync (`/api`) ресурсы
-вычисляются из него. Локальные значения: API/MCP `http://localhost:8787`,
+`BETTER_AUTH_URL` sets the Worker origin; the MCP (`/mcp`) and sync (`/api`)
+resources are derived from it. Local values: API/MCP `http://localhost:8787`,
 SPA `http://localhost:5173`, callback `http://localhost:5173/oauth/callback`.
 
-### Проверка
+### Verification
 
 ```bash
 curl -s http://localhost:8787/health
@@ -51,42 +54,42 @@ curl -i -X POST http://localhost:8787/mcp \
   -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
 ```
 
-Последний запрос возвращает `401` с `WWW-Authenticate` и ссылкой на
+The last request returns `401` with `WWW-Authenticate` and a link to
 `/.well-known/oauth-protected-resource/mcp`.
 
-## Администратор и OAuth-клиенты
+## Administrator and OAuth clients
 
-Публичной регистрации нет. Первый пользователь создаётся bootstrap-токеном:
+There is no public registration. The first user is created with the bootstrap token:
 
 ```bash
 curl -X POST http://localhost:8787/admin/bootstrap \
   -H 'content-type: application/json' \
   -H "X-Bootstrap-Token: $ADMIN_BOOTSTRAP_TOKEN" \
-  -d '{"email":"admin@example.com","password":"длинный-пароль","name":"Admin"}'
+  -d '{"email":"admin@example.com","password":"long-password","name":"Admin"}'
 ```
 
-Повторный вызов вернёт `409`. Дальше нужна admin-сессия (cookie из
-`POST /api/auth/sign-in/email`):
+A repeated call returns `409`. After that an admin session is required (the cookie
+from `POST /api/auth/sign-in/email`):
 
 ```bash
 curl -c cookies.txt -X POST http://localhost:8787/api/auth/sign-in/email \
   -H 'content-type: application/json' \
-  -d '{"email":"admin@example.com","password":"длинный-пароль"}'
+  -d '{"email":"admin@example.com","password":"long-password"}'
 
 curl -b cookies.txt -X POST http://localhost:8787/admin/users \
   -H 'content-type: application/json' \
-  -d '{"email":"user@example.com","password":"длинный-пароль","name":"User"}'
+  -d '{"email":"user@example.com","password":"long-password","name":"User"}'
 ```
 
-Публичный OAuth-клиент SPA (`gymlog-spa`, PKCE) создаётся так же —
-`POST /admin/oauth-clients`. Предсозданные клиенты лежат в
-`provision/clients.sql`; CI применяет файл после миграций. Отзыв клиента —
-`disabled = 1`, а не удаление строки.
+The public SPA OAuth client (`gymlog-spa`, PKCE) is created the same way with
+`POST /admin/oauth-clients`. Pre-created clients live in
+`provision/clients.sql`; CI applies that file after migrations. Revoking a client
+means setting `disabled = 1`, not deleting the row.
 
-## Продакшен
+## Production
 
 Worker: `https://gymlog-api.bxedi.workers.dev`, D1: `gymlog`
-(id в `wrangler.jsonc`). Обновление:
+(id in `wrangler.jsonc`). To update:
 
 ```bash
 cd server
@@ -94,42 +97,42 @@ npm run db:migrate:remote
 npx wrangler deploy
 ```
 
-Секреты хранятся только в Worker:
+Secrets are stored only in the Worker:
 
 ```bash
 npx wrangler secret put BETTER_AUTH_SECRET
 npx wrangler secret put ADMIN_BOOTSTRAP_TOKEN
 ```
 
-Workflow `.github/workflows/deploy-api.yml` на push в `main` с изменениями в
-`server/` запускает typecheck, тесты, миграции D1 и `wrangler deploy`. Для него
-нужны secret `CLOUDFLARE_API_TOKEN` и variable `CLOUDFLARE_ACCOUNT_ID`.
-Каталог перезаливается вручную: Actions → «Deploy API to Cloudflare» →
-`seed=true`.
+The `.github/workflows/deploy-api.yml` workflow runs on a push to `main` with
+changes under `server/` and performs typecheck, tests, D1 migrations and
+`wrangler deploy`. It needs the `CLOUDFLARE_API_TOKEN` secret and the
+`CLOUDFLARE_ACCOUNT_ID` variable. The catalog is re-uploaded manually:
+Actions → "Deploy API to Cloudflare" → `seed=true`.
 
-## MCP и синхронизация
+## MCP and sync
 
-- MCP: `https://gymlog-api.bxedi.workers.dev/mcp`, scopes `gymlog:read` и
-  `gymlog:write` (+ `offline_access` для refresh token).
-- Sync: `GET/POST /api/sync`, доступ по Bearer-токену с audience
-  `<BETTER_AUTH_URL>/api`. SPA передаёт `resource` при авторизации. Удалённые
-  в SPA тренировки и подходы приходят в `deletedWorkoutIds` / `deletedSetIds`:
-  сервер ставит `deletedAt` (soft delete), поэтому MCP и другие устройства
-  их не видят, а повторный push не воскрешает.
-- MCP-клиент с CIMD подключается по URL. Клиентам с фиксированным callback
-  нужен `client_id`; они заводятся через `/admin/oauth-clients` или
+- MCP: `https://gymlog-api.bxedi.workers.dev/mcp`, scopes `gymlog:read` and
+  `gymlog:write` (+ `offline_access` for a refresh token).
+- Sync: `GET/POST /api/sync`, accessed with a Bearer token whose audience is
+  `<BETTER_AUTH_URL>/api`. The SPA passes `resource` during authorization. Workouts
+  and sets deleted in the SPA arrive in `deletedWorkoutIds` / `deletedSetIds`: the
+  server sets `deletedAt` (soft delete), so MCP and other devices do not see them,
+  and a repeated push does not resurrect them.
+- An MCP client with CIMD connects by URL. Clients with a fixed callback need a
+  `client_id`; they are created through `/admin/oauth-clients` or
   `provision/clients.sql`.
-- Встроенный rate limiter Better Auth живёт в памяти изолята, поэтому защиту
-  от перебора пароля настраивайте в Cloudflare WAF для `/sign-in`,
-  `/api/auth/oauth2/authorize` и `/api/auth/spa/refresh`.
+- Better Auth's built-in rate limiter lives in isolate memory, so configure
+  password-guessing protection in Cloudflare WAF for `/sign-in`,
+  `/api/auth/oauth2/authorize` and `/api/auth/spa/refresh`.
 
-## Тесты
+## Tests
 
 ```bash
 npm run typecheck
 npm test
 ```
 
-Тесты идут в `@cloudflare/vitest-pool-workers` + Miniflare/D1: миграции,
-bootstrap, OAuth discovery, полный PKCE-flow, MCP tools, sync union,
-идемпотентность, изоляция пользователей, confirm token, undo.
+Tests run in `@cloudflare/vitest-pool-workers` + Miniflare/D1: migrations,
+bootstrap, OAuth discovery, the full PKCE flow, MCP tools, sync union,
+idempotency, user isolation, confirm token, undo.

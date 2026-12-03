@@ -81,7 +81,7 @@ const MAX_PAYLOAD_BYTES = 8 * 1024 * 1024;
 syncRoutes.post("/", async (c) => {
   const length = Number(c.req.header("content-length") ?? 0);
   if (length > MAX_PAYLOAD_BYTES) {
-    return jsonError(c, 413, "PAYLOAD_TOO_LARGE", "Максимум 8 МБ.");
+    return jsonError(c, 413, "PAYLOAD_TOO_LARGE", "Maximum 8 MB.");
   }
 
   const identity = await authenticateApi(c.req.raw, getAuth(c.env), c.env, [SCOPES.write]);
@@ -89,14 +89,14 @@ syncRoutes.post("/", async (c) => {
   // actual text as well before parsing.
   const raw = await c.req.text();
   if (raw.length > MAX_PAYLOAD_BYTES) {
-    return jsonError(c, 413, "PAYLOAD_TOO_LARGE", "Максимум 8 МБ.");
+    return jsonError(c, 413, "PAYLOAD_TOO_LARGE", "Maximum 8 MB.");
   }
 
   let parsed: unknown;
   try {
     parsed = JSON.parse(raw);
   } catch {
-    return jsonError(c, 400, "INVALID_INPUT", "Некорректный JSON.");
+    return jsonError(c, 400, "INVALID_INPUT", "Invalid JSON.");
   }
 
   const body = syncSchema.parse(parsed) as SyncPayload;

@@ -1,4 +1,6 @@
 import type { Exercise, MuscleGroupId } from './types';
+import type { MessageKey } from './i18n/messages';
+import { t } from './i18n';
 
 export const MAX_FOCUS_GROUPS = 3;
 
@@ -6,21 +8,21 @@ export interface MuscleGroupDefinition {
   id: MuscleGroupId;
   label: string;
   hint: string;
-  /** Насколько крупная группа — влияет на распределение недельного объёма. */
+  /** How large the group is — affects the weekly volume split. */
   sizeWeight: number;
-  /** Ориентир по подходам в неделю для роста у среднего атлета. */
+  /** Weekly set target for growth in an average athlete. */
   growthBase: number;
-  /** Целевые мышцы из датасета. */
+  /** Dataset target muscles. */
   targetAliases: string[];
-  /** Запасной вариант, если у упражнения незнакомый target. */
+  /** Fallback when an exercise has an unknown target. */
   category?: string;
 }
 
 export const MUSCLE_GROUPS: MuscleGroupDefinition[] = [
   {
     id: 'chest',
-    label: 'Грудь',
-    hint: 'Жимы и сведения',
+    label: 'Chest',
+    hint: 'Presses and flyes',
     sizeWeight: 1.4,
     growthBase: 14,
     category: 'chest',
@@ -28,8 +30,8 @@ export const MUSCLE_GROUPS: MuscleGroupDefinition[] = [
   },
   {
     id: 'back',
-    label: 'Спина',
-    hint: 'Тяги и подтягивания',
+    label: 'Back',
+    hint: 'Rows and pull-ups',
     sizeWeight: 1.4,
     growthBase: 15,
     category: 'back',
@@ -54,8 +56,8 @@ export const MUSCLE_GROUPS: MuscleGroupDefinition[] = [
   },
   {
     id: 'shoulders',
-    label: 'Плечи',
-    hint: 'Жимы и махи',
+    label: 'Shoulders',
+    hint: 'Presses and raises',
     sizeWeight: 1,
     growthBase: 12,
     category: 'shoulders',
@@ -74,24 +76,24 @@ export const MUSCLE_GROUPS: MuscleGroupDefinition[] = [
   },
   {
     id: 'biceps',
-    label: 'Бицепс',
-    hint: 'Сгибания рук',
+    label: 'Biceps',
+    hint: 'Curls',
     sizeWeight: 1,
     growthBase: 10,
     targetAliases: ['biceps', 'brachialis', 'бицепс', 'бицепсы', 'плечевая мышца'],
   },
   {
     id: 'triceps',
-    label: 'Трицепс',
-    hint: 'Разгибания рук',
+    label: 'Triceps',
+    hint: 'Triceps extensions',
     sizeWeight: 1,
     growthBase: 12,
     targetAliases: ['triceps', 'трицепс', 'трицепсы'],
   },
   {
     id: 'forearms',
-    label: 'Предплечья',
-    hint: 'Хват и запястья',
+    label: 'Forearms',
+    hint: 'Grip and wrists',
     sizeWeight: 0.6,
     growthBase: 6,
     category: 'lower arms',
@@ -114,8 +116,8 @@ export const MUSCLE_GROUPS: MuscleGroupDefinition[] = [
   },
   {
     id: 'core',
-    label: 'Пресс и кор',
-    hint: 'Скручивания и планки',
+    label: 'Core',
+    hint: 'Crunches and planks',
     sizeWeight: 0.6,
     growthBase: 9,
     category: 'waist',
@@ -138,8 +140,8 @@ export const MUSCLE_GROUPS: MuscleGroupDefinition[] = [
   },
   {
     id: 'quads',
-    label: 'Квадрицепсы',
-    hint: 'Приседы и выпады',
+    label: 'Quads',
+    hint: 'Squats and lunges',
     sizeWeight: 1.4,
     growthBase: 14,
     category: 'upper legs',
@@ -155,8 +157,8 @@ export const MUSCLE_GROUPS: MuscleGroupDefinition[] = [
   },
   {
     id: 'hamstrings',
-    label: 'Бицепс бедра',
-    hint: 'Сгибания и румынская тяга',
+    label: 'Hamstrings',
+    hint: 'Curls and Romanian deadlifts',
     sizeWeight: 1,
     growthBase: 11,
     category: 'upper legs',
@@ -169,8 +171,8 @@ export const MUSCLE_GROUPS: MuscleGroupDefinition[] = [
   },
   {
     id: 'glutes',
-    label: 'Ягодицы',
-    hint: 'Мосты, тяги и выпады',
+    label: 'Glutes',
+    hint: 'Bridges, pulls, and lunges',
     sizeWeight: 1.4,
     growthBase: 12,
     category: 'upper legs',
@@ -190,8 +192,8 @@ export const MUSCLE_GROUPS: MuscleGroupDefinition[] = [
   },
   {
     id: 'calves',
-    label: 'Икры',
-    hint: 'Подъёмы на носки',
+    label: 'Calves',
+    hint: 'Calf raises',
     sizeWeight: 0.6,
     growthBase: 9,
     category: 'lower legs',
@@ -209,6 +211,14 @@ export const MUSCLE_GROUPS: MuscleGroupDefinition[] = [
     ],
   },
 ];
+
+export function muscleGroupLabel(id: MuscleGroupId) {
+  return t(`muscle.${id}.label` as MessageKey);
+}
+
+export function muscleGroupHint(id: MuscleGroupId) {
+  return t(`muscle.${id}.hint` as MessageKey);
+}
 
 const CATEGORY_FALLBACK: Record<string, MuscleGroupId | undefined> = {
   chest: 'chest',
@@ -269,9 +279,9 @@ function groupFromName(
 }
 
 /**
- * В датасете у многих приседов, выпадов и жимов ногами target — ягодицы,
- * хотя основная нагрузка приходится на квадрицепс. Уточняем по названию,
- * иначе присед и жим ногами не засчитываются квадрицепсам.
+ * In the dataset many squats, lunges, and leg presses target the glutes,
+ * while the main load is on the quads. Resolve by name; otherwise squats
+ * and leg presses would not count toward the quads.
  */
 const LEG_NAME_RULES: Array<{ pattern: RegExp; group: MuscleGroupId }> = [
   { pattern: /(calf|calves|икр|голен|носк)/, group: 'calves' },
@@ -304,7 +314,7 @@ function groupFromLegName(
   return undefined;
 }
 
-/** Основная группа упражнения: для ног — по названию, затем target и категория. */
+/** Primary exercise group: for legs by name, then target and category. */
 export function resolveExerciseMuscleGroup(
   exercise: Pick<Exercise, 'target' | 'category' | 'name' | 'nameRu' | 'aliasRu'>,
 ): MuscleGroupId | undefined {
@@ -328,7 +338,7 @@ export function resolveExerciseMuscleGroup(
   return CATEGORY_FALLBACK[category] ?? groupFromName(exercise);
 }
 
-/** Вторичные группы для распределения частичного объёма. */
+/** Secondary groups that receive partial volume. */
 export function secondaryMuscleGroups(
   exercise: Pick<Exercise, 'secondaryMuscles' | 'target'>,
   primary: MuscleGroupId,
@@ -338,8 +348,8 @@ export function secondaryMuscleGroups(
     const group = groupFromTarget(muscle);
     if (group && group !== primary) groups.add(group);
   }
-  // Если основную группу уточнили по названию, исходный target всё равно
-  // получает частичную нагрузку: например, ягодицы — от приседа и жима ногами.
+  // If the primary group was resolved by name, the original target still
+  // receives partial load: for example, glutes from squats and leg presses.
   const targetGroup = groupFromTarget(exercise.target);
   if (targetGroup && targetGroup !== primary) groups.add(targetGroup);
   return [...groups];

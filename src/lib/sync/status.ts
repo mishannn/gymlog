@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react';
+import { t } from '../i18n';
 import { SYNC_CONFIGURED } from './config';
 
 export type SyncStatusValue = 'signed-out' | 'syncing' | 'synced' | 'offline' | 'error' | 'conflict';
@@ -11,7 +12,7 @@ export interface SyncUser {
 
 export interface SyncStatusState {
   status: SyncStatusValue;
-  /** Время последней успешной синхронизации, мс. */
+  /** Time of the last successful sync, ms. */
   lastSyncAt?: number;
   error?: string;
   user?: SyncUser;
@@ -65,16 +66,16 @@ export function useSyncStatus() {
 export function syncStatusLabel(status: SyncStatusValue) {
   switch (status) {
     case 'signed-out':
-      return 'Не подключено';
+      return t('sync.status.signed-out');
     case 'syncing':
-      return 'Синхронизация…';
+      return t('sync.status.syncing');
     case 'synced':
-      return 'Синхронизировано';
+      return t('sync.status.synced');
     case 'offline':
-      return 'Нет сети';
+      return t('sync.status.offline');
     case 'error':
-      return 'Ошибка синхронизации';
+      return t('sync.status.error');
     case 'conflict':
-      return 'Данные другого аккаунта';
+      return t('sync.status.conflict');
   }
 }

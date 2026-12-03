@@ -7,15 +7,12 @@ import { EmptyState } from '../components/ui/EmptyState';
 import { WorkoutSummaryCard } from '../components/WorkoutSummaryCard';
 import { useWeekStats, useWorkoutSummaries } from '../lib/queries';
 import { createWorkout } from '../lib/repo';
-import {
-  capitalize,
-  formatDate,
-  formatVolume,
-  todayKey,
-} from '../lib/utils';
+import { capitalize, formatDate, formatVolume, todayKey } from '../lib/utils';
+import { useI18n } from '../lib/i18n';
 
 export function HomePage() {
   const navigate = useNavigate();
+  const { t } = useI18n();
   const week = useWeekStats();
   const summaries = useWorkoutSummaries(3);
   const [date, setDate] = useState(todayKey);
@@ -38,21 +35,21 @@ export function HomePage() {
         <p className="text-[13px] font-medium text-quiet">
           {capitalize(formatDate(Date.now(), 'weekday'))}
         </p>
-        <h1 className="mt-1 text-2xl font-semibold tracking-tight">Дневник тренировок</h1>
+        <h1 className="mt-1 text-2xl font-semibold tracking-tight">{t('home.title')}</h1>
       </header>
 
       <section className="relative overflow-hidden rounded-3xl bg-brand-block p-5 text-brand-block-ink">
         <div className="pointer-events-none absolute -right-12 -top-16 h-44 w-44 rounded-full bg-white/20 blur-2xl" />
         <div className="relative">
           <h2 className="text-[26px] font-bold leading-[1.15] tracking-tight">
-            Новая тренировка
+            {t('home.newWorkout')}
           </h2>
           <div className="mt-4 flex flex-col gap-2 sm:flex-row">
             <Input
               type="date"
               value={date}
               onChange={(event) => setDate(event.target.value)}
-              aria-label="Дата тренировки"
+              aria-label={t('home.dateLabel')}
               className="h-12 min-w-0 flex-1 rounded-xl border-brand-block-ink/15 bg-white/25 text-[15px] font-semibold text-brand-block-ink shadow-none [color-scheme:light] focus-visible:border-brand-block-ink/40 focus-visible:ring-brand-block-ink/20"
             />
             <Button
@@ -63,7 +60,7 @@ export function HomePage() {
               disabled={creating || !date}
             >
               <CalendarPlus size={18} />
-              Создать
+              {t('home.create')}
             </Button>
           </div>
         </div>
@@ -72,28 +69,28 @@ export function HomePage() {
       <section className="grid grid-cols-3 gap-2.5">
         <div className="rounded-2xl border border-line bg-panel px-3 py-3.5">
           <p className="text-xl font-semibold tracking-tight tnum">
-            {week ? week.workouts : '—'}
+            {week ? week.workouts : t('common.dash')}
           </p>
-          <p className="mt-0.5 text-[11px] font-medium text-quiet">Тренировки</p>
+          <p className="mt-0.5 text-[11px] font-medium text-quiet">{t('home.workouts')}</p>
         </div>
         <div className="rounded-2xl border border-line bg-panel px-3 py-3.5">
-          <p className="text-xl font-semibold tracking-tight tnum">{week ? week.sets : '—'}</p>
-          <p className="mt-0.5 text-[11px] font-medium text-quiet">Подходы</p>
+          <p className="text-xl font-semibold tracking-tight tnum">{week ? week.sets : t('common.dash')}</p>
+          <p className="mt-0.5 text-[11px] font-medium text-quiet">{t('home.sets')}</p>
         </div>
         <div className="rounded-2xl border border-line bg-panel px-3 py-3.5">
           <p className="text-xl font-semibold tracking-tight tnum">
-            {week ? formatVolume(week.volume) : '—'}
+            {week ? formatVolume(week.volume) : t('common.dash')}
           </p>
-          <p className="mt-0.5 text-[11px] font-medium text-quiet">Объём</p>
+          <p className="mt-0.5 text-[11px] font-medium text-quiet">{t('home.volume')}</p>
         </div>
       </section>
 
       <section>
         <div className="mb-2.5 flex items-center justify-between">
-          <h2 className="text-sm font-semibold text-quiet">Последние тренировки</h2>
+          <h2 className="text-sm font-semibold text-quiet">{t('home.recent')}</h2>
           {summaries && summaries.length > 0 ? (
             <Link to="/history" className="text-xs font-semibold text-brand">
-              Вся история
+              {t('home.allHistory')}
             </Link>
           ) : null}
         </div>
@@ -106,7 +103,7 @@ export function HomePage() {
             ))}
           </div>
         ) : (
-          <EmptyState icon={Plus} title="История пока пуста" />
+          <EmptyState icon={Plus} title={t('home.empty')} />
         )}
       </section>
     </div>

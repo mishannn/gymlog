@@ -7,12 +7,17 @@ import { getAuth } from "../auth";
 import { createDb } from "../db";
 import { oauthClient } from "../db/auth-schema";
 import { baseUrl, type AppBindings } from "../env";
+import { detectLocale, t, type Locale } from "../i18n";
 import { ConsentPage, HomePage, MessagePage, SignInPage } from "../views/pages";
 
 const CSRF_COOKIE = "gymlog_csrf";
 const CSRF_MAX_AGE = 60 * 10;
 
 export const pageRoutes = new Hono<AppBindings>();
+
+function pageLocale(c: Context<AppBindings>): Locale {
+  return detectLocale(c.req.header("accept-language"));
+}
 
 // The consent screen is the only gate between a client and the user's diary,
 // so no page may be embedded by a third-party site (clickjacking).
@@ -97,23 +102,27 @@ function callAuth(c: Context<AppBindings>, path: string, body: unknown) {
   );
 }
 
-pageRoutes.get("/", (c) => c.html(<HomePage />));
+pageRoutes.get("/", (c) => c.html(<HomePage locale={pageLocale(c)} />));
 
 pageRoutes.get("/sign-in", (c) => {
   const csrf = issueCsrfToken(c);
   const oauthQuery = new URL(c.req.url).searchParams.toString();
-  return c.html(<SignInPage oauthQuery={oauthQuery} csrf={csrf} />);
+  return c.html(
+    <SignInPage oauthQuery={oauthQuery} csrf={csrf} locale={pageLocale(c)} />,
+  );
 });
 
 pageRoutes.post("/sign-in", async (c) => {
   const form = await formReader(c);
+  const locale = pageLocale(c);
   const oauthQuery = form("oauth_query");
   if (!csrfTokenIsValid(c, form("csrf"))) {
     return c.html(
       <SignInPage
         oauthQuery={oauthQuery}
-        error="Сессия формы истекла. Попробуйте снова."
+        error={t(locale, "signIn.formExpired")}
         csrf={issueCsrfToken(c)}
+        locale={locale}
       />,
       400,
     );
@@ -128,8 +137,9 @@ pageRoutes.post("/sign-in", async (c) => {
     return c.html(
       <SignInPage
         oauthQuery={oauthQuery}
-        error={payload.message ?? "Неверный email или пароль."}
+        error={payload.message ?? t(locale, "signIn.invalidCredentials")}
         csrf={issueCsrfToken(c)}
+        locale={locale}
       />,
       401,
     );
@@ -144,13 +154,15 @@ pageRoutes.post("/sign-in", async (c) => {
 
 pageRoutes.get("/consent", async (c) => {
   const auth = getAuth(c.env);
+  const locale = pageLocale(c);
   const session = await auth.api.getSession({ headers: c.req.raw.headers });
   const query = new URL(c.req.url).searchParams.toString();
   if (!(await verifyOAuthQueryParams(query, c.env.BETTER_AUTH_SECRET))) {
     return c.html(
       <MessagePage
-        title="Ссылка недействительна"
-        message="Ссылка согласия истекла. Начните вход заново."
+        title={t(locale, "consent.invalidLinkTitle")}
+        message={t(locale, "consent.invalidLinkMessage")}
+        locale={locale}
       />,
       400,
     );
@@ -159,7 +171,14 @@ pageRoutes.get("/consent", async (c) => {
 
   const clientId = c.req.query("client_id") ?? "";
   if (!clientId) {
-    return c.html(<MessagePage title="Ошибка" message="client_id отсутствует." />, 400);
+    return c.html(
+      <MessagePage
+        title={t(locale, "consent.errorTitle")}
+        message={t(locale, "consent.missingClientId")}
+        locale={locale}
+      />,
+      400,
+    );
   }
   const db = createDb(c.env.DB);
   const rows = await db.select().from(oauthClient).where(eq(oauthClient.clientId, clientId)).limit(1);
@@ -173,17 +192,20 @@ pageRoutes.get("/consent", async (c) => {
       scopes={scopes}
       oauthQuery={query}
       csrf={issueCsrfToken(c)}
+      locale={locale}
     />,
   );
 });
 
 pageRoutes.post("/consent", async (c) => {
   const form = await formReader(c);
+  const locale = pageLocale(c);
   if (!csrfTokenIsValid(c, form("csrf"))) {
     return c.html(
       <MessagePage
-        title="Сессия истекла"
-        message="CSRF-проверка не пройдена. Откройте страницу согласия заново."
+        title={t(locale, "consent.expiredTitle")}
+        message={t(locale, "consent.csrfFailed")}
+        locale={locale}
       />,
       400,
     );
@@ -197,8 +219,9 @@ pageRoutes.post("/consent", async (c) => {
     const payload = (await response.json().catch(() => ({}))) as { message?: string };
     return c.html(
       <MessagePage
-        title="Не удалось обработать согласие"
-        message={payload.message ?? "Попробуйте начать вход заново."}
+        title={t(locale, "consent.failedTitle")}
+        message={payload.message ?? t(locale, "consent.failedMessage")}
+        locale={locale}
       />,
       400,
     );

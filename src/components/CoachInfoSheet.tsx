@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { ResponsiveSheet } from '@/components/ui/responsive-sheet';
+import { useI18n } from '@/lib/i18n';
 
 interface CoachInfoSheetProps {
   open: boolean;
@@ -16,81 +17,32 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 }
 
 export function CoachInfoSheet({ open, onClose }: CoachInfoSheetProps) {
+  const { t } = useI18n();
   return (
     <ResponsiveSheet
       open={open}
       onClose={onClose}
-      title="Как считается уровень"
-      subtitle="Только твой дневник и настройки: подходы, повторения, динамика и отдых."
+      title={t('coach.info.title')}
+      subtitle={t('coach.info.subtitle')}
     >
       <div className="space-y-4 p-5">
-        <Section title="Окно анализа">
-          Последние 28 дней. Уровень и советы пересчитываются после каждой тренировки.
-        </Section>
-        <Section title="Без внешних нормативов">
-          Помощник не сравнивает тебя с таблицами силы. Он смотрит только на то, что реально
-          записано: подходы, повторения, прогресс и восстановление.
-        </Section>
-        <Section title="Режимы">
-          <strong className="font-semibold text-ink">Рост</strong> — фокусные группы получают
-          максимальный объём, остальные — базовый. Базы может хватить для роста, особенно новичкам
-          и средним, или только для поддержания у опытных: это зависит от опыта и общего бюджета
-          тренировок.{' '}
-          <strong className="font-semibold text-ink">Поддержание</strong> — все группы получают
-          объём, чтобы сохранять мышцы. Для жиросжигания выбирай поддержание.
-        </Section>
-        <Section title="Порядок групп">
-          Сверху — те, кому сейчас нужнее нагрузка. Учитываются фокус, недельный объём, динамика
-          и восстановление. Группы, которые ещё отдыхают или перебрали объём, уходят вниз.
-        </Section>
-        <Section title="Что такое подход">
-          Рабочий подход даёт 1 балл целевой мышце. Вторичные мышцы получают 0,35 балла —
-          поэтому тяга или жим тоже понемногу засчитываются в руки и плечи.
-        </Section>
-        <Section title="Составные упражнения">
-          Присед и жим ногами в первую очередь засчитываются квадрицепсам, становая — ягодицам,
-          румынская — бицепсу бедра. Вторичные группы получают 0,35 подхода, поэтому одна мышца
-          может набирать объём из разных упражнений.
-        </Section>
-        <Section title="Ориентиры по объёму">
-          Ориентир для роста зависит от опыта и группы: например, у среднего атлета грудь — около
-          14 подходов в неделю, бицепс — 10, предплечья — 6. Для поддержания берётся примерно
-          вдвое меньше.
-        </Section>
-        <Section title="Повторы">
-          Средние повторы показывают фактический режим: ниже 6 — силовой, 6–12 — универсальный
-          для массы и силы, выше 12 — больше выносливости. Помощник не навязывает режим, но видит,
-          если прогресс стоит.
-        </Section>
-        <Section title="Недельный бюджет">
-          Число тренировок умножается на 14–18 рабочих подходов. В росте этот бюджет смещается
-          в сторону фокусных групп; в поддержании объём распределяется на сохранение мышц.
-        </Section>
-        <Section title="Оценка 0–100">
-          55% — недельный объём относительно ориентира с поправкой на потенциал группы, 20% —
-          частота тренировок, 25% — прогресс весов и повторений. Поддержание не даёт максимум
-          только за счёт минимального объёма. Шкала: Старт &lt; 35, База 35–54, Рабочий 55–69,
-          Хороший 70–84, Сильный 85+.
-        </Section>
-        <Section title="Когда повышать вес">
-          Когда верхняя граница повторений закрыта две тренировки подряд на одном весе. Шаг:
-          2,5 кг для верха, 5 кг для ног, 2 кг для гантелей. Свой вес и вес с отягощением
-          сравниваются отдельно: добавленные 5 кг — прогресс, а не просадка.
-        </Section>
-        <Section title="Когда отдыхать">
-          После 3+ подходов, где группа участвовала (включая косвенную работу), — минимум 36–48
-          часов. После объёмной сессии (8+ подходов) или тяжёлой (4+ подхода по 6 и меньше
-          повторов) — до 72 часов.
-        </Section>
-        <Section title="Перетренированность">
-          Помощник видит локальную нагрузку: сколько подходов получила каждая группа и успела ли
-          она восстановиться. Если несколько тяжёлых тренировок подряд нагружают одни и те же
-          мышцы, их подходы складываются и группа получает статус «Много объёма». Системную
-          перетренированность он не диагностирует — для этого нужны сон, пульс и самочувствие.
+        <Section title={t('coach.info.window.title')}>{t('coach.info.window.body')}</Section>
+        <Section title={t('coach.info.external.title')}>{t('coach.info.external.body')}</Section>
+        <Section title={t('coach.info.modes.title')}>{t('coach.info.modes.body')}</Section>
+        <Section title={t('coach.info.order.title')}>{t('coach.info.order.body')}</Section>
+        <Section title={t('coach.info.set.title')}>{t('coach.info.set.body')}</Section>
+        <Section title={t('coach.info.compound.title')}>{t('coach.info.compound.body')}</Section>
+        <Section title={t('coach.info.volume.title')}>{t('coach.info.volume.body')}</Section>
+        <Section title={t('coach.info.reps.title')}>{t('coach.info.reps.body')}</Section>
+        <Section title={t('coach.info.budget.title')}>{t('coach.info.budget.body')}</Section>
+        <Section title={t('coach.info.score.title')}>{t('coach.info.score.body')}</Section>
+        <Section title={t('coach.info.increase.title')}>{t('coach.info.increase.body')}</Section>
+        <Section title={t('coach.info.rest.title')}>{t('coach.info.rest.body')}</Section>
+        <Section title={t('coach.info.overtraining.title')}>
+          {t('coach.info.overtraining.body')}
         </Section>
         <p className="rounded-xl border border-line bg-panel-2/60 px-3 py-2.5 text-[11px] leading-relaxed text-quiet">
-          Помощник — не тренер и не врач. Он опирается на записи в дневнике; при боли, травме или
-          сомнениях лучше обратиться к специалисту.
+          {t('coach.info.disclaimer')}
         </p>
       </div>
     </ResponsiveSheet>

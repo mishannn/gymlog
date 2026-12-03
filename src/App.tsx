@@ -14,6 +14,7 @@ import { CoachPage } from './pages/CoachPage';
 import { ManagePage } from './pages/ManagePage';
 import { SettingsPage } from './pages/SettingsPage';
 import { OAuthCallbackPage } from './pages/OAuthCallbackPage';
+import { useI18n } from './lib/i18n';
 
 const ExerciseDetailPage = lazy(() =>
   import('./pages/ExerciseDetailPage').then((module) => ({ default: module.ExerciseDetailPage })),
@@ -34,13 +35,14 @@ function ScrollToTop() {
 }
 
 function Splash() {
+  const { t } = useI18n();
   return (
     <div className="grid min-h-dvh place-items-center bg-canvas">
       <div className="flex flex-col items-center gap-4">
         <span className="grid h-14 w-14 place-items-center rounded-2xl bg-brand text-brand-ink">
           <Dumbbell size={27} strokeWidth={2.4} />
         </span>
-        <p className="text-sm font-medium text-quiet">Загружаем каталог упражнений…</p>
+        <p className="text-sm font-medium text-quiet">{t('app.splash')}</p>
         <div className="h-1 w-40 overflow-hidden rounded-full bg-panel-2">
           <div className="h-full w-1/2 animate-pulse rounded-full bg-brand" />
         </div>
@@ -50,16 +52,17 @@ function Splash() {
 }
 
 function LoadError({ message, onRetry }: { message: string; onRetry: () => void }) {
+  const { t } = useI18n();
   return (
     <div className="grid min-h-dvh place-items-center px-6">
       <div className="max-w-sm text-center">
         <span className="mx-auto grid h-12 w-12 place-items-center rounded-2xl bg-danger/10 text-danger">
           <RefreshCw size={22} />
         </span>
-        <h1 className="mt-4 text-lg font-semibold">Не удалось загрузить каталог</h1>
+        <h1 className="mt-4 text-lg font-semibold">{t('app.loadErrorTitle')}</h1>
         <p className="mt-1.5 text-sm leading-relaxed text-quiet">{message}</p>
         <Button className="mt-5" onClick={onRetry}>
-          Попробовать снова
+          {t('app.retry')}
         </Button>
       </div>
     </div>
@@ -67,6 +70,7 @@ function LoadError({ message, onRetry }: { message: string; onRetry: () => void 
 }
 
 export default function App() {
+  const { t } = useI18n();
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading');
   const [error, setError] = useState('');
 
@@ -75,10 +79,10 @@ export default function App() {
     ensureSeeded()
       .then(() => setStatus('ready'))
       .catch((reason: unknown) => {
-        setError(reason instanceof Error ? reason.message : 'Неизвестная ошибка');
+        setError(reason instanceof Error ? reason.message : t('app.loadErrorUnknown'));
         setStatus('error');
       });
-  }, []);
+  }, [t]);
 
   useEffect(() => {
     load();
@@ -117,7 +121,7 @@ export default function App() {
                 </Suspense>
               }
             />
-            <Route path="*" element={<PageNotFound message="Страница не найдена" />} />
+            <Route path="*" element={<PageNotFound message={t('app.notFound')} />} />
           </Route>
         </Routes>
       </BrowserRouter>

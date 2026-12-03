@@ -6,8 +6,9 @@ import type {
   MuscleInsight,
   MuscleLevel,
 } from '../lib/training';
-import { TREND_LABELS } from '../lib/training';
+import { trendLabel } from '../lib/training';
 import { cn, formatNumber } from '../lib/utils';
+import { useI18n } from '../lib/i18n';
 
 const STATUS_CLASSES = {
   brand: 'border-brand/30 bg-brand/10 text-brand',
@@ -79,10 +80,15 @@ function ExerciseRow({ exercise }: { exercise: ExerciseInsight }) {
 }
 
 export function MuscleGroupCard({ group, expanded, onToggle }: MuscleGroupCardProps) {
+  const { t } = useI18n();
   const panelId = `muscle-panel-${group.id}`;
   const meta = group.hasData
-    ? `${formatNumber(group.weeklySets)} из ${group.targetSets} подх. в нед. · ${group.lastLabel}`
-    : 'Пока без подходов';
+    ? t('coachCard.meta', {
+        weekly: formatNumber(group.weeklySets),
+        target: group.targetSets,
+        last: group.lastLabel,
+      })
+    : t('coachCard.noSets');
 
   return (
     <section className="overflow-hidden rounded-2xl border border-line bg-panel">
@@ -117,7 +123,7 @@ export function MuscleGroupCard({ group, expanded, onToggle }: MuscleGroupCardPr
                   LEVEL_TEXT_CLASSES[group.level],
                 )}
               >
-                {group.hasData ? group.score : '—'}
+                {group.hasData ? group.score : t('common.dash')}
               </p>
               <p className="mt-1 text-[10px] font-medium text-quiet">{group.levelLabel}</p>
             </div>
@@ -139,38 +145,52 @@ export function MuscleGroupCard({ group, expanded, onToggle }: MuscleGroupCardPr
         <div id={panelId} className="border-t border-line/60 px-4 pb-4 pt-3.5">
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
             <Stat
-              label="Подходы"
-              value={group.hasData ? `${formatNumber(group.weeklySets)} из ${group.targetSets}` : '—'}
-            />
-            <Stat
-              label="Частота"
-              value={group.hasData ? `${formatNumber(group.weeklyFrequency)} / нед` : '—'}
-            />
-            <Stat
-              label="Ср. повторы"
+              label={t('coachCard.sets')}
               value={
-                group.hasData && group.lastSessionAvgReps > 0
-                  ? `~${formatNumber(group.lastSessionAvgReps, 0)}`
-                  : '—'
+                group.hasData
+                  ? `${formatNumber(group.weeklySets)} / ${group.targetSets}`
+                  : t('common.dash')
               }
             />
             <Stat
-              label="Тренд"
-              value={group.hasData && group.weeklySets > 0 ? TREND_LABELS[group.trend] : '—'}
+              label={t('coachCard.frequency')}
+              value={
+                group.hasData
+                  ? `${formatNumber(group.weeklyFrequency)} ${t('units.perWeek')}`
+                  : t('common.dash')
+              }
+            />
+            <Stat
+              label={t('coachCard.avgReps')}
+              value={
+                group.hasData && group.lastSessionAvgReps > 0
+                  ? `~${formatNumber(group.lastSessionAvgReps, 0)}`
+                  : t('common.dash')
+              }
+            />
+            <Stat
+              label={t('coachCard.trend')}
+              value={
+                group.hasData && group.weeklySets > 0
+                  ? trendLabel(group.trend)
+                  : t('common.dash')
+              }
             />
           </div>
 
           <p className="mt-2 text-[11px] leading-relaxed text-quiet">
-            {group.hint}. Ориентир — {group.targetSets} подх./нед.
+            {t('coachCard.hintTarget', { hint: group.hint, target: group.targetSets })}
           </p>
           {group.secondarySources.length ? (
             <p className="mt-1 text-[11px] leading-relaxed text-quiet">
-              Также объём дают: {group.secondarySources.join(', ')}.
+              {t('coachCard.secondarySources', {
+                names: group.secondarySources.join(', '),
+              })}
             </p>
           ) : null}
           {group.hasData ? (
             <p className="mt-1 text-[11px] leading-relaxed text-quiet">
-              После последней сессии — около {group.recoveryHours} ч восстановления.
+              {t('coachCard.recovery', { hours: group.recoveryHours })}
             </p>
           ) : null}
 
@@ -188,7 +208,7 @@ export function MuscleGroupCard({ group, expanded, onToggle }: MuscleGroupCardPr
           {group.exercises.length ? (
             <div className="mt-3 border-t border-line/60 pt-3">
               <p className="text-[10px] font-semibold uppercase tracking-wider text-quiet">
-                Упражнения
+                {t('coachCard.exercises')}
               </p>
               <div className="mt-2 space-y-2">
                 {group.exercises.map((exercise) => (

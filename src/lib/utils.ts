@@ -1,5 +1,6 @@
 import { clsx, type ClassValue } from 'clsx';
 import { twMerge } from 'tailwind-merge';
+import { getLocale, t } from './i18n';
 
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
@@ -10,44 +11,72 @@ export function capitalize(value: string) {
 }
 
 export function capitalizeWords(value: string) {
-  return value.replace(/(^|[\s-])([a-zа-яё])/gi, (_match, sep: string, ch: string) => sep + ch.toUpperCase());
+  return value.replace(
+    /(^|[\s-])([a-zа-яё])/gi,
+    (_match, sep: string, ch: string) => sep + ch.toUpperCase(),
+  );
 }
 
-export function plural(count: number, forms: [string, string, string]) {
-  const n10 = count % 10;
-  const n100 = count % 100;
-  if (n10 === 1 && n100 !== 11) return forms[0];
-  if (n10 >= 2 && n10 <= 4 && (n100 < 10 || n100 >= 20)) return forms[1];
-  return forms[2];
-}
+const numberFormats = new Map<string, Intl.NumberFormat>();
 
-const numberFmt = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 1 });
+function numberFormat(maxFractionDigits: number) {
+  const locale = getLocale();
+  const key = `${locale}:${maxFractionDigits}`;
+  let format = numberFormats.get(key);
+  if (!format) {
+    format = new Intl.NumberFormat(locale === 'ru' ? 'ru-RU' : 'en-US', {
+      maximumFractionDigits: maxFractionDigits,
+    });
+    numberFormats.set(key, format);
+  }
+  return format;
+}
 
 export function formatNumber(value: number, maxFractionDigits = 1) {
-  return new Intl.NumberFormat('ru-RU', { maximumFractionDigits: maxFractionDigits }).format(value);
+  return numberFormat(maxFractionDigits).format(value);
 }
 
 export function formatWeight(value: number) {
-  return numberFmt.format(value);
+  return formatNumber(value, 1);
 }
 
 export function formatVolume(kg: number) {
-  if (kg >= 1000) return `${formatNumber(kg / 1000, 1)} т`;
-  return `${formatNumber(kg, 0)} кг`;
+  if (kg >= 1000) return t('units.tonnes', { value: formatNumber(kg / 1000, 1) });
+  return t('units.kgValue', { value: formatNumber(kg, 0) });
 }
 
 export function formatDuration(ms: number) {
   const totalMinutes = Math.max(0, Math.round(ms / 60000));
-  if (totalMinutes < 1) return 'меньше минуты';
+  if (totalMinutes < 1) return t('duration.lessThanMinute');
   const hours = Math.floor(totalMinutes / 60);
   const minutes = totalMinutes % 60;
-  return hours > 0 ? `${hours} ч ${minutes} мин` : `${minutes} мин`;
+  return hours > 0
+    ? t('duration.hoursMinutes', { hours, minutes })
+    : t('duration.minutes', { minutes });
 }
 
-const dayMonthFmt = new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'short' });
-const dayMonthLongFmt = new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'long' });
-const weekdayFmt = new Intl.DateTimeFormat('ru-RU', { weekday: 'long', day: 'numeric', month: 'long' });
-const monthYearFmt = new Intl.DateTimeFormat('ru-RU', { month: 'long', year: 'numeric' });
+const dateFormats = new Map<string, Intl.DateTimeFormat>();
+
+function dateFormat(style: string) {
+  const locale = getLocale();
+  const key = `${locale}:${style}`;
+  let format = dateFormats.get(key);
+  if (!format) {
+    const tag = locale === 'ru' ? 'ru-RU' : 'en-US';
+    format = new Intl.DateTimeFormat(
+      tag,
+      style === 'short'
+        ? { day: 'numeric', month: 'short' }
+        : style === 'weekday'
+          ? { weekday: 'long', day: 'numeric', month: 'long' }
+          : style === 'month-year'
+            ? { month: 'long', year: 'numeric' }
+            : { day: 'numeric', month: 'long' },
+    );
+    dateFormats.set(key, format);
+  }
+  return format;
+}
 
 export function toDateKey(value: number | Date = Date.now()) {
   const date = new Date(value);
@@ -82,7 +111,7 @@ export function workoutTimestamp(workout: { date: string; startTime?: string }) 
 export function workoutTimeLabel(workout: { startTime?: string; endTime?: string }) {
   if (workout.startTime && workout.endTime) return `${workout.startTime}–${workout.endTime}`;
   if (workout.startTime) return workout.startTime;
-  if (workout.endTime) return `до ${workout.endTime}`;
+  if (workout.endTime) return t('date.until', { time: workout.endTime });
   return undefined;
 }
 
@@ -99,13 +128,12 @@ export function startOfWeekKey(date = new Date()) {
 }
 
 export function formatDate(ts: number, style: 'short' | 'long' | 'weekday' = 'long') {
-  if (style === 'short') return dayMonthFmt.format(new Date(ts)).replace('.', '');
-  if (style === 'weekday') return weekdayFmt.format(new Date(ts));
-  return dayMonthLongFmt.format(new Date(ts));
+  const formatted = dateFormat(style).format(new Date(ts));
+  return style === 'short' ? formatted.replace(/\.$/, '') : formatted;
 }
 
 export function formatMonthYear(ts: number) {
-  return capitalize(monthYearFmt.format(new Date(ts)));
+  return capitalize(dateFormat('month-year').format(new Date(ts)));
 }
 
 export function isSameDay(a: number, b: number) {
@@ -120,8 +148,8 @@ export function isSameDay(a: number, b: number) {
 
 export function formatRelativeDay(ts: number) {
   const now = Date.now();
-  if (isSameDay(ts, now)) return 'Сегодня';
-  if (isSameDay(ts, now - 86400000)) return 'Вчера';
+  if (isSameDay(ts, now)) return t('date.today');
+  if (isSameDay(ts, now - 86400000)) return t('date.yesterday');
   return formatDate(ts, 'long');
 }
 

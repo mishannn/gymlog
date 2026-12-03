@@ -4,14 +4,7 @@ import { formatDate } from '../lib/utils';
 import { cn } from '../lib/utils';
 import { SyncStatus } from './SyncStatus';
 import { ThemeToggle } from './ThemeToggle';
-
-const NAV_ITEMS = [
-  { to: '/', label: 'Сегодня', icon: House },
-  { to: '/history', label: 'История', icon: CalendarDays },
-  { to: '/coach', label: 'Тренер', icon: Target },
-  { to: '/exercises', label: 'Каталог', icon: Dumbbell },
-  { to: '/settings', label: 'Настройки', icon: Settings },
-];
+import { useI18n } from '../lib/i18n';
 
 function Brand() {
   return (
@@ -28,15 +21,24 @@ function Brand() {
 
 export function AppShell() {
   const location = useLocation();
+  const { t } = useI18n();
   const settingsChild =
     location.pathname.startsWith('/manage') || location.pathname.startsWith('/import');
+
+  const navItems = [
+    { to: '/', label: t('nav.today'), icon: House },
+    { to: '/history', label: t('nav.history'), icon: CalendarDays },
+    { to: '/coach', label: t('nav.coach'), icon: Target },
+    { to: '/exercises', label: t('nav.catalog'), icon: Dumbbell },
+    { to: '/settings', label: t('nav.settings'), icon: Settings },
+  ];
 
   return (
     <div className="min-h-dvh">
       <aside className="fixed inset-y-0 left-0 z-40 hidden w-60 flex-col border-r border-line bg-panel/50 px-4 py-6 md:flex">
         <Brand />
         <nav className="mt-8 space-y-1">
-          {NAV_ITEMS.map((item) => (
+          {navItems.map((item) => (
             <NavLink
               key={item.to}
               to={item.to}
@@ -79,7 +81,7 @@ export function AppShell() {
 
       <nav className="safe-bottom fixed inset-x-0 bottom-0 z-40 border-t border-line bg-canvas/90 backdrop-blur md:hidden">
         <div className="mx-auto grid max-w-md grid-cols-5">
-          {NAV_ITEMS.map((item) => (
+          {navItems.map((item) => (
             <NavLink
               key={item.to}
               to={item.to}

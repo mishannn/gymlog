@@ -9,19 +9,22 @@ import type {
   WorkoutSet,
 } from './types';
 import { todayKey } from './utils';
+import { t } from './i18n';
 
-const EXPORT_HEADERS = [
-  'Дата',
-  'Начало',
-  'Конец',
-  'Упражнение',
-  'Подход',
-  'Вес (кг)',
-  'Повторения',
-  'Заметка',
-  'ID упражнения',
-  'ID тренировки',
-];
+function exportHeaders() {
+  return [
+    t('transfer.date'),
+    t('transfer.start'),
+    t('transfer.end'),
+    t('transfer.exercise'),
+    t('transfer.set'),
+    t('transfer.weightKg'),
+    t('transfer.reps'),
+    t('transfer.note'),
+    t('transfer.exerciseId'),
+    t('transfer.workoutId'),
+  ];
+}
 
 function csvNumber(value: number) {
   return String(value).replace('.', ',');
@@ -64,7 +67,7 @@ export async function exportWorkoutsCsv(): Promise<CsvExportResult> {
       a.createdAt - b.createdAt,
   );
 
-  const rows: string[][] = [EXPORT_HEADERS];
+  const rows: string[][] = [exportHeaders()];
   let exportedSets = 0;
 
   for (const workout of workouts) {

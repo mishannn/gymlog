@@ -1,4 +1,5 @@
 import { db } from '../db';
+import { t } from '../i18n';
 import {
   API_URL,
   API_RESOURCE,
@@ -34,14 +35,14 @@ interface TokenResponse {
 export class AuthError extends Error {
   offline: boolean;
 
-  constructor(message = 'Сессия истекла. Войдите снова.', offline = false) {
+  constructor(message = t('sync.error.sessionExpired'), offline = false) {
     super(message);
     this.name = 'AuthError';
     this.offline = offline;
   }
 }
 
-/** Access token живёт только в памяти вкладки. */
+/** The access token lives in tab memory only. */
 let accessToken: string | null = null;
 let accessTokenExpiresAt = 0;
 let sessionCache: StoredSession | null | undefined;
@@ -132,7 +133,7 @@ export async function hasStoredSession() {
 
 export function beginLogin(returnTo = '/settings') {
   if (!SYNC_CONFIGURED) {
-    throw new Error('Синхронизация не настроена: не задан адрес сервера.');
+    throw new Error(t('sync.error.notConfiguredAddress'));
   }
   const verifier = randomToken(64);
   const state = randomToken(24);
@@ -169,7 +170,7 @@ async function exchangeCode(code: string, codeVerifier: string) {
   const payload = (await response.json().catch(() => ({}))) as TokenResponse;
   if (!response.ok || !payload.access_token) {
     throw new AuthError(
-      payload.error_description || payload.message || 'Не удалось обменять код авторизации.',
+      payload.error_description || payload.message || t('sync.error.exchangeFailed'),
     );
   }
   return payload;
@@ -183,16 +184,16 @@ export async function completeLogin(code: string, state: string) {
   sessionStorage.removeItem(VERIFIER_KEY);
   sessionStorage.removeItem(RETURN_KEY);
 
-  if (!SYNC_CONFIGURED) throw new AuthError('Синхронизация не настроена.');
+  if (!SYNC_CONFIGURED) throw new AuthError(t('sync.error.notConfigured'));
   if (!expectedState || state !== expectedState) {
-    throw new AuthError('Состояние авторизации не совпало. Начните вход заново.');
+    throw new AuthError(t('sync.error.stateMismatch'));
   }
-  if (!verifier) throw new AuthError('Не найден PKCE-verifier. Начните вход заново.');
+  if (!verifier) throw new AuthError(t('sync.error.pkceMissing'));
 
   const payload = await exchangeCode(code, verifier);
   const token = payload.access_token;
-  if (!token) throw new AuthError('Сервер не вернул access token.');
-  if (!payload.refresh_token) throw new AuthError('Сервер не вернул refresh token.');
+  if (!token) throw new AuthError(t('sync.error.noAccessToken'));
+  if (!payload.refresh_token) throw new AuthError(t('sync.error.noRefreshToken'));
 
   applyAccessToken(token, payload.expires_in);
   const user = decodeJwtUser(token);
@@ -220,7 +221,7 @@ async function doRefresh(): Promise<string> {
       }),
     });
   } catch {
-    throw new AuthError('Нет связи с сервером. Повторим позже.', true);
+    throw new AuthError(t('sync.error.network'), true);
   }
 
   const payload = (await response.json().catch(() => ({}))) as TokenResponse;
@@ -230,7 +231,7 @@ async function doRefresh(): Promise<string> {
       await dropSession();
       throw new AuthError();
     }
-    throw new Error('Сервер не смог обновить сессию. Попробуем позже.');
+    throw new Error(t('sync.error.refreshFailed'));
   }
   if (generation !== authGeneration) throw new AuthError();
 

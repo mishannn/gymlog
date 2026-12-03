@@ -20,15 +20,19 @@ import {
 import {
   CATEGORY_ORDER,
   EQUIPMENT_ORDER,
-  TARGET_LABELS,
+  TARGET_ORDER,
   categoryLabel,
   equipmentLabel,
   exerciseDisplayName,
+  exerciseSteps,
+  targetLabel,
 } from '../lib/labels';
 import type { Exercise } from '../lib/types';
 import { cn } from '../lib/utils';
+import { useI18n } from '../lib/i18n';
 
 export function ManagePage() {
+  const { t, locale } = useI18n();
   const exercises = useAllExercisesIncludingHidden();
   const navigate = useNavigate();
   const [query, setQuery] = useState('');
@@ -36,6 +40,7 @@ export function ManagePage() {
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState<Exercise | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Exercise | null>(null);
+  const tag = locale === 'ru' ? 'ru-RU' : 'en-US';
 
   const customCount = exercises?.filter((exercise) => exercise.source === 'custom').length ?? 0;
   const datasetCount = (exercises?.length ?? 0) - customCount;
@@ -68,8 +73,8 @@ export function ManagePage() {
     if (!deleteTarget) return;
     const result = await deleteExerciseIfUnused(deleteTarget.id);
     setDeleteTarget(null);
-    if (result.deleted) toast.success('Упражнение удалено');
-    else toast.info('Упражнение используется в тренировках — скрыли его из каталога');
+    if (result.deleted) toast.success(t('manage.deleted'));
+    else toast.info(t('manage.hiddenToast'));
   };
 
   const handleToggle = async (exercise: Exercise) => {
@@ -85,19 +90,19 @@ export function ManagePage() {
         className="inline-flex items-center gap-1 text-sm font-medium text-quiet transition-colors hover:text-ink"
       >
         <ChevronLeft size={17} />
-        Настройки
+        {t('manage.toSettings')}
       </Link>
 
       <header className="flex items-start justify-between gap-3">
         <div>
           <p className="text-[13px] font-medium text-quiet tnum">
-            Своих: {customCount} · Из датасета: {datasetCount.toLocaleString('ru-RU')}
+            {t('manage.counts', { custom: customCount, dataset: datasetCount.toLocaleString(tag) })}
           </p>
-          <h1 className="mt-1 text-2xl font-semibold tracking-tight">Упражнения</h1>
+          <h1 className="mt-1 text-2xl font-semibold tracking-tight">{t('manage.title')}</h1>
         </div>
         <Button size="sm" variant="default" onClick={openCreate} className="shrink-0">
           <Plus size={16} />
-          Своё
+          {t('manage.custom')}
         </Button>
       </header>
 
@@ -109,7 +114,7 @@ export function ManagePage() {
         <Input
           value={query}
           onChange={(event) => setQuery(event.target.value)}
-          placeholder="Найти упражнение…"
+          placeholder={t('manage.searchPlaceholder')}
           className="h-11 rounded-xl border-border bg-card pl-9"
         />
       </div>
@@ -120,13 +125,13 @@ export function ManagePage() {
             value="all"
             className="h-8 rounded-lg text-xs font-semibold data-[state=active]:bg-secondary data-[state=active]:text-foreground"
           >
-            Все
+            {t('manage.tabAll')}
           </TabsTrigger>
           <TabsTrigger
             value="custom"
             className="h-8 rounded-lg text-xs font-semibold data-[state=active]:bg-secondary data-[state=active]:text-foreground"
           >
-            Мои
+            {t('manage.tabCustom')}
           </TabsTrigger>
         </TabsList>
       </Tabs>
@@ -147,14 +152,14 @@ export function ManagePage() {
                     <div className="flex items-center gap-0.5">
                       {!exercise.isActive ? (
                         <span className="mr-1 rounded-full border border-line bg-panel-2 px-2 py-0.5 text-[10px] font-medium text-quiet">
-                          Скрыто
+                          {t('manage.hidden')}
                         </span>
                       ) : null}
                       {isCustom ? (
                         <button
                           type="button"
                           onClick={() => openEdit(exercise)}
-                          aria-label="Редактировать"
+                          aria-label={t('manage.edit')}
                           className="grid h-8 w-8 place-items-center rounded-lg text-quiet transition-colors hover:bg-ink/5 hover:text-ink"
                         >
                           <Pencil size={14} />
@@ -163,7 +168,7 @@ export function ManagePage() {
                       <button
                         type="button"
                         onClick={() => handleToggle(exercise)}
-                        aria-label={exercise.isActive ? 'Скрыть' : 'Показать'}
+                        aria-label={exercise.isActive ? t('manage.hide') : t('manage.show')}
                         className="grid h-8 w-8 place-items-center rounded-lg text-quiet transition-colors hover:bg-ink/5 hover:text-ink"
                       >
                         {exercise.isActive ? <EyeOff size={15} /> : <Eye size={15} />}
@@ -172,7 +177,7 @@ export function ManagePage() {
                         <button
                           type="button"
                           onClick={() => setDeleteTarget(exercise)}
-                          aria-label="Удалить"
+                          aria-label={t('manage.delete')}
                           className="grid h-8 w-8 place-items-center rounded-lg text-quiet transition-colors hover:bg-danger/10 hover:text-danger"
                         >
                           <Trash2 size={14} />
@@ -187,20 +192,20 @@ export function ManagePage() {
           </div>
           {filtered.length > 100 ? (
             <p className="px-2 pt-3 text-center text-[11px] text-quiet">
-              Показаны первые 100 из {filtered.length.toLocaleString('ru-RU')}. Уточни поиск.
+              {t('manage.limit', { total: filtered.length.toLocaleString(tag) })}
             </p>
           ) : null}
         </>
       ) : (
         <p className="px-2 py-12 text-center text-sm text-quiet">
-          {tab === 'custom' ? 'Своих упражнений пока нет.' : 'Ничего не нашлось.'}
+          {tab === 'custom' ? t('manage.emptyCustom') : t('manage.empty')}
         </p>
       )}
 
       <ResponsiveSheet
         open={formOpen}
         onClose={() => setFormOpen(false)}
-        title={editing ? 'Редактировать упражнение' : 'Новое упражнение'}
+        title={editing ? t('manage.editTitle') : t('manage.newTitle')}
       >
         <ExerciseForm
           key={editing?.id ?? 'new'}
@@ -216,13 +221,13 @@ export function ManagePage() {
       <ConfirmDialog
         open={Boolean(deleteTarget)}
         onClose={() => setDeleteTarget(null)}
-        title="Удалить упражнение?"
+        title={t('manage.deleteTitle')}
         description={
           deleteTarget
-            ? `«${exerciseDisplayName(deleteTarget)}» будет удалено. Если оно есть в истории, мы скроем его из каталога.`
+            ? t('manage.deleteDescription', { name: exerciseDisplayName(deleteTarget) })
             : undefined
         }
-        confirmLabel="Удалить"
+        confirmLabel={t('common.delete')}
         confirmVariant="danger"
         onConfirm={handleDelete}
       />
@@ -237,19 +242,20 @@ interface ExerciseFormProps {
 }
 
 function ExerciseForm({ initial, onSaved, onRequestDelete }: ExerciseFormProps) {
+  const { t } = useI18n();
   const [name, setName] = useState(initial?.name ?? '');
   const [aliasRu, setAliasRu] = useState(initial?.aliasRu ?? '');
   const [category, setCategory] = useState(initial?.category ?? 'chest');
   const [equipment, setEquipment] = useState(initial?.equipment ?? 'barbell');
   const [target, setTarget] = useState(initial?.target ?? 'pectorals');
-  const [steps, setSteps] = useState((initial?.instructionStepsRu ?? []).join('\n'));
+  const [steps, setSteps] = useState((initial ? exerciseSteps(initial) : []).join('\n'));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
     if (!name.trim()) {
-      setError('Укажи название упражнения.');
+      setError(t('manage.nameRequired'));
       return;
     }
     setError(null);
@@ -265,9 +271,9 @@ function ExerciseForm({ initial, onSaved, onRequestDelete }: ExerciseFormProps) 
       };
       if (initial) await updateCustomExercise(initial.id, payload);
       else await createCustomExercise(payload);
-      onSaved(initial ? 'Упражнение обновлено' : 'Упражнение добавлено в каталог');
+      onSaved(initial ? t('manage.savedEdit') : t('manage.savedNew'));
     } catch {
-      setError('Не удалось сохранить. Попробуй ещё раз.');
+      setError(t('manage.saveError'));
     } finally {
       setSaving(false);
     }
@@ -279,29 +285,29 @@ function ExerciseForm({ initial, onSaved, onRequestDelete }: ExerciseFormProps) 
   return (
     <form onSubmit={handleSubmit} className="space-y-4 p-4 pb-6">
       <label className="block">
-        <span className="text-xs font-medium text-quiet">Название *</span>
+        <span className="text-xs font-medium text-quiet">{t('manage.name')}</span>
         <Input
           value={name}
           onChange={(event) => setName(event.target.value)}
-          placeholder="Например, тяга штанги к поясу"
+          placeholder={t('manage.namePlaceholder')}
           className="mt-1 h-11 rounded-xl border-border bg-secondary"
           autoFocus
         />
       </label>
 
       <label className="block">
-        <span className="text-xs font-medium text-quiet">Русское название (необязательно)</span>
+        <span className="text-xs font-medium text-quiet">{t('manage.russianName')}</span>
         <Input
           value={aliasRu}
           onChange={(event) => setAliasRu(event.target.value)}
-          placeholder="Как показывать в приложении"
+          placeholder={t('manage.russianNamePlaceholder')}
           className="mt-1 h-11 rounded-xl border-border bg-secondary"
         />
       </label>
 
       <div className="grid grid-cols-2 gap-3">
         <label className="block">
-          <span className="text-xs font-medium text-quiet">Категория</span>
+          <span className="text-xs font-medium text-quiet">{t('manage.category')}</span>
           <select
             value={category}
             onChange={(event) => setCategory(event.target.value)}
@@ -315,7 +321,7 @@ function ExerciseForm({ initial, onSaved, onRequestDelete }: ExerciseFormProps) 
           </select>
         </label>
         <label className="block">
-          <span className="text-xs font-medium text-quiet">Снаряд</span>
+          <span className="text-xs font-medium text-quiet">{t('manage.equipment')}</span>
           <select
             value={equipment}
             onChange={(event) => setEquipment(event.target.value)}
@@ -331,27 +337,27 @@ function ExerciseForm({ initial, onSaved, onRequestDelete }: ExerciseFormProps) 
       </div>
 
       <label className="block">
-        <span className="text-xs font-medium text-quiet">Целевая мышца</span>
+        <span className="text-xs font-medium text-quiet">{t('manage.target')}</span>
         <select
           value={target}
           onChange={(event) => setTarget(event.target.value)}
           className={fieldClass}
         >
-          {Object.entries(TARGET_LABELS).map(([value, label]) => (
+          {TARGET_ORDER.map((value) => (
             <option key={value} value={value}>
-              {label}
+              {targetLabel(value)}
             </option>
           ))}
         </select>
       </label>
 
       <label className="block">
-        <span className="text-xs font-medium text-quiet">Техника — по шагу на строку</span>
+        <span className="text-xs font-medium text-quiet">{t('manage.technique')}</span>
         <Textarea
           value={steps}
           onChange={(event) => setSteps(event.target.value)}
           rows={5}
-          placeholder={'Установи нужный вес\nДержи спину прямо\nВыполни подход'}
+          placeholder={t('manage.techniquePlaceholder')}
           className="mt-1 min-h-28 resize-none rounded-xl border-border bg-secondary px-3 py-2.5 text-sm leading-relaxed"
         />
       </label>
@@ -359,7 +365,7 @@ function ExerciseForm({ initial, onSaved, onRequestDelete }: ExerciseFormProps) 
       {error ? <p className="text-xs font-medium text-danger">{error}</p> : null}
 
       <Button type="submit" size="lg" className="w-full" disabled={saving}>
-        Сохранить
+        {t('manage.save')}
       </Button>
 
       {initial && onRequestDelete ? (
@@ -370,7 +376,7 @@ function ExerciseForm({ initial, onSaved, onRequestDelete }: ExerciseFormProps) 
           onClick={() => onRequestDelete(initial)}
         >
           <Trash2 size={15} />
-          Удалить упражнение
+          {t('manage.deleteExercise')}
         </Button>
       ) : null}
     </form>

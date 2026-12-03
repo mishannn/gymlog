@@ -1,20 +1,20 @@
 @import 'tailwindcss';
 @import 'tw-animate-css';
 
-/* Тёмная тема включается классом .dark на <html>: утилиты dark: следуют за ним. */
+/* Dark mode is enabled by the .dark class on <html>: dark: utilities follow it. */
 @custom-variant dark (&:where(.dark, .dark *));
 
 /*
- * Палитры. :root — светлая (по умолчанию), .dark — тёмная.
- * Значения — обычные CSS-переменные, поэтому переключаются в рантайме:
- * на них ссылаются и утилити-классы (через @theme inline ниже),
- * и инлайн-стили графиков/чекбоксов.
+ * Palettes. :root is light (default), .dark is dark.
+ * The values are plain CSS variables, so they switch at runtime:
+ * both utility classes (through @theme inline below) and inline styles
+ * of charts and checkboxes reference them.
  */
 :root {
   --radius: 0.75rem;
   color-scheme: light;
 
-  /* Светлая тема: тёплая бумага с зелёным подтоном, акцент — глубокий лайм. */
+  /* Light theme: warm paper with a green undertone, deep lime accent. */
   --background: #f4f6ef;
   --foreground: #1a1e16;
   --card: #ffffff;
@@ -35,7 +35,7 @@
   --input: #d6dcc9;
   --ring: #4d7c0f;
 
-  /* Проектные токены */
+  /* Product tokens */
   --canvas: #f4f6ef;
   --panel: #ffffff;
   --panel-2: #e9ede0;
@@ -46,7 +46,7 @@
   --brand: #4d7c0f;
   --brand-strong: #42690d;
   --brand-ink: #f4ffe4;
-  /* Неоновый лаймовый блок (герой): одинаково яркий в обеих темах. */
+  /* Neon lime hero block: equally bright in both themes. */
   --brand-block: #c6f24e;
   --brand-block-ink: #11150a;
   --danger: #c0332a;
@@ -56,7 +56,7 @@
 .dark {
   color-scheme: dark;
 
-  /* Тёмная тема — прежняя палитра приложения. */
+  /* Dark theme: the original app palette. */
   --background: #0b0c0b;
   --foreground: #f1f3ee;
   --card: #141614;
@@ -77,7 +77,7 @@
   --input: #262b24;
   --ring: #c6f24e;
 
-  /* Проектные токены */
+  /* Product tokens */
   --canvas: #0b0c0b;
   --panel: #141614;
   --panel-2: #1b1e1a;
@@ -116,7 +116,7 @@
   --color-input: var(--input);
   --color-ring: var(--ring);
 
-  /* Проектные токены */
+  /* Product tokens */
   --color-canvas: var(--canvas);
   --color-panel: var(--panel);
   --color-panel-2: var(--panel-2);

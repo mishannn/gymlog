@@ -3,7 +3,7 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
-  "description": "Gymlog — дневник тренировок: упражнения, вес, повторения, прогресс",
+  "description": "Gymlog is a workout journal: exercises, weights, reps, and progress",
   "license": "MIT",
   "scripts": {
     "dev": "vite",

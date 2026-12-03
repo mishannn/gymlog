@@ -6,12 +6,13 @@ import {
   formatDuration,
   formatRelativeDay,
   formatVolume,
-  plural,
   workoutDurationMs,
   workoutTimeLabel,
 } from '../lib/utils';
+import { useI18n } from '../lib/i18n';
 
 export function WorkoutSummaryCard({ summary }: { summary: WorkoutSummary }) {
+  const { t } = useI18n();
   const { workout, exerciseNames, setCount, volume } = summary;
   const timeLabel = workoutTimeLabel(workout);
   const duration = workoutDurationMs(workout);
@@ -30,7 +31,7 @@ export function WorkoutSummaryCard({ summary }: { summary: WorkoutSummary }) {
       </div>
       <p className="mt-1 text-xs text-quiet tnum">
         {duration ? `${formatDuration(duration)} · ` : ''}
-        {setCount} {plural(setCount, ['подход', 'подхода', 'подходов'])} · {formatVolume(volume)}
+        {t('common.sets', { count: setCount })} · {formatVolume(volume)}
       </p>
       {exerciseNames.length ? (
         <p className="mt-2.5 line-clamp-2 text-[13px] leading-relaxed text-ink/85">

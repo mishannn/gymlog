@@ -28,10 +28,10 @@ export async function authenticateApi(
 ): Promise<ApiIdentity> {
   const header = request.headers.get("authorization");
   if (!header?.toLowerCase().startsWith("bearer ")) {
-    throw new ApiAuthError(401, "Требуется Bearer access token.", "Bearer");
+    throw new ApiAuthError(401, "Bearer access token required.", "Bearer");
   }
   const token = header.slice(7).trim();
-  if (!token) throw new ApiAuthError(401, "Пустой access token.", "Bearer");
+  if (!token) throw new ApiAuthError(401, "Empty access token.", "Bearer");
 
   let issuer: string;
   try {
@@ -39,13 +39,13 @@ export async function authenticateApi(
     if (typeof unverified.iss !== "string") throw new Error("no iss");
     issuer = unverified.iss;
   } catch {
-    throw new ApiAuthError(401, "Некорректный access token.", "Bearer error=\"invalid_token\"");
+    throw new ApiAuthError(401, "Invalid access token.", "Bearer error=\"invalid_token\"");
   }
 
   const base = baseUrl(env);
   const allowedIssuers = new Set([base, `${base}/api/auth`]);
   if (!allowedIssuers.has(issuer.replace(/\/+$/, ""))) {
-    throw new ApiAuthError(401, "Неизвестный issuer.", "Bearer error=\"invalid_token\"");
+    throw new ApiAuthError(401, "Unknown issuer.", "Bearer error=\"invalid_token\"");
   }
 
   const context = await auth.$context;
@@ -66,7 +66,7 @@ export async function authenticateApi(
       ...(local ?? { jwksUrl: `${base}/api/auth/jwks` }),
     });
   } catch (error) {
-    const message = error instanceof Error ? error.message : "Ошибка проверки токена";
+    const message = error instanceof Error ? error.message : "Token verification failed";
     throw new ApiAuthError(
       401,
       message,
@@ -75,7 +75,7 @@ export async function authenticateApi(
   }
 
   const userId = typeof claims.sub === "string" ? claims.sub : "";
-  if (!userId) throw new ApiAuthError(401, "В токене нет sub.", "Bearer error=\"invalid_token\"");
+  if (!userId) throw new ApiAuthError(401, "Token has no sub.", "Bearer error=\"invalid_token\"");
   const scopes =
     typeof claims.scope === "string" ? claims.scope.split(" ").filter(Boolean) : [];
   return { userId, scopes, claims: claims as Record<string, unknown> };

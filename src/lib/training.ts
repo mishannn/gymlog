@@ -1,6 +1,8 @@
 import { exerciseDisplayName } from './labels';
 import {
   MUSCLE_GROUPS,
+  muscleGroupHint,
+  muscleGroupLabel,
   resolveExerciseMuscleGroup,
   secondaryMuscleGroups,
 } from './muscles';
@@ -15,11 +17,11 @@ import {
   dateKeyToTs,
   formatNumber,
   formatWeight,
-  plural,
   toDateKey,
   todayKey,
   workoutTimestamp,
 } from './utils';
+import { getLocale, t } from './i18n';
 
 const DAY_MS = 86_400_000;
 const ANALYSIS_WINDOW_DAYS = 28;
@@ -40,16 +42,13 @@ const EXPERIENCE_MULTIPLIER: Record<UserProfile['experience'], number> = {
   advanced: 1.2,
 };
 
-export const EXPERIENCE_LABELS: Record<UserProfile['experience'], string> = {
-  beginner: 'Новичок',
-  intermediate: 'Средний',
-  advanced: 'Опытный',
-};
+export function experienceLabel(value: UserProfile['experience']) {
+  return t(`profile.experience.${value}` as const);
+}
 
-export const MODE_LABELS: Record<UserProfile['mode'], string> = {
-  growth: 'Рост',
-  maintain: 'Поддержание',
-};
+export function modeLabel(value: UserProfile['mode']) {
+  return t(`profile.mode.${value}` as const);
+}
 
 export type MuscleStatus = 'none' | 'recover' | 'overload' | 'lagging' | 'due' | 'ontrack';
 
@@ -59,32 +58,29 @@ export type Trend = 'up' | 'flat' | 'down';
 
 export type ExerciseSignal = 'increase' | 'reps' | 'hold' | 'deload';
 
-export const MUSCLE_LEVEL_LABELS: Record<MuscleLevel, string> = {
-  none: 'Нет данных',
-  start: 'Старт',
-  base: 'База',
-  working: 'Рабочий',
-  good: 'Хороший',
-  strong: 'Сильный',
+export function muscleLevelLabel(value: MuscleLevel) {
+  return t(`exerciseLevel.${value}` as const);
+}
+
+const STATUS_TONES: Record<MuscleStatus, 'brand' | 'warn' | 'danger' | 'quiet'> = {
+  none: 'quiet',
+  recover: 'quiet',
+  overload: 'danger',
+  lagging: 'warn',
+  due: 'warn',
+  ontrack: 'brand',
 };
 
-export const MUSCLE_STATUS_META: Record<
-  MuscleStatus,
-  { label: string; tone: 'brand' | 'warn' | 'danger' | 'quiet' }
-> = {
-  none: { label: 'Нет данных', tone: 'quiet' },
-  recover: { label: 'Восстановление', tone: 'quiet' },
-  overload: { label: 'Много объёма', tone: 'danger' },
-  lagging: { label: 'Мало нагрузки', tone: 'warn' },
-  due: { label: 'Пора вернуть', tone: 'warn' },
-  ontrack: { label: 'В норме', tone: 'brand' },
-};
+export function muscleStatusMeta(status: MuscleStatus) {
+  return {
+    label: t(`muscleStatus.${status}` as const),
+    tone: STATUS_TONES[status],
+  };
+}
 
-export const TREND_LABELS: Record<Trend, string> = {
-  up: 'Растёт',
-  flat: 'Держится',
-  down: 'Проседает',
-};
+export function trendLabel(trend: Trend) {
+  return t(`trend.${trend}` as const);
+}
 
 export interface ExerciseInsight {
   exerciseId: string;
@@ -116,7 +112,7 @@ export interface MuscleInsight {
   weeklySets: number;
   targetSets: number;
   weeklyFrequency: number;
-  /** Упражнения, которые дают этой группе вторичную нагрузку. */
+  /** Exercises that give this group secondary load. */
   secondarySources: string[];
   lastTs: number | null;
   daysSince: number | null;
@@ -128,7 +124,7 @@ export interface MuscleInsight {
   isFocus: boolean;
   actions: string[];
   exercises: ExerciseInsight[];
-  /** Чем выше, тем раньше группу стоит тренировать. */
+  /** Higher means the group should be trained sooner. */
   priority: number;
   hasData: boolean;
 }
@@ -203,19 +199,20 @@ function roundToHalf(value: number) {
 }
 
 function whenLabel(days: number | null) {
-  if (days === null) return 'не было';
-  if (days <= 0) return 'сегодня';
-  if (days === 1) return 'вчера';
-  return `${days} ${plural(days, ['день', 'дня', 'дней'])} назад`;
+  if (days === null) return t('coach.when.never');
+  if (days <= 0) return t('coach.when.today');
+  if (days === 1) return t('coach.when.yesterday');
+  return t('coach.when.daysAgo', { count: days });
 }
 
 function formatGroupList(groups: MuscleInsight[]) {
-  const labels = groups.map((group) => group.label.toLocaleLowerCase('ru-RU'));
+  const labels = groups.map((group) => group.label.toLocaleLowerCase(getLocale()));
   if (!labels.length) return '';
   if (labels.length === 1) return labels[0];
-  if (labels.some((label) => label.includes(' и '))) return labels.join(', ');
-  if (labels.length === 2) return `${labels[0]} и ${labels[1]}`;
-  return `${labels.slice(0, -1).join(', ')} и ${labels[labels.length - 1]}`;
+  return new Intl.ListFormat(getLocale() === 'ru' ? 'ru-RU' : 'en-US', {
+    style: 'long',
+    type: 'conjunction',
+  }).format(labels);
 }
 
 function levelForScore(score: number): MuscleLevel {
@@ -238,9 +235,9 @@ function estimateOneRepMax(weight: number, reps: number) {
 }
 
 /**
- * Сравнивать e1RM «своего веса» и веса с отягощением нельзя:
- * у bodyweight-подхода 0 кг — это не нулевая нагрузка. Поэтому
- * переход 0 ↔ вес считаем отдельно, а не по формуле e1RM.
+ * e1RM of bodyweight and weighted sets cannot be compared: a bodyweight
+ * set at 0 kg is not zero load. So the 0 <-> weight transition is handled
+ * separately instead of by the e1RM formula.
  */
 function exerciseTrend(previous: SessionTop | undefined, last: SessionTop): Trend {
   if (!previous) return 'flat';
@@ -281,7 +278,9 @@ function weightIncrement(exercise: Exercise, groupId: MuscleGroupId) {
 }
 
 function setLabel(weight: number, reps: number) {
-  return weight > 0 ? `${formatWeight(weight)} кг × ${reps}` : `Свой вес × ${reps}`;
+  return weight > 0
+    ? t('workout.setWeightReps', { weight: formatWeight(weight), reps })
+    : t('workout.setBodyweightReps', { reps });
 }
 
 function buildExerciseSignal(
@@ -291,18 +290,20 @@ function buildExerciseSignal(
   previous: SessionTop | undefined,
   daysSince: number,
 ) {
+  const kg = (value: number) => t('units.kgValue', { value: formatWeight(value) });
+
   if (daysSince > 21) {
     return {
       signal: 'hold' as ExerciseSignal,
-      signalLabel: 'Верни упражнение',
+      signalLabel: t('coach.signal.return'),
       suggestion:
         exercise.equipment === 'assisted'
-          ? 'Давно без нагрузки. Верни упражнение с комфортной поддержкой и запасом повторений.'
+          ? t('coach.suggestion.returnNoLoad')
           : last.weight > 0
-            ? `Давно без нагрузки. Верни упражнение с весом на 10–15% ниже прошлого — около ${formatWeight(
-                roundToHalf(last.weight * 0.875),
-              )} кг.`
-            : 'Давно без нагрузки. Верни упражнение с комфортным числом повторений.',
+            ? t('coach.suggestion.returnWeight', {
+                weight: kg(roundToHalf(last.weight * 0.875)),
+              })
+            : t('coach.suggestion.returnComfort'),
       nextWeight: undefined,
       increment: undefined,
     };
@@ -318,8 +319,8 @@ function buildExerciseSignal(
     if (!enoughReps) {
       return {
         signal: 'reps' as ExerciseSignal,
-        signalLabel: 'Добери повторы',
-        suggestion: `Добери до ${threshold} повторений, затем уменьшай поддержку.`,
+        signalLabel: t('coach.signal.moreReps'),
+        suggestion: t('coach.suggestion.assistedReps', { threshold }),
         nextWeight: undefined,
         increment: undefined,
       };
@@ -327,18 +328,18 @@ function buildExerciseSignal(
     if (previous && last.reps >= previous.reps) {
       return {
         signal: 'increase' as ExerciseSignal,
-        signalLabel: 'Пора усложнить',
-        suggestion: 'Стало легко — уменьши поддержку на одну ступень или добавь 1–2 повторения.',
+        signalLabel: t('coach.signal.progress'),
+        suggestion: t('coach.suggestion.assistedEasy'),
         nextWeight: undefined,
         increment: undefined,
       };
     }
     return {
       signal: 'hold' as ExerciseSignal,
-      signalLabel: 'Держи',
+      signalLabel: t('coach.signal.hold'),
       suggestion: previous
-        ? `Закрепи ${last.reps} повт. ещё на одной тренировке, затем уменьшай поддержку.`
-        : `Первый замер: ${last.reps} повт. Закрепи результат ещё на одной тренировке.`,
+        ? t('coach.suggestion.assistedHold', { reps: last.reps })
+        : t('coach.suggestion.assistedFirst', { reps: last.reps }),
       nextWeight: undefined,
       increment: undefined,
     };
@@ -350,10 +351,10 @@ function buildExerciseSignal(
     if (lastBodyweight) {
       return {
         signal: 'hold' as ExerciseSignal,
-        signalLabel: 'Держи',
+        signalLabel: t('coach.signal.hold'),
         suggestion: enoughReps
-          ? `Вернулся к своему весу: ${last.reps} повт. Закрепи результат.`
-          : `Вернулся к своему весу. Добери до ${threshold} повт.`,
+          ? t('coach.suggestion.backBodyweightEnough', { reps: last.reps })
+          : t('coach.suggestion.backBodyweightReps', { threshold }),
         nextWeight: undefined,
         increment: undefined,
       };
@@ -361,16 +362,23 @@ function buildExerciseSignal(
     if (enoughReps) {
       return {
         signal: 'hold' as ExerciseSignal,
-        signalLabel: 'Закрепи вес',
-        suggestion: `Добавил ${formatWeight(last.weight)} кг: ${last.reps} повт. Ещё одна тренировка — и можно двигаться дальше.`,
+        signalLabel: t('coach.signal.cementWeight'),
+        suggestion: t('coach.suggestion.cementAddedWeight', {
+          weight: kg(last.weight),
+          reps: last.reps,
+        }),
         nextWeight: undefined,
         increment: undefined,
       };
     }
     return {
       signal: 'reps' as ExerciseSignal,
-      signalLabel: 'Добери повторы',
-      suggestion: `С ${formatWeight(last.weight)} кг пока ${last.reps} повт. Добери до ${threshold}.`,
+      signalLabel: t('coach.signal.moreReps'),
+      suggestion: t('coach.suggestion.repsWithWeight', {
+        weight: kg(last.weight),
+        reps: last.reps,
+        threshold,
+      }),
       nextWeight: undefined,
       increment: undefined,
     };
@@ -380,8 +388,8 @@ function buildExerciseSignal(
     if (enoughReps && previous && last.reps >= previous.reps) {
       return {
         signal: 'increase' as ExerciseSignal,
-        signalLabel: 'Пора усложнить',
-        suggestion: `${last.reps} повт. — можно добавить 1–2 повторения или небольшое отягощение.`,
+        signalLabel: t('coach.signal.progress'),
+        suggestion: t('coach.suggestion.bodyweightProgress', { reps: last.reps }),
         nextWeight: undefined,
         increment: undefined,
       };
@@ -389,16 +397,16 @@ function buildExerciseSignal(
     if (!enoughReps) {
       return {
         signal: 'reps' as ExerciseSignal,
-        signalLabel: 'Добери повторы',
-        suggestion: `Добери до ${threshold} повторений, прежде чем усложнять.`,
+        signalLabel: t('coach.signal.moreReps'),
+        suggestion: t('coach.suggestion.bodyweightReps', { threshold }),
         nextWeight: undefined,
         increment: undefined,
       };
     }
     return {
       signal: 'hold' as ExerciseSignal,
-      signalLabel: 'Держи',
-      suggestion: `Держи ${last.reps} повт. ещё одну тренировку, затем добавляй повторение.`,
+      signalLabel: t('coach.signal.hold'),
+      suggestion: t('coach.suggestion.bodyweightHold', { reps: last.reps }),
       nextWeight: undefined,
       increment: undefined,
     };
@@ -409,10 +417,12 @@ function buildExerciseSignal(
     const nextWeight = roundToHalf(last.weight + increment);
     return {
       signal: 'increase' as ExerciseSignal,
-      signalLabel: `Пора +${formatWeight(increment)} кг`,
-      suggestion: `Верх диапазона закрыт: ${formatWeight(last.weight)} кг × ${last.reps}. Следующий шаг — ${formatWeight(
-        nextWeight,
-      )} кг.`,
+      signalLabel: `${t('coach.signal.progress')} +${kg(increment)}`,
+      suggestion: t('coach.suggestion.increase', {
+        weight: kg(last.weight),
+        reps: last.reps,
+        nextWeight: kg(nextWeight),
+      }),
       nextWeight,
       increment,
     };
@@ -421,8 +431,8 @@ function buildExerciseSignal(
   if (enoughReps && !previous) {
     return {
       signal: 'hold' as ExerciseSignal,
-      signalLabel: 'Держи',
-      suggestion: `Первый замер: ${last.reps} повт. Закрепи вес ещё на одной тренировке.`,
+      signalLabel: t('coach.signal.hold'),
+      suggestion: t('coach.suggestion.firstWeight', { reps: last.reps }),
       nextWeight: undefined,
       increment: undefined,
     };
@@ -431,8 +441,8 @@ function buildExerciseSignal(
   if (enoughReps && e1rmUp && !sameWeight) {
     return {
       signal: 'hold' as ExerciseSignal,
-      signalLabel: 'Закрепи вес',
-      suggestion: `Новый вес закрепляется. Ещё одна тренировка с ${last.reps} повт. — и можно двигаться дальше.`,
+      signalLabel: t('coach.signal.cementWeight'),
+      suggestion: t('coach.suggestion.newWeightHold', { reps: last.reps }),
       nextWeight: undefined,
       increment: undefined,
     };
@@ -441,8 +451,11 @@ function buildExerciseSignal(
   if (!enoughReps) {
     return {
       signal: 'reps' as ExerciseSignal,
-      signalLabel: 'Добери повторы',
-      suggestion: `Сейчас ${last.reps} повт. Добери до ${threshold}, прежде чем добавлять вес.`,
+      signalLabel: t('coach.signal.moreReps'),
+      suggestion: t('coach.suggestion.moreReps', {
+        reps: last.reps,
+        threshold,
+      }),
       nextWeight: undefined,
       increment: undefined,
     };
@@ -452,10 +465,17 @@ function buildExerciseSignal(
     const weightDropped = previous ? last.weight < previous.weight - 0.01 : false;
     return {
       signal: (weightDropped ? 'deload' : 'hold') as ExerciseSignal,
-      signalLabel: weightDropped ? 'Снизь вес' : 'Держи вес',
+      signalLabel: weightDropped
+        ? t('coach.signal.reduceWeight')
+        : t('coach.signal.keepWeight'),
       suggestion: weightDropped
-        ? 'Вес просел. Снизь на 5–10% и вернись к чистым повторениям.'
-        : `Повторы просели: ${last.reps}${previous ? ` после ${previous.reps}` : ''}. Оставь вес и добери повторения.`,
+        ? t('coach.suggestion.deload')
+        : t('coach.suggestion.repsDropped', {
+            reps: last.reps,
+            previous: previous
+              ? t('coach.suggestion.afterReps', { reps: previous.reps })
+              : '',
+          }),
       nextWeight: undefined,
       increment: undefined,
     };
@@ -463,8 +483,8 @@ function buildExerciseSignal(
 
   return {
     signal: 'hold' as ExerciseSignal,
-    signalLabel: 'Держи вес',
-    suggestion: `Работай с этим весом, пока ${last.reps} повт. не станут стабильными.`,
+    signalLabel: t('coach.signal.keepWeight'),
+    suggestion: t('coach.suggestion.holdWeight', { reps: last.reps }),
     nextWeight: undefined,
     increment: undefined,
   };
@@ -499,25 +519,32 @@ function buildGroupActions(args: {
   const actions: string[] = [];
   const gap = Math.max(0, Math.ceil(targetSets - weeklySets));
   const avgRepsLabel =
-    lastSessionAvgReps > 0 ? ` × ~${formatNumber(lastSessionAvgReps, 0)} повт` : '';
+    lastSessionAvgReps > 0
+      ? t('coach.action.avgReps', { reps: formatNumber(lastSessionAvgReps, 0) })
+      : '';
 
   if (status === 'none') {
-    actions.push('Добавь 2–3 упражнения на эту группу — и помощник начнёт считать нагрузку.');
+    actions.push(t('coach.action.noData'));
     if (isFocus) {
-      actions.push(`Ориентир — ${targetSets} подх. в неделю. Начни с 3–4 подходов.`);
+      actions.push(t('coach.action.noDataFocus', { target: targetSets }));
     }
     return actions;
   }
 
   if (status === 'recover') {
     actions.push(
-      `Нагрузка была ${lastLabel}: ${formatNumber(lastSessionSets)} подх.${avgRepsLabel}. Дай мышце ещё ~${recoveryLeft} ч.`,
+      t('coach.action.recoverLoad', {
+        last: lastLabel,
+        sets: t('units.setsShort', { value: formatNumber(lastSessionSets) }),
+        avg: avgRepsLabel,
+        hours: recoveryLeft,
+      }),
     );
     if (readyExercise) {
       actions.push(
         readyExercise.nextWeight
-          ? `После восстановления можно поднять вес в «${readyExercise.name}».`
-          : `После восстановления можно усложнить «${readyExercise.name}».`,
+          ? t('coach.action.recoverIncrease', { name: readyExercise.name })
+          : t('coach.action.recoverProgress', { name: readyExercise.name }),
       );
     }
     return actions;
@@ -525,24 +552,27 @@ function buildGroupActions(args: {
 
   if (status === 'overload') {
     actions.push(
-      `За 7 дней ${formatNumber(weeklySets)} подх. (${formatNumber(
-        weeklyFrequency,
-      )} трен./нед) — больше, чем нужно для текущего режима.`,
+      t('coach.action.overloadWeekly', {
+        sets: t('units.setsShort', { value: formatNumber(weeklySets) }),
+        frequency: formatNumber(weeklyFrequency),
+      }),
     );
-    actions.push('Убери 2–3 подхода на следующей неделе: больше объёма уже не даёт роста.');
+    actions.push(t('coach.action.overloadReduce'));
     if (recoveryLeft > 0) {
-      actions.push(`И дай группе ещё ~${recoveryLeft} ч восстановления.`);
+      actions.push(t('coach.action.overloadRecovery', { hours: recoveryLeft }));
     }
-    if (readyExercise) actions.push(`Вес в «${readyExercise.name}» при этом можно повышать.`);
+    if (readyExercise) {
+      actions.push(t('coach.action.overloadIncrease', { name: readyExercise.name }));
+    }
     return actions;
   }
 
   if (status === 'due') {
-    actions.push(`Последняя нагрузка — ${lastLabel}. Пора вернуть группу в тренировку.`);
+    actions.push(t('coach.action.dueRecover', { last: lastLabel }));
     actions.push(
       isFocus
-        ? `Начни с 3–4 подходов и выйди на ${targetSets} за неделю.`
-        : 'Хватит 3–4 подходов, чтобы не терять тонус.',
+        ? t('coach.action.dueFocus', { target: targetSets })
+        : t('coach.action.dueMaintain'),
     );
     return actions;
   }
@@ -550,26 +580,45 @@ function buildGroupActions(args: {
   if (status === 'lagging') {
     actions.push(
       weeklyFrequency >= 2
-        ? `Сейчас ${formatNumber(weeklySets)} из ${targetSets} подх. Добавь ${gap} в текущие тренировки, а не новый день.`
-        : `Сейчас ${formatNumber(weeklySets)} из ${targetSets} подх. До ориентира не хватает ${gap} — хватит 1–2 плотных тренировок.`,
+        ? t('coach.action.laggingFrequent', {
+            sets: formatNumber(weeklySets),
+            target: targetSets,
+            gap,
+          })
+        : t('coach.action.laggingRare', {
+            sets: formatNumber(weeklySets),
+            target: targetSets,
+            gap,
+          }),
     );
-    if (readyExercise) actions.push(`Можно начать с веса: «${readyExercise.name}».`);
+    if (readyExercise) {
+      actions.push(t('coach.action.laggingStart', { name: readyExercise.name }));
+    }
     return actions;
   }
 
   if (readyExercise) {
-    actions.push(`Пора добавить вес: «${readyExercise.name}» — ${readyExercise.suggestion}`);
+    actions.push(
+      t('coach.action.increase', {
+        name: readyExercise.name,
+        suggestion: readyExercise.suggestion,
+      }),
+    );
   } else if (mode === 'growth' && isFocus) {
     actions.push(
       weeklyFrequency <= 1.2 && weeklySets >= targetSets * 0.8
-        ? 'Ориентир набран — можно тренировать реже, но плотнее, и прогрессировать в весе.'
-        : 'Ориентир набран — прогрессируй в весе, когда верх диапазона повторений закрыт.',
+        ? t('coach.action.targetReachedFrequent')
+        : t('coach.action.targetReachedFocus'),
     );
   } else {
-    actions.push('Ориентир набран — держи уровень и следи за восстановлением.');
+    actions.push(t('coach.action.targetReached'));
   }
   if (isFocus && weeklySets < targetSets) {
-    actions.push(`До ориентира осталось ${formatNumber(targetSets - weeklySets)} подх./нед.`);
+    actions.push(
+      t('coach.action.remaining', {
+        sets: formatNumber(targetSets - weeklySets),
+      }),
+    );
   }
   return actions;
 }
@@ -832,7 +881,7 @@ export function analyzeTraining({
       ? clamp(Math.round(volumeScore + frequencyScore + progressScore), 0, 100)
       : 0;
     const level = lastEntry ? levelForScore(score) : 'none';
-    const statusMeta = MUSCLE_STATUS_META[status];
+    const statusMeta = muscleStatusMeta(status);
     const readyExercise = exerciseInsights.find((exercise) => exercise.signal === 'increase');
     const actions = buildGroupActions({
       status,
@@ -883,11 +932,11 @@ export function analyzeTraining({
 
     groupInsights.push({
       id: definition.id,
-      label: definition.label,
-      hint: definition.hint,
+      label: muscleGroupLabel(definition.id),
+      hint: muscleGroupHint(definition.id),
       score,
       level,
-      levelLabel: MUSCLE_LEVEL_LABELS[level],
+      levelLabel: muscleLevelLabel(level),
       status,
       statusLabel: statusMeta.label,
       statusTone: statusMeta.tone,
@@ -937,9 +986,8 @@ export function analyzeTraining({
   if (!hasData) {
     nextSession = {
       kind: 'start',
-      title: 'Начнём с базы',
-      description:
-        'Добавь первую тренировку с подходами — и помощник покажет, какие мышцы получают достаточно нагрузки, а где пора добавить объём.',
+      title: t('coach.next.start.title'),
+      description: t('coach.next.start.description'),
       groups: hasFocus
         ? focusInsights
         : profile.mode === 'growth'
@@ -953,25 +1001,24 @@ export function analyzeTraining({
     if (!trainable.length) {
       nextSession = {
         kind: 'rest',
-        title: 'Сначала восстановление',
-        description:
-          'Все мышцы недавно получили нагрузку. Дай им 36–72 часа, а затем возвращайся к тренировкам.',
+        title: t('coach.next.rest.title'),
+        description: t('coach.next.rest.description'),
         groups: [],
       };
     } else if (profile.mode === 'maintain') {
       nextSession = {
         kind: 'train',
-        title: 'Поддержание объёма',
-        description:
-          'Все группы получают объём на поддержание. Начни с тех, кому сейчас нужнее нагрузка; фокус можно выбрать, чтобы поставить группы выше в списке.',
+        title: t('coach.next.maintain.title'),
+        description: t('coach.next.maintain.description'),
         groups: trainable.slice(0, 3),
       };
     } else {
       nextSession = {
         kind: 'choose-focus',
-        title: `Кандидаты в фокус: ${formatGroupList(suggestedFocus)}`,
-        description:
-          'Выбери 1–3 фокусные группы ниже — им достанется максимум объёма. Остальные получат базовую нагрузку: её может хватить для роста или только для поддержания — зависит от опыта.',
+        title: t('coach.next.chooseFocus.title', {
+          groups: formatGroupList(suggestedFocus),
+        }),
+        description: t('coach.next.chooseFocus.description'),
         groups: suggestedFocus,
       };
     }
@@ -984,37 +1031,38 @@ export function analyzeTraining({
     if (!chosen.length) {
       nextSession = {
         kind: 'rest',
-        title: 'Фокус пока отдыхает',
-        description:
-          'Все фокусные группы недавно получили нагрузку. Если тренируешься сегодня, возьми другую группу или сделай лёгкую сессию.',
+        title: t('coach.next.focusRest.title'),
+        description: t('coach.next.focusRest.description'),
         groups: focusInsights,
       };
     } else {
       const primary = chosen[0];
-      const groupPhrase = chosen.length === 1 ? 'этой группы' : 'этих групп';
       let description: string;
       if (primary.status === 'none') {
-        description = `С ${groupPhrase} можно начать: ${primary.targetSets} подх. в неделю хватит для первых результатов.`;
+        description = t('coach.next.begin', {
+          groups: formatGroupList(chosen),
+          target: primary.targetSets,
+        });
       } else if (primary.status === 'lagging') {
         const gap = Math.max(2, Math.ceil(primary.targetSets - primary.weeklySets));
-        description =
-          chosen.length === 1
-            ? `Не хватает объёма: ${formatGroupList(chosen)}. Начни с этой группы и добери ${gap} подх./нед.`
-            : `Не хватает объёма: ${formatGroupList(chosen)}. Начни с этих групп и добери объём до целей недели.`;
+        description = t(
+          chosen.length === 1 ? 'coach.next.laggingSingle' : 'coach.next.laggingMany',
+          { groups: formatGroupList(chosen), gap },
+        );
       } else if (primary.status === 'due') {
-        description = `Пора вернуть: ${formatGroupList(chosen)}. Начни с 3–4 подходов без героизма.`;
+        description = t('coach.next.due', { groups: formatGroupList(chosen) });
       } else {
         description =
           profile.mode === 'maintain'
-            ? 'Объём на поддержание в норме. Держи текущий уровень и следи за восстановлением.'
-            : 'Фокусные группы получают достаточно объёма. Следующий шаг — добавлять вес, когда верх диапазона повторений закрыт.';
+            ? t('coach.next.maintainOnTrack')
+            : t('coach.next.focusOnTrack');
       }
       nextSession = {
         kind: 'train',
-        title:
-          profile.mode === 'maintain'
-            ? `Поддержание: ${formatGroupList(chosen)}`
-            : `Фокус: ${formatGroupList(chosen)}`,
+        title: t(
+          profile.mode === 'maintain' ? 'coach.next.maintainTitle' : 'coach.next.focusTitle',
+          { groups: formatGroupList(chosen) },
+        ),
         description,
         groups: chosen,
       };
@@ -1025,9 +1073,10 @@ export function analyzeTraining({
   if (profile.mode === 'growth' && !hasFocus && hasData) {
     actions.push({
       kind: 'focus',
-      title: `Выбрать фокус: ${formatGroupList(suggestedFocus)}`,
-      detail:
-        'Фокусным группам достанется максимум объёма, остальным — базовый объём.',
+      title: t('coach.plan.chooseFocus.title', {
+        groups: formatGroupList(suggestedFocus),
+      }),
+      detail: t('coach.plan.chooseFocus.detail'),
     });
   }
 
@@ -1046,10 +1095,10 @@ export function analyzeTraining({
     actions.push({
       kind: 'increase',
       title: exercise.nextWeight
-        ? `Поднять вес: ${exercise.name}`
-        : `Усложнить: ${exercise.name}`,
+        ? t('coach.plan.increaseWeight.title', { name: exercise.name })
+        : t('coach.plan.progress.title', { name: exercise.name }),
       detail: `${exercise.suggestion}${
-        status === 'recover' ? ' Сначала дай группе восстановиться.' : ''
+        status === 'recover' ? t('coach.plan.recoverFirst') : ''
       }`,
       muscleId: groupId,
       exerciseId: exercise.exerciseId,
@@ -1064,15 +1113,19 @@ export function analyzeTraining({
     const gap = Math.max(0, Math.ceil(volumeCandidate.targetSets - volumeCandidate.weeklySets));
     actions.push({
       kind: 'volume',
-      title: `Добавить объём: ${volumeCandidate.label}`,
+      title: t('coach.plan.addVolume.title', { label: volumeCandidate.label }),
       detail:
         volumeCandidate.status === 'due'
-          ? `Последняя нагрузка — ${volumeCandidate.lastLabel}. Верни группу в ближайшую тренировку с 3–4 подходов.`
-          : `Сейчас ${formatNumber(volumeCandidate.weeklySets)} из ${volumeCandidate.targetSets} подх./нед. Нужно ещё ~${gap} подх. ${
-              volumeCandidate.weeklyFrequency >= 2
-                ? 'Добавь их в уже существующие тренировки, а не новый день.'
-                : 'Хватит 1–2 плотных тренировок.'
-            }`,
+          ? t('coach.plan.volumeDue', { last: volumeCandidate.lastLabel })
+          : t('coach.plan.volumeLacking', {
+              sets: formatNumber(volumeCandidate.weeklySets),
+              target: volumeCandidate.targetSets,
+              gap,
+              advice:
+                volumeCandidate.weeklyFrequency >= 2
+                  ? t('coach.plan.volumeLackingAdd')
+                  : t('coach.plan.volumeLackingFew'),
+            }),
       muscleId: volumeCandidate.id,
     });
   }
@@ -1100,13 +1153,21 @@ export function analyzeTraining({
     );
     actions.push({
       kind: 'rest',
-      title: `Отдохнуть: ${restCandidate.label}`,
+      title: t('coach.plan.rest.title', { label: restCandidate.label }),
       detail:
         restCandidate.status === 'recover'
-          ? `Нагрузка была ${restCandidate.lastLabel} (${formatNumber(
-              restCandidate.lastSessionSets,
-            )} подх.). До полного восстановления — ещё ~${hoursLeft} ч.`
-          : `За 7 дней ${formatNumber(restCandidate.weeklySets)} подх. — выше рабочего диапазона. На следующей неделе убери 2–3 подхода.`,
+          ? t('coach.plan.restRecover', {
+              last: restCandidate.lastLabel,
+              sets: t('units.setsShort', {
+                value: formatNumber(restCandidate.lastSessionSets),
+              }),
+              hours: hoursLeft,
+            })
+          : t('coach.plan.restOverload', {
+              sets: t('units.setsShort', {
+                value: formatNumber(restCandidate.weeklySets),
+              }),
+            }),
       muscleId: restCandidate.id,
     });
   }
@@ -1118,10 +1179,12 @@ export function analyzeTraining({
     if (fallback) {
       actions.push({
         kind: 'hold',
-        title: `${fallback.label}: держим курс`,
-        detail: `Объём ${formatNumber(fallback.weeklySets)} из ${fallback.targetSets} подх., прогресс ${
-          TREND_LABELS[fallback.trend].toLocaleLowerCase('ru-RU')
-        }. Продолжай в том же духе и повышай вес, когда закроешь повторения.`,
+        title: t('coach.plan.hold.title', { label: fallback.label }),
+        detail: t('coach.plan.hold.detail', {
+          sets: formatNumber(fallback.weeklySets),
+          target: fallback.targetSets,
+          trend: trendLabel(fallback.trend).toLocaleLowerCase(getLocale()),
+        }),
         muscleId: fallback.id,
       });
     }

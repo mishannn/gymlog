@@ -77,7 +77,7 @@ export async function updateProfile(
     try {
       new Intl.DateTimeFormat("en-US", { timeZone: timezone });
     } catch {
-      throw new ToolError("INVALID_INPUT", `Неизвестная таймзона: ${timezone}`);
+      throw new ToolError("INVALID_INPUT", `Unknown timezone: ${timezone}`);
     }
   }
   const experience = patch.experience ?? current.experience;
@@ -90,16 +90,16 @@ export async function updateProfile(
   }
   const daysPerWeek = patch.daysPerWeek ?? current.daysPerWeek;
   if (!Number.isInteger(daysPerWeek) || daysPerWeek < 2 || daysPerWeek > 6) {
-    throw new ToolError("INVALID_INPUT", "days_per_week: целое от 2 до 6");
+    throw new ToolError("INVALID_INPUT", "days_per_week: integer from 2 to 6");
   }
   const focus = patch.focusGroups ?? current.focusGroups;
   if (focus.length > 3) {
-    throw new ToolError("INVALID_INPUT", "focus_groups: не больше 3 групп");
+    throw new ToolError("INVALID_INPUT", "focus_groups: at most 3 groups");
   }
   const known = await db.select({ id: muscleGroups.id }).from(muscleGroups);
   const knownIds = new Set(known.map((item) => item.id));
   for (const id of focus) {
-    if (!knownIds.has(id)) throw new ToolError("INVALID_INPUT", `Неизвестная группа: ${id}`);
+    if (!knownIds.has(id)) throw new ToolError("INVALID_INPUT", `Unknown group: ${id}`);
   }
   const now = Date.now();
   await db
@@ -238,8 +238,8 @@ export async function getWorkout(
     .limit(1);
   const row = rows[0];
   if (!row) {
-    throw new ToolError("WORKOUT_NOT_FOUND", "Тренировка не найдена", {
-      hint: "Проверь дату или id; список есть в list_workouts.",
+    throw new ToolError("WORKOUT_NOT_FOUND", "Workout not found", {
+      hint: "Check the date or id; list_workouts has the list.",
     });
   }
   const [bundle] = await assembleBundles(db, userId, [row]);
@@ -498,19 +498,19 @@ export async function getContext(db: GymlogDb, userId: string) {
     },
     last_workout: latest,
     usage_hint:
-      "Для поиска упражнений сначала вызови get_exercise_facets; дата уже в таймзоне пользователя.",
+      "To search exercises, call get_exercise_facets first; the date is already in the user's timezone.",
   };
 }
 
 function validateWeight(weight: number) {
   if (!Number.isFinite(weight) || weight < 0 || weight > 500) {
-    throw new ToolError("INVALID_INPUT", "Вес должен быть числом от 0 до 500 кг.");
+    throw new ToolError("INVALID_INPUT", "Weight must be a number from 0 to 500 kg.");
   }
 }
 
 export function validateReps(reps: number) {
   if (!Number.isInteger(reps) || reps < 1 || reps > 100) {
-    throw new ToolError("INVALID_INPUT", "Повторения должны быть целым числом от 1 до 100.");
+    throw new ToolError("INVALID_INPUT", "Reps must be an integer from 1 to 100.");
   }
 }
 
@@ -531,7 +531,7 @@ export async function logWorkout(
   const profile = await getUserProfile(db, userId);
   const date = input.date ?? todayKey(profile.timezone);
   if (!isDateKey(date)) throw new ToolError("INVALID_INPUT", "date: YYYY-MM-DD");
-  if (!input.exercises.length) throw new ToolError("INVALID_INPUT", "Добавь хотя бы одно упражнение.");
+  if (!input.exercises.length) throw new ToolError("INVALID_INPUT", "Add at least one exercise.");
 
   const merged = new Map<
     string,
@@ -621,9 +621,9 @@ export async function appendSets(
     .where(and(eq(workouts.id, input.workoutId), eq(workouts.userId, userId), isNull(workouts.deletedAt)))
     .limit(1);
   const workout = workoutRows[0];
-  if (!workout) throw new ToolError("WORKOUT_NOT_FOUND", "Тренировка не найдена.");
+  if (!workout) throw new ToolError("WORKOUT_NOT_FOUND", "Workout not found.");
   const resolved = await resolveExercise(db, userId, input.exercise);
-  if (!input.sets.length) throw new ToolError("INVALID_INPUT", "Нужен хотя бы один подход.");
+  if (!input.sets.length) throw new ToolError("INVALID_INPUT", "At least one set is required.");
   for (const set of input.sets) validateSet(set);
 
   const existingEntries = await db
@@ -689,9 +689,9 @@ export async function updateSet(
   input: { setId: string; weight?: number; reps?: number },
 ) {
   const found = await findSetForUser(db, userId, input.setId);
-  if (!found) throw new ToolError("SET_NOT_FOUND", "Подход не найден.");
+  if (!found) throw new ToolError("SET_NOT_FOUND", "Set not found.");
   if (input.weight === undefined && input.reps === undefined) {
-    throw new ToolError("INVALID_INPUT", "Укажи weight и/или reps.");
+    throw new ToolError("INVALID_INPUT", "Provide weight and/or reps.");
   }
   if (input.weight !== undefined) validateWeight(input.weight);
   if (input.reps !== undefined) validateReps(input.reps);
@@ -723,7 +723,7 @@ export async function updateSet(
 
 export async function deleteSet(db: GymlogDb, userId: string, setId: string) {
   const found = await findSetForUser(db, userId, setId);
-  if (!found) throw new ToolError("SET_NOT_FOUND", "Подход не найден.");
+  if (!found) throw new ToolError("SET_NOT_FOUND", "Set not found.");
   const now = Date.now();
   await db.update(sets).set({ deletedAt: now, updatedAt: now }).where(eq(sets.id, setId));
   await db.update(workouts).set({ updatedAt: now }).where(eq(workouts.id, found.workout.id));
@@ -744,7 +744,7 @@ export async function softDeleteWorkout(db: GymlogDb, userId: string, workoutId:
     .where(and(eq(workouts.id, workoutId), eq(workouts.userId, userId), isNull(workouts.deletedAt)))
     .limit(1);
   const workout = rows[0];
-  if (!workout) throw new ToolError("WORKOUT_NOT_FOUND", "Тренировка не найдена.");
+  if (!workout) throw new ToolError("WORKOUT_NOT_FOUND", "Workout not found.");
   const now = Date.now();
   await db.update(workouts).set({ deletedAt: now, updatedAt: now }).where(eq(workouts.id, workoutId));
   const bundle = (await assembleBundles(db, userId, [{ ...workout, deletedAt: now, updatedAt: now }]))[0]!;

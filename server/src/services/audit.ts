@@ -118,7 +118,7 @@ async function restoreWorkout(db: GymlogDb, userId: string, snapshot: WorkoutBun
     .where(and(eq(workouts.id, workoutId), eq(workouts.userId, userId)))
     .limit(1);
   if (!owner.length) {
-    throw new ToolError("WORKOUT_NOT_FOUND", "Нельзя откатить: тренировка не найдена.");
+    throw new ToolError("WORKOUT_NOT_FOUND", "Cannot undo: workout not found.");
   }
   await db.delete(sets).where(eq(sets.workoutId, workoutId));
   await db.delete(workoutExercises).where(eq(workoutExercises.workoutId, workoutId));
@@ -219,12 +219,12 @@ export async function undoLastChange(db: GymlogDb, userId: string) {
     .orderBy(desc(mcpAudit.createdAt))
     .limit(1);
   const row = rows[0];
-  if (!row) throw new ToolError("NOT_FOUND", "Нет изменений MCP, которые можно откатить.");
+  if (!row) throw new ToolError("NOT_FOUND", "There are no MCP changes to undo.");
 
   const before = row.beforeJson ? (JSON.parse(row.beforeJson) as AuditSnapshot) : null;
   const after = row.afterJson ? (JSON.parse(row.afterJson) as AuditSnapshot) : null;
   const target = after ?? before;
-  if (!target) throw new ToolError("NOT_FOUND", "У последнего изменения нет снимка для отката.");
+  if (!target) throw new ToolError("NOT_FOUND", "The last change has no snapshot to undo.");
 
   if (target.kind === "workout") {
     if (!before) {

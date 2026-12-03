@@ -38,47 +38,53 @@ import {
 } from '../lib/import';
 import { parseCsv, readCsvFile, type CsvParseResult } from '../lib/csv';
 import { exerciseDisplayName, exerciseMeta } from '../lib/labels';
-import { cn, dateKeyToTs, formatDate, formatWeight, plural, workoutTimeLabel } from '../lib/utils';
+import { cn, dateKeyToTs, formatDate, formatWeight, workoutTimeLabel } from '../lib/utils';
+import { t, useI18n } from '../lib/i18n';
 import type { Exercise } from '../lib/types';
 
 type Step = 'file' | 'columns' | 'exercises' | 'preview';
 type ExerciseChoice = string | 'skip';
 
-const STEP_TITLES: Record<Step, string> = {
-  file: 'Импорт CSV',
-  columns: 'Колонки',
-  exercises: 'Упражнения',
-  preview: 'Проверка',
+const STEP_TITLES: Record<Step, 'import.step.file' | 'import.step.columns' | 'import.step.exercises' | 'import.step.preview'> = {
+  file: 'import.step.file',
+  columns: 'import.step.columns',
+  exercises: 'import.step.exercises',
+  preview: 'import.step.preview',
 };
 
 function buildHeaders(rows: string[][], withHeader: boolean) {
   const width = rows.reduce((max, row) => Math.max(max, row.length), 0);
   if (!withHeader) {
-    return Array.from({ length: width }, (_, index) => `Колонка ${index + 1}`);
+    return Array.from({ length: width }, (_, index) => t('import.columnN', { number: index + 1 }));
   }
   const headerRow = rows[0] ?? [];
   return Array.from({ length: width }, (_, index) => {
     const value = (headerRow[index] ?? '').trim();
-    return value || `Колонка ${index + 1}`;
+    return value || t('import.columnN', { number: index + 1 });
   });
 }
 
 function rowCountLabel(item: ImportExerciseName) {
   if (item.setCount > 0) {
-    return `${item.setCount} ${plural(item.setCount, ['подход', 'подхода', 'подходов'])}`;
+    return t('common.sets', { count: item.setCount });
   }
-  return `${item.rowCount} ${plural(item.rowCount, ['строка', 'строки', 'строк'])}`;
+  return t('common.rows', { count: item.rowCount });
 }
 
 function setsPreview(sets: Array<{ weight: number; reps: number }>) {
   const visible = sets
     .slice(0, 2)
-    .map((set) => (set.weight > 0 ? `${formatWeight(set.weight)}×${set.reps}` : `${set.reps} повт`));
+    .map((set) =>
+      set.weight > 0
+        ? `${formatWeight(set.weight)}×${set.reps}`
+        : t('import.repsShort', { reps: set.reps }),
+    );
   const suffix = sets.length > 2 ? ` +${sets.length - 2}` : '';
   return visible.join(' · ') + suffix;
 }
 
 export function ImportPage() {
+  const { t } = useI18n();
   const navigate = useNavigate();
   const exercises = useAllExercisesIncludingHidden();
   const [step, setStep] = useState<Step>('file');
@@ -199,7 +205,7 @@ export function ImportPage() {
   const handleFile = async (file?: File) => {
     if (!file) return;
     if (file.size > 10 * 1024 * 1024) {
-      toast.error('Файл больше 10 МБ.');
+      toast.error(t('import.fileTooLarge'));
       return;
     }
 
@@ -207,10 +213,10 @@ export function ImportPage() {
     try {
       const text = await readCsvFile(file);
       const result = parseCsv(text);
-      if (!result.rows.length) throw new Error('В файле нет строк.');
+      if (!result.rows.length) throw new Error(t('import.emptyFile'));
       applyParsed(result, file.name);
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Не удалось прочитать файл.');
+      toast.error(error instanceof Error ? error.message : t('import.readError'));
     } finally {
       setLoadingFile(false);
       if (inputRef.current) inputRef.current.value = '';
@@ -237,7 +243,7 @@ export function ImportPage() {
   const goToExercises = () => {
     if (!analysis) return;
     if (!analysis.workouts.length) {
-      toast.error('Не удалось распознать тренировки. Проверь колонки.');
+      toast.error(t('import.noWorkouts'));
       return;
     }
     setStep(analysis.exerciseNames.length ? 'exercises' : 'preview');
@@ -277,11 +283,11 @@ export function ImportPage() {
     try {
       const result = await importWorkouts(finalData.workouts);
       toast.success(
-        `Импортировано ${result.workouts} ${plural(result.workouts, ['тренировка', 'тренировки', 'тренировок'])}.`,
+        t('import.done', { count: result.workouts }),
       );
       navigate('/history');
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Не удалось импортировать данные.');
+      toast.error(error instanceof Error ? error.message : t('import.error'));
     } finally {
       setImporting(false);
     }
@@ -297,7 +303,7 @@ export function ImportPage() {
         {step === 'file' ? (
           <Link
             to="/settings"
-            aria-label="Назад"
+            aria-label={t("common.back")}
             className="grid h-10 w-10 shrink-0 place-items-center rounded-xl text-quiet transition-colors hover:bg-ink/5 hover:text-ink"
           >
             <ChevronLeft size={20} />
@@ -306,7 +312,7 @@ export function ImportPage() {
           <button
             type="button"
             onClick={goBack}
-            aria-label="Назад"
+            aria-label={t("common.back")}
             className="grid h-10 w-10 shrink-0 place-items-center rounded-xl text-quiet transition-colors hover:bg-ink/5 hover:text-ink"
           >
             <ChevronLeft size={20} />
@@ -314,9 +320,9 @@ export function ImportPage() {
         )}
         <div className="min-w-0">
           <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-quiet">
-            {step === 'file' ? 'Настройки' : `Шаг ${stepNumber} из 3`}
+            {step === 'file' ? t('import.settingsKicker') : t('import.stepOf', { current: stepNumber })}
           </p>
-          <h1 className="mt-1 text-2xl font-semibold tracking-tight">{STEP_TITLES[step]}</h1>
+          <h1 className="mt-1 text-2xl font-semibold tracking-tight">{t(STEP_TITLES[step])}</h1>
         </div>
       </div>
 
@@ -337,7 +343,7 @@ export function ImportPage() {
       {step === 'file' ? (
         <div className="space-y-4">
           <p className="text-sm leading-relaxed text-quiet">
-            CSV из другого приложения или резервная копия Gymlog.
+            {t('import.fileDescription')}
           </p>
           <label
             onDragOver={(event) => {
@@ -372,9 +378,9 @@ export function ImportPage() {
               )}
             </span>
             <span className="mt-3 text-sm font-semibold">
-              {loadingFile ? 'Читаем файл…' : 'Выбрать CSV-файл'}
+              {loadingFile ? t('import.reading') : t('import.chooseFile')}
             </span>
-            <span className="mt-1 text-xs text-quiet">или перетащи его сюда</span>
+            <span className="mt-1 text-xs text-quiet">{t('import.orDrop')}</span>
           </label>
         </div>
       ) : null}
@@ -384,10 +390,9 @@ export function ImportPage() {
           <div className="rounded-2xl border border-line bg-panel px-4 py-3">
             <label className="flex items-center justify-between gap-3">
               <span className="min-w-0">
-                <span className="block text-xs font-medium">Первая строка — заголовки</span>
+                <span className="block text-xs font-medium">{t('import.firstRowHeader')}</span>
                 <span className="mt-0.5 block truncate text-[11px] text-quiet">
-                  {fileName} · {dataRows.length}{' '}
-                  {plural(dataRows.length, ['строка', 'строки', 'строк'])}
+                  {t('import.fileRows', { file: fileName, count: dataRows.length })}
                 </span>
               </span>
               <input
@@ -400,7 +405,7 @@ export function ImportPage() {
           </div>
 
           <section className="rounded-2xl border border-line bg-panel p-4">
-            <h2 className="text-sm font-semibold">Поля Gymlog</h2>
+            <h2 className="text-sm font-semibold">{t('import.gymlogFields')}</h2>
             <div className="mt-3 grid gap-3 sm:grid-cols-2">
               {mainFields.map((field) => (
                 <ColumnField
@@ -420,7 +425,7 @@ export function ImportPage() {
 
             <details className="mt-4 border-t border-line pt-3">
               <summary className="cursor-pointer select-none text-xs font-medium text-quiet">
-                Дополнительные колонки
+                {t('import.advancedFields')}
               </summary>
               <div className="mt-3 grid gap-3 sm:grid-cols-2">
                 {advancedFields.map((field) => (
@@ -444,22 +449,23 @@ export function ImportPage() {
           {analysis ? (
             <div className="rounded-xl border border-line bg-panel px-3.5 py-3">
               <div className="flex items-center justify-between gap-3">
-                <span className="text-xs text-quiet">Распознано</span>
+                <span className="text-xs text-quiet">{t('import.recognized')}</span>
                 <span className="text-xs font-semibold tnum">
-                  {analysis.workouts.length}{' '}
-                  {plural(analysis.workouts.length, ['тренировка', 'тренировки', 'тренировок'])} ·{' '}
-                  {analysis.setRows} {plural(analysis.setRows, ['подход', 'подхода', 'подходов'])}
+                  {t('import.recognizedValue', {
+                    workouts: t('common.workouts', { count: analysis.workouts.length }),
+                    sets: t('common.sets', { count: analysis.setRows }),
+                  })}
                 </span>
               </div>
               {analysis.errors.length ? (
                 <p className="mt-1 text-[11px] text-warn">
-                  {analysis.errors.length} строк с ошибками
+                  {t('import.errorsCount', { count: analysis.errors.length })}
                 </p>
               ) : null}
             </div>
           ) : (
             <p className="px-1 text-xs text-quiet">
-              Выбери дату, упражнение и повторения.
+              {t('import.pickFields')}
             </p>
           )}
 
@@ -469,7 +475,7 @@ export function ImportPage() {
             onClick={goToExercises}
             disabled={!analysis || !analysis.workouts.length}
           >
-            Далее
+            {t('import.next')}
             <ArrowRight size={17} />
           </Button>
         </div>
@@ -479,8 +485,11 @@ export function ImportPage() {
         <div className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <p className="text-xs text-quiet">
-              {matchedCount} из {nameItems.length} сопоставлено
-              {skippedCount ? ` · ${skippedCount} пропущено` : ''}
+              {t('import.matched', {
+                matched: matchedCount,
+                total: nameItems.length,
+                suffix: skippedCount ? t('import.skippedSuffix', { count: skippedCount }) : '',
+              })}
             </p>
             {unmatchedItems.length ? (
               <div className="flex gap-1.5">
@@ -495,7 +504,7 @@ export function ImportPage() {
                       : 'border-line bg-panel-2 text-quiet hover:text-ink',
                   )}
                 >
-                  Все
+                  {t('import.allTab')}
                 </button>
                 <button
                   type="button"
@@ -508,7 +517,7 @@ export function ImportPage() {
                       : 'border-line bg-panel-2 text-quiet hover:text-ink',
                   )}
                 >
-                  Без пары · {unmatchedItems.length}
+                  {t('import.unmatchedTab', { count: unmatchedItems.length })}
                 </button>
               </div>
             ) : null}
@@ -519,14 +528,14 @@ export function ImportPage() {
               <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-brand/15 text-brand">
                 <Check size={17} />
               </span>
-              <p className="text-sm font-medium">Все упражнения определены по ID.</p>
+              <p className="text-sm font-medium">{t('import.allById')}</p>
             </div>
           ) : visibleNames.length === 0 ? (
             <div className="flex items-center gap-3 rounded-2xl border border-brand/25 bg-brand/5 px-4 py-4">
               <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-brand/15 text-brand">
                 <Check size={17} />
               </span>
-              <p className="text-sm font-medium">Все упражнения сопоставлены.</p>
+              <p className="text-sm font-medium">{t('import.allMatched')}</p>
             </div>
           ) : (
             <div className="space-y-2.5">
@@ -563,12 +572,12 @@ export function ImportPage() {
                         )}
                       >
                         {skipped
-                          ? 'Пропущено'
+                          ? t('import.skipped')
                           : exercise
-                            ? 'Сопоставлено'
+                            ? t('import.matchedBadge')
                             : ambiguousKeys.has(item.key)
-                              ? 'Несколько вариантов'
-                              : 'Не найдено'}
+                              ? t('import.ambiguous')
+                              : t('import.notFound')}
                       </span>
                     </div>
 
@@ -601,12 +610,12 @@ export function ImportPage() {
                           className="mt-2.5 flex w-full items-center justify-center gap-2 rounded-xl border border-dashed border-warn/40 bg-warn/5 py-2.5 text-xs font-semibold text-warn transition-colors hover:bg-warn/10"
                         >
                           <Search size={14} />
-                          Выбрать упражнение
+                          {t('import.chooseExercise')}
                         </button>
                       )
                     ) : (
                       <p className="mt-2 text-[11px] text-quiet">
-                        Строки с этим названием не попадут в импорт.
+{t('import.skippedHint')}
                       </p>
                     )}
 
@@ -617,7 +626,7 @@ export function ImportPage() {
                         className="inline-flex items-center gap-1 text-[11px] font-medium text-quiet transition-colors hover:text-ink"
                       >
                         {skipped ? <RotateCcw size={12} /> : <SkipForward size={12} />}
-                        {skipped ? 'Вернуть' : 'Пропустить'}
+                        {skipped ? t('import.restore') : t('import.skip')}
                       </button>
                     </div>
                   </div>
@@ -628,7 +637,7 @@ export function ImportPage() {
 
           {unmatchedItems.length ? (
             <p className="text-center text-[11px] text-quiet">
-              Осталось выбрать: {unmatchedItems.length}
+{t('import.leftToChoose', { count: unmatchedItems.length })}
             </p>
           ) : null}
 
@@ -638,7 +647,7 @@ export function ImportPage() {
             onClick={() => setStep('preview')}
             disabled={unmatchedItems.length > 0 || !analysis}
           >
-            Далее
+            {t('import.next')}
             <ArrowRight size={17} />
           </Button>
         </div>
@@ -652,7 +661,7 @@ export function ImportPage() {
                 {finalData.workouts.length}
               </p>
               <p className="mt-1 text-[11px] text-quiet">
-                {plural(finalData.workouts.length, ['тренировка', 'тренировки', 'тренировок'])}
+                {t('common.workouts', { count: finalData.workouts.length })}
               </p>
             </div>
             <div className="rounded-2xl border border-line bg-panel px-3.5 py-3">
@@ -660,7 +669,7 @@ export function ImportPage() {
                 {finalData.exerciseCount}
               </p>
               <p className="mt-1 text-[11px] text-quiet">
-                {plural(finalData.exerciseCount, ['упражнение', 'упражнения', 'упражнений'])}
+                {t('common.exercises', { count: finalData.exerciseCount })}
               </p>
             </div>
             <div className="rounded-2xl border border-line bg-panel px-3.5 py-3">
@@ -668,7 +677,7 @@ export function ImportPage() {
                 {finalData.setCount}
               </p>
               <p className="mt-1 text-[11px] text-quiet">
-                {plural(finalData.setCount, ['подход', 'подхода', 'подходов'])}
+                {t('common.sets', { count: finalData.setCount })}
               </p>
             </div>
             <div className="rounded-2xl border border-line bg-panel px-3.5 py-3">
@@ -680,7 +689,7 @@ export function ImportPage() {
               >
                 {skippedRows}
               </p>
-              <p className="mt-1 text-[11px] text-quiet">пропущено</p>
+              <p className="mt-1 text-[11px] text-quiet">{t('import.skippedCount')}</p>
             </div>
           </section>
 
@@ -688,19 +697,19 @@ export function ImportPage() {
             <details className="rounded-2xl border border-warn/25 bg-warn/5 px-3.5 py-3">
               <summary className="flex cursor-pointer items-center gap-1.5 text-xs font-semibold text-warn">
                 <AlertTriangle size={13} />
-                Не разобрано строк: {analysis.errors.length}
+                {t('import.errorsTitle', { count: analysis.errors.length })}
               </summary>
               <ul className="mt-2 space-y-1.5">
                 {analysis.errors.slice(0, 8).map((error) => (
                   <li key={error.row} className="flex gap-2 text-[11px] leading-relaxed text-quiet">
-                    <span className="shrink-0 tnum text-warn">Строка {error.row}</span>
+                    <span className="shrink-0 tnum text-warn">{t('import.row', { row: error.row })}</span>
                     <span>{error.reason}</span>
                   </li>
                 ))}
               </ul>
               {analysis.errors.length > 8 ? (
                 <p className="mt-1.5 text-[11px] text-quiet">
-                  …и ещё {analysis.errors.length - 8}
+                  {t('import.andMore', { count: analysis.errors.length - 8 })}
                 </p>
               ) : null}
             </details>
@@ -708,10 +717,9 @@ export function ImportPage() {
 
           <section className="overflow-hidden rounded-2xl border border-line bg-panel">
             <div className="flex items-center justify-between gap-3 border-b border-line px-4 py-3">
-              <h2 className="text-sm font-semibold">Что добавится</h2>
+              <h2 className="text-sm font-semibold">{t('import.whatWillBeAdded')}</h2>
               <span className="text-[11px] text-quiet tnum">
-                {workoutsCount}{' '}
-                {plural(workoutsCount, ['тренировка', 'тренировки', 'тренировок'])}
+                {t('common.workouts', { count: workoutsCount })}
               </span>
             </div>
             <div className="divide-y divide-line/60">
@@ -736,18 +744,18 @@ export function ImportPage() {
                               className="flex items-baseline justify-between gap-3 text-xs"
                             >
                               <span className="min-w-0 truncate">
-                                {source ? exerciseDisplayName(source) : 'Упражнение'}
+                                {source ? exerciseDisplayName(source) : t('import.workoutFallback')}
                               </span>
                               <span className="shrink-0 text-[11px] text-quiet tnum">
                                 {exercise.sets.length
                                   ? setsPreview(exercise.sets)
-                                  : 'без подходов'}
+                                  : t('import.noSets')}
                               </span>
                             </div>
                           );
                         })
                       ) : (
-                        <p className="text-[11px] text-quiet">Без упражнений</p>
+                        <p className="text-[11px] text-quiet">{t('import.noExercises')}</p>
                       )}
                     </div>
                     {workout.note ? (
@@ -761,17 +769,17 @@ export function ImportPage() {
             </div>
             {finalData.workouts.length > 8 ? (
               <p className="border-t border-line/60 px-4 py-2.5 text-center text-[11px] text-quiet">
-                Ещё {finalData.workouts.length - 8} тренировок
+                {t('import.moreWorkouts', { count: finalData.workouts.length - 8 })}
               </p>
             ) : null}
           </section>
 
           {workoutsCount ? (
             <p className="text-center text-[11px] text-quiet">
-              Тренировки добавятся к текущим.
+              {t('import.addedToCurrent')}
             </p>
           ) : (
-            <p className="text-center text-xs text-warn">Нет строк для импорта.</p>
+            <p className="text-center text-xs text-warn">{t('import.nothingToImport')}</p>
           )}
 
           <Button
@@ -786,8 +794,8 @@ export function ImportPage() {
               <Upload size={17} />
             )}
             {importing
-              ? 'Импортируем…'
-              : `Импортировать ${workoutsCount} ${plural(workoutsCount, ['тренировку', 'тренировки', 'тренировок'])}`}
+              ? t('import.importing')
+              : t('import.importButton', { count: workoutsCount })}
           </Button>
         </div>
       ) : null}
@@ -796,7 +804,7 @@ export function ImportPage() {
         open={Boolean(picker)}
         onClose={() => setPicker(null)}
         onPick={handlePick}
-        title="Сопоставить упражнение"
+        title={t('import.matchExerciseTitle')}
         subtitle={picker ? `${picker.name} · ${picker.count}` : undefined}
         initialQuery={picker?.name ?? ''}
       />
@@ -816,11 +824,13 @@ function ColumnField({ field, headers, value, sample, onChange }: ColumnFieldPro
   return (
     <label className="block min-w-0">
       <span className="flex items-center gap-1 text-xs font-medium">
-        {field.label}
+        {t(field.labelKey)}
         {field.required ? <span className="text-danger">*</span> : null}
       </span>
-      {field.hint ? (
-        <span className="mt-0.5 block text-[10px] leading-relaxed text-quiet">{field.hint}</span>
+      {field.hintKey ? (
+        <span className="mt-0.5 block text-[10px] leading-relaxed text-quiet">
+          {t(field.hintKey)}
+        </span>
       ) : null}
       <select
         value={value === null ? '' : String(value)}
@@ -829,7 +839,7 @@ function ColumnField({ field, headers, value, sample, onChange }: ColumnFieldPro
         }
         className="mt-1.5 h-10 w-full rounded-lg border border-line bg-panel-2 px-2.5 text-xs text-ink outline-none focus:border-line-strong"
       >
-        <option value="">Не использовать</option>
+        <option value="">{t('import.doNotUse')}</option>
         {headers.map((header, index) => (
           <option key={`${header}-${index}`} value={index}>
             {index + 1}. {header}
@@ -837,7 +847,7 @@ function ColumnField({ field, headers, value, sample, onChange }: ColumnFieldPro
         ))}
       </select>
       {sample?.trim() ? (
-        <span className="mt-1 block truncate text-[10px] text-quiet">Пример: {sample.trim()}</span>
+        <span className="mt-1 block truncate text-[10px] text-quiet">{t('import.example', { sample: sample.trim() })}</span>
       ) : null}
     </label>
   );

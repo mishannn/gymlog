@@ -5,7 +5,7 @@ import { ToolError } from "../lib/errors";
 
 export function requireRequestId(requestId: unknown): string {
   if (typeof requestId !== "string" || !requestId.trim()) {
-    throw new ToolError("INVALID_INPUT", "request_id обязателен для любого write-инструмента.");
+    throw new ToolError("INVALID_INPUT", "request_id is required for any write tool.");
   }
   return requestId.trim();
 }
@@ -45,18 +45,18 @@ export async function withIdempotency<T extends Record<string, unknown>>(
       .where(and(eq(idempotencyKeys.userId, userId), eq(idempotencyKeys.requestId, requestId)))
       .limit(1);
     const row = existing[0];
-    if (!row) throw new ToolError("INTERNAL", "Не удалось проверить request_id.");
+    if (!row) throw new ToolError("INTERNAL", "Could not check request_id.");
     if (row.tool !== tool) {
       throw new ToolError(
         "DUPLICATE_REQUEST_MISMATCH",
-        `request_id уже использован для ${row.tool}.`,
+        `request_id has already been used for ${row.tool}.`,
       );
     }
     if (row.responseJson === pending) {
       if (now - row.createdAt < 60_000) {
         throw new ToolError(
           "DUPLICATE_REQUEST_IN_PROGRESS",
-          "Запрос с этим request_id уже выполняется. Повторите позже.",
+          "A request with this request_id is already in progress. Try again later.",
         );
       }
       // A crashed worker left a stale reservation: take it over.

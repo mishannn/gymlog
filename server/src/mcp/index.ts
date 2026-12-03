@@ -50,7 +50,7 @@ export function createMcpRoute(auth: GymlogAuth, env: Env) {
         { name: "gymlog", version: "0.1.0" },
         {
           instructions:
-            "Дневник тренировок Gymlog. Сначала get_exercise_facets или get_context, затем поиск и запись. Все write-инструменты требуют request_id.",
+            "Gymlog workout diary. Start with get_exercise_facets or get_context, then search and write. All write tools require request_id.",
         },
       );
       if (!userId) {
