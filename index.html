@@ -3,7 +3,26 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <meta name="theme-color" content="#0b0c0b" />
+    <meta name="theme-color" content="#f4f6ef" />
+    <script>
+      // Ставим тему до первого кадра, чтобы не было вспышки чужой палитры.
+      // Значения синхронны с src/lib/theme.ts: ключ 'gymlog-theme', светлая по умолчанию.
+      (function () {
+        try {
+          var stored = localStorage.getItem('gymlog-theme');
+          var choice = stored === 'dark' || stored === 'system' ? stored : 'light';
+          var dark =
+            choice === 'dark' ||
+            (choice === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches);
+          if (dark) document.documentElement.classList.add('dark');
+          document
+            .querySelector('meta[name="theme-color"]')
+            .setAttribute('content', dark ? '#0b0c0b' : '#f4f6ef');
+        } catch (error) {
+          /* без localStorage остаёмся на светлой теме */
+        }
+      })();
+    </script>
     <link rel="icon" type="image/svg+xml" href="%BASE_URL%favicon.svg" />
     <meta
       name="description"

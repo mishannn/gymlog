@@ -41,7 +41,7 @@ export function HomePage() {
         <h1 className="mt-1 text-2xl font-semibold tracking-tight">Дневник тренировок</h1>
       </header>
 
-      <section className="relative overflow-hidden rounded-3xl bg-brand p-5 text-brand-ink">
+      <section className="relative overflow-hidden rounded-3xl bg-brand-block p-5 text-brand-block-ink">
         <div className="pointer-events-none absolute -right-12 -top-16 h-44 w-44 rounded-full bg-white/20 blur-2xl" />
         <div className="relative">
           <h2 className="text-[26px] font-bold leading-[1.15] tracking-tight">
@@ -53,7 +53,7 @@ export function HomePage() {
               value={date}
               onChange={(event) => setDate(event.target.value)}
               aria-label="Дата тренировки"
-              className="h-12 min-w-0 flex-1 rounded-xl border-brand-ink/15 bg-white/25 text-[15px] font-semibold text-brand-ink shadow-none [color-scheme:light] focus-visible:border-brand-ink/40 focus-visible:ring-brand-ink/20"
+              className="h-12 min-w-0 flex-1 rounded-xl border-brand-block-ink/15 bg-white/25 text-[15px] font-semibold text-brand-block-ink shadow-none [color-scheme:light] focus-visible:border-brand-block-ink/40 focus-visible:ring-brand-block-ink/20"
             />
             <Button
               variant="dark"

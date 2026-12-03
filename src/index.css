@@ -1,10 +1,62 @@
 @import 'tailwindcss';
 @import 'tw-animate-css';
 
+/* Тёмная тема включается классом .dark на <html>: утилиты dark: следуют за ним. */
+@custom-variant dark (&:where(.dark, .dark *));
+
+/*
+ * Палитры. :root — светлая (по умолчанию), .dark — тёмная.
+ * Значения — обычные CSS-переменные, поэтому переключаются в рантайме:
+ * на них ссылаются и утилити-классы (через @theme inline ниже),
+ * и инлайн-стили графиков/чекбоксов.
+ */
 :root {
   --radius: 0.75rem;
+  color-scheme: light;
 
-  /* shadcn/ui semantic tokens */
+  /* Светлая тема: тёплая бумага с зелёным подтоном, акцент — глубокий лайм. */
+  --background: #f4f6ef;
+  --foreground: #1a1e16;
+  --card: #ffffff;
+  --card-foreground: #1a1e16;
+  --popover: #ffffff;
+  --popover-foreground: #1a1e16;
+  --primary: #4d7c0f;
+  --primary-foreground: #f4ffe4;
+  --secondary: #e9ede0;
+  --secondary-foreground: #1a1e16;
+  --muted: #e9ede0;
+  --muted-foreground: #5c6656;
+  --accent: #e9ede0;
+  --accent-foreground: #1a1e16;
+  --destructive: #c0332a;
+  --destructive-foreground: #fff8f6;
+  --border: #d6dcc9;
+  --input: #d6dcc9;
+  --ring: #4d7c0f;
+
+  /* Проектные токены */
+  --canvas: #f4f6ef;
+  --panel: #ffffff;
+  --panel-2: #e9ede0;
+  --line: #d6dcc9;
+  --line-strong: #a8b496;
+  --ink: #1a1e16;
+  --quiet: #5c6656;
+  --brand: #4d7c0f;
+  --brand-strong: #42690d;
+  --brand-ink: #f4ffe4;
+  /* Неоновый лаймовый блок (герой): одинаково яркий в обеих темах. */
+  --brand-block: #c6f24e;
+  --brand-block-ink: #11150a;
+  --danger: #c0332a;
+  --warn: #a16207;
+}
+
+.dark {
+  color-scheme: dark;
+
+  /* Тёмная тема — прежняя палитра приложения. */
   --background: #0b0c0b;
   --foreground: #f1f3ee;
   --card: #141614;
@@ -24,29 +76,26 @@
   --border: #262b24;
   --input: #262b24;
   --ring: #c6f24e;
-}
 
-@theme {
   /* Проектные токены */
-  --color-canvas: #0b0c0b;
-  --color-panel: #141614;
-  --color-panel-2: #1b1e1a;
-  --color-line: #262b24;
-  --color-line-strong: #3a4036;
-  --color-ink: #f1f3ee;
-  --color-quiet: #98a194;
-  --color-brand: #c6f24e;
-  --color-brand-strong: #d7ff6b;
-  --color-brand-ink: #11150a;
-  --color-danger: #ff6f61;
-  --color-warn: #f2c94c;
-
-  --font-sans: 'Inter Variable', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
-
-  --radius-4xl: 1.75rem;
+  --canvas: #0b0c0b;
+  --panel: #141614;
+  --panel-2: #1b1e1a;
+  --line: #262b24;
+  --line-strong: #3a4036;
+  --ink: #f1f3ee;
+  --quiet: #98a194;
+  --brand: #c6f24e;
+  --brand-strong: #d7ff6b;
+  --brand-ink: #11150a;
+  --brand-block: #c6f24e;
+  --brand-block-ink: #11150a;
+  --danger: #ff6f61;
+  --warn: #f2c94c;
 }
 
 @theme inline {
+  /* shadcn/ui semantic tokens */
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-card: var(--card);
@@ -67,28 +116,46 @@
   --color-input: var(--input);
   --color-ring: var(--ring);
 
+  /* Проектные токены */
+  --color-canvas: var(--canvas);
+  --color-panel: var(--panel);
+  --color-panel-2: var(--panel-2);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-ink: var(--ink);
+  --color-quiet: var(--quiet);
+  --color-brand: var(--brand);
+  --color-brand-strong: var(--brand-strong);
+  --color-brand-ink: var(--brand-ink);
+  --color-brand-block: var(--brand-block);
+  --color-brand-block-ink: var(--brand-block-ink);
+  --color-danger: var(--danger);
+  --color-warn: var(--warn);
+
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);
   --radius-lg: var(--radius);
   --radius-xl: calc(var(--radius) + 4px);
 }
 
-@layer base {
-  html {
-    color-scheme: dark;
-  }
+@theme {
+  --font-sans: 'Inter Variable', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
 
+  --radius-4xl: 1.75rem;
+}
+
+@layer base {
   body {
-    background: var(--color-canvas);
-    color: var(--color-ink);
+    background: var(--canvas);
+    color: var(--ink);
     font-family: var(--font-sans);
     -webkit-tap-highlight-color: transparent;
     -webkit-font-smoothing: antialiased;
   }
 
   ::selection {
-    background: var(--color-brand);
-    color: var(--color-brand-ink);
+    background: var(--brand);
+    color: var(--brand-ink);
   }
 
   input[type='number']::-webkit-outer-spin-button,
@@ -103,7 +170,7 @@
 
   * {
     scrollbar-width: thin;
-    scrollbar-color: var(--color-line-strong) transparent;
+    scrollbar-color: var(--line-strong) transparent;
   }
 }
 

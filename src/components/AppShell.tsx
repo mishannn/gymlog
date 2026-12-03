@@ -3,6 +3,7 @@ import { CalendarDays, Dumbbell, House, Settings, Target } from 'lucide-react';
 import { formatDate } from '../lib/utils';
 import { cn } from '../lib/utils';
 import { SyncStatus } from './SyncStatus';
+import { ThemeToggle } from './ThemeToggle';
 
 const NAV_ITEMS = [
   { to: '/', label: 'Сегодня', icon: House },
@@ -54,7 +55,8 @@ export function AppShell() {
             </NavLink>
           ))}
         </nav>
-        <div className="mt-auto pt-6">
+        <div className="mt-auto space-y-3 pt-6">
+          <ThemeToggle compact />
           <SyncStatus />
         </div>
       </aside>

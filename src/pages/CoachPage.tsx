@@ -169,7 +169,7 @@ export function CoachPage() {
         <span className="shrink-0 text-xs font-medium text-brand">Изменить</span>
       </button>
 
-      <section className="relative overflow-hidden rounded-3xl bg-brand p-5 text-brand-ink">
+      <section className="relative overflow-hidden rounded-3xl bg-brand-block p-5 text-brand-block-ink">
         <div className="pointer-events-none absolute -right-12 -top-16 h-44 w-44 rounded-full bg-white/20 blur-2xl" />
         <div className="relative">
           <p className="text-[10px] font-bold uppercase tracking-[0.16em] opacity-70">
@@ -185,7 +185,7 @@ export function CoachPage() {
               {next.groups.map((group) => (
                 <span
                   key={group.id}
-                  className="rounded-full bg-brand-ink/10 px-2.5 py-1 text-[11px] font-semibold"
+                  className="rounded-full bg-brand-block-ink/10 px-2.5 py-1 text-[11px] font-semibold"
                 >
                   {group.label}
                 </span>
