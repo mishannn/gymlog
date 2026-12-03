@@ -36,15 +36,14 @@ MCP-сервер уже развёрнут: `https://gymlog-api.bxedi.workers.de
    ```bash
    claude mcp add --transport http gymlog https://gymlog-api.bxedi.workers.dev/mcp
    ```
-   Дальше выполните вход по предложенной ссылке.
-4. **Claude.ai и ChatGPT.** В настройках подключений добавьте custom connector (коннектор) с адресом `https://gymlog-api.bxedi.workers.dev/mcp` и пройдите вход.
+   Дальше выполните вход по предложенной ссылке. Если клиент не умеет CIMD и просит `client_id`, его заводит админ — как для OpenCode (`clientId` `gymlog-agent`).
+4. **Claude.ai и ChatGPT.** Динамической регистрации клиентов нет. Сначала админ создаёт OAuth-клиента через `POST /admin/oauth-clients` (см. [«Администратор и OAuth-клиенты»](server/README.md#администратор-и-oauth-клиенты)), затем в настройках подключений добавьте custom connector (коннектор) с адресом `https://gymlog-api.bxedi.workers.dev/mcp` и этим `client_id` и пройдите вход.
 5. **Что умеет агент после подключения** (tools из `server/src/mcp/tools.ts`):
    - читать дневник: `get_context`, `get_workout`, `list_workouts`, `get_exercise_history`, `get_week_summary`;
    - искать упражнения: `get_exercise_facets`, `search_exercises`, `get_exercise`;
    - создавать и менять записи: `log_workout`, `append_sets` (добавить подходы), `update_set`, `delete_set`;
    - удалять тренировку с подтверждением: `delete_workout` сначала возвращает preview и одноразовый токен на 5 минут, а удаляет только по этому токену;
    - отменять последнее изменение, сделанное через MCP: `undo_last_change`.
-6. **Оговорка.** Клиентам с фиксированным callback нужен `client_id`: его заводит админ.
 
 ## Возможности
 
