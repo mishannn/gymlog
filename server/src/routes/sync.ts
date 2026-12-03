@@ -42,6 +42,8 @@ const workoutSchema = z.object({
 
 const syncSchema = z.object({
   workouts: z.array(workoutSchema).max(5000),
+  deletedWorkoutIds: z.array(z.string().min(1).max(200)).max(5000).optional(),
+  deletedSetIds: z.array(z.string().min(1).max(200)).max(5000).optional(),
   deletedExerciseIds: z.array(z.string().min(1).max(200)).max(5000).optional(),
   customExercises: z
     .array(

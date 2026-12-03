@@ -119,6 +119,10 @@ export interface CustomExerciseOutput {
 
 export interface SyncPayload {
   workouts: WorkoutBundleInput[];
+  /** Тренировки, удалённые в SPA: сервер ставит deletedAt. */
+  deletedWorkoutIds?: string[];
+  /** Подходы, удалённые в SPA: сервер ставит deletedAt. */
+  deletedSetIds?: string[];
   deletedExerciseIds?: string[];
   customExercises?: Array<{
     id: string;

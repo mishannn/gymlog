@@ -64,7 +64,8 @@ app.onError((error, c) => {
     );
   }
   if (error instanceof ToolError) {
-    const status = error.code === "WORKOUT_ID_CONFLICT" ? 409 : 400;
+    const status =
+      error.code === "WORKOUT_ID_CONFLICT" || error.code === "SET_ID_CONFLICT" ? 409 : 400;
     return jsonError(c, status, error.code, error.message);
   }
   if (error instanceof ZodError) {

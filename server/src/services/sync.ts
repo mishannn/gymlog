@@ -1,4 +1,4 @@
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, isNull } from "drizzle-orm";
 import type { GymlogDb } from "../db";
 import {
   exerciseAliases,
@@ -298,6 +298,51 @@ export async function mergeCustomExercises(
   return remap;
 }
 
+async function applyWorkoutDeletions(
+  db: GymlogDb,
+  userId: string,
+  ids: string[],
+) {
+  if (!ids.length) return;
+  const now = Date.now();
+  for (const part of chunk(ids, 50)) {
+    // Soft delete, like MCP `delete_workout`: the row stays as the tombstone so
+    // a stale device cannot recreate the workout. The ownership check runs in
+    // syncAll before this point; a foreign id aborts the whole request.
+    await db
+      .update(workouts)
+      .set({ deletedAt: now, updatedAt: now })
+      .where(
+        and(
+          inArray(workouts.id, part),
+          eq(workouts.userId, userId),
+          isNull(workouts.deletedAt),
+        ),
+      );
+  }
+}
+
+async function applySetDeletions(
+  db: GymlogDb,
+  ids: string[],
+) {
+  if (!ids.length) return;
+  const now = Date.now();
+  for (const part of chunk(ids, 50)) {
+    // Ownership is validated in syncAll; the row stays as a soft-deleted
+    // tombstone and a repeat request is a no-op.
+    await db
+      .update(sets)
+      .set({ deletedAt: now, updatedAt: now })
+      .where(
+        and(
+          inArray(sets.id, part),
+          isNull(sets.deletedAt),
+        ),
+      );
+  }
+}
+
 async function applyExerciseDeletions(
   db: GymlogDb,
   userId: string,
@@ -358,11 +403,66 @@ export async function syncAll(
       { hint: "Импорт чужой тренировки запрещён. Смените id или очистите локальные данные." },
     );
   }
+  const deletedWorkoutIds = [...new Set(payload.deletedWorkoutIds ?? [])];
+  const deletionRows: Array<{ id: string; userId: string }> = [];
+  for (const part of chunk(deletedWorkoutIds, 50)) {
+    deletionRows.push(
+      ...(await db
+        .select({ id: workouts.id, userId: workouts.userId })
+        .from(workouts)
+        .where(inArray(workouts.id, part))),
+    );
+  }
+  const foreignDeletion = deletionRows.filter((row) => row.userId !== userId);
+  if (foreignDeletion.length) {
+    throw new ToolError(
+      "WORKOUT_ID_CONFLICT",
+      `Тренировка ${foreignDeletion[0]?.id ?? ""} уже принадлежит другому пользователю.`,
+      { hint: "Удалять чужие тренировки нельзя." },
+    );
+  }
+  const deletedSetIds = [...new Set(payload.deletedSetIds ?? [])];
+  const setDeletionRows: Array<{ id: string; workoutUserId: string }> = [];
+  for (const part of chunk(deletedSetIds, 50)) {
+    setDeletionRows.push(
+      ...(await db
+        .select({ id: sets.id, workoutUserId: workouts.userId })
+        .from(sets)
+        .innerJoin(workouts, eq(sets.workoutId, workouts.id))
+        .where(inArray(sets.id, part))),
+    );
+  }
+  const foreignSetDeletion = setDeletionRows.filter((row) => row.workoutUserId !== userId);
+  if (foreignSetDeletion.length) {
+    throw new ToolError(
+      "SET_ID_CONFLICT",
+      `Подход ${foreignSetDeletion[0]?.id ?? ""} принадлежит чужой тренировке.`,
+      { hint: "Удалять чужие подходы нельзя." },
+    );
+  }
+  // Both ownership checks passed: only now touch the rows, so a foreign id
+  // rejects the whole request without a partial delete.
+  await applyWorkoutDeletions(db, userId, deletedWorkoutIds);
+  await applySetDeletions(db, deletedSetIds);
+  const deletedSetIdSet = new Set(deletedSetIds);
+
+  // Deletion wins if the same id also arrived in the stale workout bundle.
+  // A previously soft-deleted workout must not accept new rows from a device
+  // that has not seen the deletion yet.
+  const deletedWorkoutIdSet = new Set(deletedWorkoutIds);
+  const alreadyDeleted = new Set(
+    existingRows.filter((row) => row.deletedAt !== null).map((row) => row.id),
+  );
+  const activeIncomingWorkouts = incomingWorkouts.filter(
+    (bundle) =>
+      !deletedWorkoutIdSet.has(bundle.workout.id) && !alreadyDeleted.has(bundle.workout.id),
+  );
+
   const remap = await mergeCustomExercises(db, userId, payload.customExercises ?? []);
   const existingById = new Map(existingRows.map((row) => [row.id, row]));
 
   const allExerciseIds = new Set<string>();
-  for (const bundle of incomingWorkouts) {
+  for (const bundle of activeIncomingWorkouts) {
     for (const item of bundle.exercises) {
       allExerciseIds.add(remap.get(item.exerciseId) ?? item.exerciseId);
     }
@@ -386,7 +486,7 @@ export async function syncAll(
 
   const incomingSetIds = [
     ...new Set(
-      incomingWorkouts.flatMap((bundle) =>
+      activeIncomingWorkouts.flatMap((bundle) =>
         bundle.exercises.flatMap((item) => item.sets.map((set) => set.id)),
       ),
     ),
@@ -406,7 +506,7 @@ export async function syncAll(
 
   const incomingEntryIds = [
     ...new Set(
-      incomingWorkouts.flatMap((bundle) =>
+      activeIncomingWorkouts.flatMap((bundle) =>
         bundle.exercises
           .map((item) => item.id)
           .filter((id): id is string => typeof id === "string" && id.length > 0),
@@ -424,7 +524,7 @@ export async function syncAll(
 
   const now = Date.now();
 
-  for (const bundle of incomingWorkouts) {
+  for (const bundle of activeIncomingWorkouts) {
     const incoming = bundle.workout;
     const existing = existingById.get(incoming.id);
     let workoutId = incoming.id;
@@ -520,6 +620,8 @@ export async function syncAll(
       let nextPosition = exerciseSets.reduce((max, set) => Math.max(max, set.position), 0);
 
       for (const set of item.sets) {
+        // A stale device may still send a set deleted on another device.
+        if (deletedSetIdSet.has(set.id)) continue;
         const existingSet = existingSetById.get(set.id);
         if (existingSet?.deletedAt) {
           // A soft-deleted server set stays deleted; the client sees the tombstone.

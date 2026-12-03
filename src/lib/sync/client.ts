@@ -51,6 +51,10 @@ export interface SyncCustomExerciseInput {
 export interface SyncPayload {
   workouts: SyncWorkoutInput[];
   customExercises?: SyncCustomExerciseInput[];
+  /** Тренировки, удалённые в этом браузере: сервер ставит deletedAt. */
+  deletedWorkoutIds?: string[];
+  /** Подходы, удалённые в этом браузере: сервер ставит deletedAt. */
+  deletedSetIds?: string[];
   /** Свои упражнения, удалённые в этом браузере. */
   deletedExerciseIds?: string[];
 }

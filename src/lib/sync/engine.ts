@@ -118,17 +118,11 @@ async function readTombstones(): Promise<SyncTombstones> {
   return tombstoneLoading;
 }
 
-/**
- * Local tombstones: the union must not resurrect what was deleted in this
- * browser. Workout/set deletes stay local; custom exercise ids are also sent
- * to the server (`deletedExerciseIds`), so a hard delete is not re-downloaded
- * by another device.
- */
-export async function recordLocalDeletes(input: {
+async function addTombstones(input: {
   workoutIds?: string[];
   setIds?: string[];
   exerciseIds?: string[];
-}) {
+}): Promise<SyncTombstones> {
   const current = await readTombstones();
   const workouts = new Set(current.workouts);
   const sets = new Set(current.sets);
@@ -139,6 +133,22 @@ export async function recordLocalDeletes(input: {
   const next: SyncTombstones = { workouts: [...workouts], sets: [...sets], exercises: [...exercises] };
   tombstoneCache = next;
   await db.settings.put({ key: TOMBSTONES_KEY, value: next });
+  return next;
+}
+
+/**
+ * Local tombstones: the union must not resurrect what was deleted in this
+ * browser. Workout and set ids are also sent to the server
+ * (`deletedWorkoutIds` / `deletedSetIds`), where they become soft-deleted
+ * `deletedAt` rows, so another device cannot push them back. Custom exercise
+ * ids are sent as `deletedExerciseIds`.
+ */
+export async function recordLocalDeletes(input: {
+  workoutIds?: string[];
+  setIds?: string[];
+  exerciseIds?: string[];
+}) {
+  await addTombstones(input);
   for (const id of input.workoutIds ?? []) markWorkoutDirty(id);
   schedulePush();
 }
@@ -222,12 +232,16 @@ async function collectChanges(initial: boolean, lastSyncedAt: number): Promise<C
 
   const tombstones = await readTombstones();
   const localExerciseIds = new Set(exercises.map((exercise) => exercise.id));
+  const localWorkoutIds = new Set(workouts.map((workout) => workout.id));
+  const localSetIds = new Set(sets.map((set) => set.id));
   const payload: SyncPayload = {
     workouts: buildWorkoutInputs(workouts, entries, sets, sentWorkoutIds),
     customExercises: exercises
       .filter((exercise) => sentExerciseIds.has(exercise.id))
       .map(customExerciseInput),
     // An id that exists locally again (restored or re-created) is not deleted.
+    deletedWorkoutIds: tombstones.workouts.filter((id) => !localWorkoutIds.has(id)),
+    deletedSetIds: tombstones.sets.filter((id) => !localSetIds.has(id)),
     deletedExerciseIds: tombstones.exercises.filter((id) => !localExerciseIds.has(id)),
   };
   return { payload, sentWorkoutIds, sentExerciseIds };
@@ -469,6 +483,8 @@ async function doPush() {
     const hasChanges =
       changes.payload.workouts.length > 0 ||
       (changes.payload.customExercises?.length ?? 0) > 0 ||
+      (changes.payload.deletedWorkoutIds?.length ?? 0) > 0 ||
+      (changes.payload.deletedSetIds?.length ?? 0) > 0 ||
       (changes.payload.deletedExerciseIds?.length ?? 0) > 0;
 
     const response = hasChanges
@@ -641,7 +657,13 @@ function handlePageHide() {
       if (owner && session.user.id && owner !== session.user.id) return;
       const lastSyncedAt = await readLastSyncedAt();
       const changes = await collectChanges(lastSyncedAt === 0, lastSyncedAt);
-      if (!changes.payload.workouts.length && !(changes.payload.customExercises?.length ?? 0)) {
+      if (
+        !changes.payload.workouts.length &&
+        !(changes.payload.customExercises?.length ?? 0) &&
+        !(changes.payload.deletedWorkoutIds?.length ?? 0) &&
+        !(changes.payload.deletedSetIds?.length ?? 0) &&
+        !(changes.payload.deletedExerciseIds?.length ?? 0)
+      ) {
         return;
       }
       await pushSync(changes.payload, { keepalive: true });

@@ -1,6 +1,8 @@
 import { applyD1Migrations, env, SELF } from "cloudflare:test";
+import { eq } from "drizzle-orm";
 import { beforeAll, describe, expect, it } from "vitest";
 import { createDb } from "../src/db";
+import { sets, workoutExercises, workouts } from "../src/db/schema";
 import { KNOWN_TARGETS, seedDataset, seedReference } from "../src/catalog/seed";
 import type { DatasetExercise } from "../src/catalog/reference";
 
@@ -1042,5 +1044,204 @@ describe("sync union", () => {
     const state = (await removed.json()) as any;
     expect(state.customExercises.find((item: any) => item.id === "custom-del-unused")?.isActive).toBe(false);
     expect(state.customExercises.find((item: any) => item.id === "custom-del-used")?.isActive).toBe(false);
+  });
+});
+
+describe("workout and set deletes through sync", () => {
+  const deletedWorkoutId = "dddddddd-3333-4333-8333-dddddddddddd";
+
+  function bundle(id: string, date: string, setIds: string[] = [`${id}-set`]) {
+    return {
+      workout: { id, date, createdAt: 10, updatedAt: 10 },
+      exercises: [
+        {
+          id: `${id}-entry`,
+          exerciseId: "ds-0025",
+          position: 1,
+          sets: setIds.map((setId, index) => ({
+            id: setId,
+            position: index + 1,
+            weight: 70,
+            reps: 5,
+            createdAt: 10,
+            updatedAt: 10,
+          })),
+        },
+      ],
+    };
+  }
+
+  function findWorkout(state: any, id: string) {
+    return state.workouts.find((item: any) => item.workout.id === id);
+  }
+
+  it("soft-deletes a workout, hides it from MCP and blocks a stale client", async () => {
+    const created = await api(userBToken, "/api/sync", {
+      method: "POST",
+      body: JSON.stringify({ workouts: [bundle(deletedWorkoutId, "2026-11-23")] }),
+    });
+    expect(created.status).toBe(200);
+    expect((await tool(userBMcpToken, "get_workout", { id: deletedWorkoutId })).ok).toBe(true);
+
+    const removed = await api(userBToken, "/api/sync", {
+      method: "POST",
+      body: JSON.stringify({ workouts: [], deletedWorkoutIds: [deletedWorkoutId] }),
+    });
+    expect(removed.status).toBe(200);
+    const afterDelete = (await removed.json()) as any;
+    const deleted = findWorkout(afterDelete, deletedWorkoutId);
+    expect(typeof deleted.workout.deletedAt).toBe("number");
+
+    const state = (await (await api(userBToken, "/api/sync")).json()) as any;
+    const fromApi = findWorkout(state, deletedWorkoutId);
+    expect(typeof fromApi.workout.deletedAt).toBe("number");
+    expect((await tool(userBMcpToken, "get_workout", { id: deletedWorkoutId })).ok).toBe(false);
+    const list = await tool(userBMcpToken, "list_workouts", { from: "2026-11-23", to: "2026-11-23" });
+    expect(list.items.some((item: any) => item.id === deletedWorkoutId)).toBe(false);
+
+    const db = createDb(env.DB);
+    const workoutRows = await db.select().from(workouts).where(eq(workouts.id, deletedWorkoutId));
+    expect(workoutRows).toHaveLength(1);
+    expect(typeof workoutRows[0]!.deletedAt).toBe("number");
+    expect(
+      await db.select().from(workoutExercises).where(eq(workoutExercises.workoutId, deletedWorkoutId)),
+    ).toHaveLength(1);
+
+    // Repeating the delete keeps the original tombstone timestamp.
+    const repeated = await api(userBToken, "/api/sync", {
+      method: "POST",
+      body: JSON.stringify({ workouts: [], deletedWorkoutIds: [deletedWorkoutId] }),
+    });
+    expect(repeated.status).toBe(200);
+    const repeatedWorkout = findWorkout((await repeated.json()) as any, deletedWorkoutId);
+    expect(repeatedWorkout.workout.deletedAt).toBe(deleted.workout.deletedAt);
+
+    // A device that has not synced yet must not resurrect the workout or add
+    // new rows to it.
+    const stale = await api(userBToken, "/api/sync", {
+      method: "POST",
+      body: JSON.stringify({ workouts: [bundle(deletedWorkoutId, "2026-11-24")] }),
+    });
+    expect(stale.status).toBe(200);
+    const staleState = (await stale.json()) as any;
+    const staleWorkout = findWorkout(staleState, deletedWorkoutId);
+    expect(typeof staleWorkout.workout.deletedAt).toBe("number");
+    expect(staleWorkout.workout.date).toBe("2026-11-23");
+    expect((await tool(userBMcpToken, "get_workout", { id: deletedWorkoutId })).ok).toBe(false);
+    expect(await db.select().from(workouts).where(eq(workouts.id, deletedWorkoutId))).toHaveLength(1);
+  });
+
+  it("soft-deletes a set, keeps the rest and blocks a stale client", async () => {
+    const workoutId = "eeeeeeee-4444-4444-8444-eeeeeeeeeeee";
+    const deletedSetId = `${workoutId}-set-1`;
+    const keptSetId = `${workoutId}-set-2`;
+    const created = await api(userBToken, "/api/sync", {
+      method: "POST",
+      body: JSON.stringify({
+        workouts: [bundle(workoutId, "2026-11-22", [deletedSetId, keptSetId])],
+      }),
+    });
+    expect(created.status).toBe(200);
+    expect((await tool(userBMcpToken, "get_workout", { id: workoutId })).workout.exercises[0].sets).toHaveLength(2);
+
+    const removed = await api(userBToken, "/api/sync", {
+      method: "POST",
+      body: JSON.stringify({ workouts: [], deletedSetIds: [deletedSetId] }),
+    });
+    expect(removed.status).toBe(200);
+    const afterDelete = findWorkout((await removed.json()) as any, workoutId);
+    const deletedSet = afterDelete.exercises[0].sets.find((set: any) => set.id === deletedSetId);
+    const keptSet = afterDelete.exercises[0].sets.find((set: any) => set.id === keptSetId);
+    expect(typeof deletedSet.deletedAt).toBe("number");
+    expect(keptSet.deletedAt).toBeNull();
+
+    const state = (await (await api(userBToken, "/api/sync")).json()) as any;
+    const fromApi = findWorkout(state, workoutId);
+    expect(
+      fromApi.exercises[0].sets.find((set: any) => set.id === deletedSetId).deletedAt,
+    ).toBe(deletedSet.deletedAt);
+    const mcpWorkout = await tool(userBMcpToken, "get_workout", { id: workoutId });
+    expect(mcpWorkout.workout.exercises[0].sets.map((set: any) => set.id)).toEqual([keptSetId]);
+
+    const db = createDb(env.DB);
+    const setRows = await db.select().from(sets).where(eq(sets.workoutId, workoutId));
+    expect(typeof setRows.find((row) => row.id === deletedSetId)!.deletedAt).toBe("number");
+    expect(setRows.find((row) => row.id === keptSetId)!.deletedAt).toBeNull();
+
+    // Repeating the delete keeps the original tombstone timestamp.
+    const repeated = await api(userBToken, "/api/sync", {
+      method: "POST",
+      body: JSON.stringify({ workouts: [], deletedSetIds: [deletedSetId] }),
+    });
+    expect(repeated.status).toBe(200);
+    const repeatedSet = findWorkout((await repeated.json()) as any, workoutId).exercises[0].sets.find(
+      (set: any) => set.id === deletedSetId,
+    );
+    expect(repeatedSet.deletedAt).toBe(deletedSet.deletedAt);
+
+    // A stale device pushing the deleted set must not revive it or its weight.
+    const stale = await api(userBToken, "/api/sync", {
+      method: "POST",
+      body: JSON.stringify({
+        workouts: [
+          {
+            workout: { id: workoutId, date: "2026-11-22", createdAt: 10, updatedAt: 20 },
+            exercises: [
+              {
+                id: `${workoutId}-entry`,
+                exerciseId: "ds-0025",
+                position: 1,
+                sets: [
+                  { id: deletedSetId, position: 1, weight: 99, reps: 5, createdAt: 10, updatedAt: 20 },
+                  { id: keptSetId, position: 2, weight: 70, reps: 5, createdAt: 10, updatedAt: 10 },
+                ],
+              },
+            ],
+          },
+        ],
+      }),
+    });
+    expect(stale.status).toBe(200);
+    const staleWorkout = findWorkout((await stale.json()) as any, workoutId);
+    const staleDeletedSet = staleWorkout.exercises[0].sets.find((set: any) => set.id === deletedSetId);
+    expect(typeof staleDeletedSet.deletedAt).toBe("number");
+    expect(staleDeletedSet.weight).toBe(70);
+    const staleMcp = await tool(userBMcpToken, "get_workout", { id: workoutId });
+    expect(staleMcp.workout.exercises[0].sets.map((set: any) => set.id)).toEqual([keptSetId]);
+  });
+
+  it("rejects deleting another user's workout or set and keeps them", async () => {
+    const created = await tool(userAToken, "log_workout", {
+      request_id: "foreign-delete-create-1",
+      date: "2026-11-19",
+      exercises: [{ exercise: "ds-0025", sets: [{ weight: 50, reps: 5 }] }],
+    });
+    expect(created.ok).toBe(true);
+    const foreignWorkoutId = created.workout.workout.id as string;
+    const foreignSetId = created.workout.exercises[0].sets[0].id as string;
+
+    const workoutAttempt = await api(userBToken, "/api/sync", {
+      method: "POST",
+      body: JSON.stringify({ workouts: [], deletedWorkoutIds: [foreignWorkoutId] }),
+    });
+    expect(workoutAttempt.status).toBe(409);
+
+    const setAttempt = await api(userBToken, "/api/sync", {
+      method: "POST",
+      body: JSON.stringify({ workouts: [], deletedSetIds: [foreignSetId] }),
+    });
+    expect(setAttempt.status).toBe(409);
+
+    const stillThere = await tool(userAToken, "get_workout", { id: foreignWorkoutId });
+    expect(stillThere.ok).toBe(true);
+    expect(stillThere.workout.workout.deletedAt).toBeNull();
+
+    const db = createDb(env.DB);
+    const workoutRows = await db.select().from(workouts).where(eq(workouts.id, foreignWorkoutId));
+    expect(workoutRows).toHaveLength(1);
+    expect(workoutRows[0]!.deletedAt).toBeNull();
+    const setRows = await db.select().from(sets).where(eq(sets.id, foreignSetId));
+    expect(setRows).toHaveLength(1);
+    expect(setRows[0]!.deletedAt).toBeNull();
   });
 });
