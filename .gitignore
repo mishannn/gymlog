@@ -9,3 +9,12 @@ dist-ssr
 
 # Личные выгрузки тренировок
 gymlog-import-*.csv
+
+# Python-артефакты
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.nicegui/
