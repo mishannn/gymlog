@@ -189,5 +189,6 @@ MCP-адрес своего сервера: `<BETTER_AUTH_URL>/mcp`, напри�
 
 ## Лицензии
 
+- **Код проекта:** MIT, см. [LICENSE](./LICENSE).
 - **Данные и инструкции:** [hasaneyldrm/exercises-dataset](https://github.com/hasaneyldrm/exercises-dataset), лицензия MIT.
 - **Медиа (превью и GIF):** © [Gym visual](https://gymvisual.com/), предоставлены в датасете с атрибуцией и ограничениями. При публичном развёртывании сохраняйте атрибуцию и учитывайте условия Gym visual. Ссылки на медиа собраны в `src/lib/labels.ts` (`MEDIA_BASE`), поэтому их можно перевести на собственный хостинг.

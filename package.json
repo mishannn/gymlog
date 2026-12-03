@@ -4,6 +4,7 @@
   "version": "0.1.0",
   "type": "module",
   "description": "Gymlog — дневник тренировок: упражнения, вес, повторения, прогресс",
+  "license": "MIT",
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
