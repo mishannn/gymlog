@@ -112,7 +112,10 @@ Workflow `.github/workflows/deploy-api.yml` на push в `main` с измене�
 - MCP: `https://gymlog-api.bxedi.workers.dev/mcp`, scopes `gymlog:read` и
   `gymlog:write` (+ `offline_access` для refresh token).
 - Sync: `GET/POST /api/sync`, доступ по Bearer-токену с audience
-  `<BETTER_AUTH_URL>/api`. SPA передаёт `resource` при авторизации.
+  `<BETTER_AUTH_URL>/api`. SPA передаёт `resource` при авторизации. Удалённые
+  в SPA тренировки и подходы приходят в `deletedWorkoutIds` / `deletedSetIds`:
+  сервер ставит `deletedAt` (soft delete), поэтому MCP и другие устройства
+  их не видят, а повторный push не воскрешает.
 - MCP-клиент с CIMD подключается по URL. Клиентам с фиксированным callback
   нужен `client_id`; они заводятся через `/admin/oauth-clients` или
   `provision/clients.sql`.
