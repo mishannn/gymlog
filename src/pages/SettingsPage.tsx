@@ -472,6 +472,17 @@ export function SettingsPage() {
         <ul className="mt-3 space-y-2 text-xs leading-relaxed">
           <li>
             <a
+              href="https://github.com/mishannn/gymlog"
+              target="_blank"
+              rel="noreferrer"
+              className="font-medium text-brand underline underline-offset-2 hover:text-brand-strong"
+            >
+              GitHub
+            </a>{' '}
+            <span className="text-quiet">{t('settings.githubNote')}</span>
+          </li>
+          <li>
+            <a
               href="https://github.com/hasaneyldrm/exercises-dataset"
               target="_blank"
               rel="noreferrer"
