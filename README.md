@@ -1,6 +1,6 @@
 # Gymlog
 
-Workout diary: exercises, sets, weight and reps, history, personal records and progress. **App:** https://mishannn.github.io/gymlog/
+AI-native workout diary: log exercises, sets, weight and reps, track history, records and progress, and let Claude or ChatGPT work with the same data through the built-in MCP server. **App:** https://mishannn.github.io/gymlog/
 
 ## Product overview
 
