@@ -1,5 +1,11 @@
-import { useMemo, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { useEffect, useMemo, useState } from 'react';
+import {
+  Link,
+  useLocation,
+  useNavigate,
+  useNavigationType,
+  useSearchParams,
+} from 'react-router-dom';
 import { ChevronDown, Plus, Search, SlidersHorizontal } from 'lucide-react';
 import { useAllExercises } from '../lib/queries';
 import { createWorkoutWithExercise } from '../lib/repo';
@@ -17,15 +23,59 @@ import { PageLoading } from '../components/ui/PageState';
 import { useI18n } from '../lib/i18n';
 
 const RESULT_LIMIT = 200;
+const FILTER_DEFAULTS = { q: '', category: 'all', equipment: 'all' } as const;
+const FILTER_KEYS = Object.keys(FILTER_DEFAULTS) as (keyof typeof FILTER_DEFAULTS)[];
+
+type Filters = { [Key in keyof typeof FILTER_DEFAULTS]: string };
+type FilterPatch = Partial<Filters>;
+
+function readFilters(searchParams: URLSearchParams): Filters {
+  return {
+    q: searchParams.get('q') ?? FILTER_DEFAULTS.q,
+    category: searchParams.get('category') ?? FILTER_DEFAULTS.category,
+    equipment: searchParams.get('equipment') ?? FILTER_DEFAULTS.equipment,
+  };
+}
+
+function writeFilters(filters: Filters) {
+  const params = new URLSearchParams();
+  for (const key of FILTER_KEYS) {
+    const value = filters[key];
+    if (value && value !== FILTER_DEFAULTS[key]) params.set(key, value);
+  }
+  return params;
+}
 
 export function ExercisesPage() {
   const { t, locale } = useI18n();
   const exercises = useAllExercises();
   const navigate = useNavigate();
-  const [query, setQuery] = useState('');
-  const [category, setCategory] = useState('all');
-  const [equipment, setEquipment] = useState('all');
+  const location = useLocation();
+  const navigationType = useNavigationType();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [filters, setFilters] = useState<Filters>(() => readFilters(searchParams));
   const [addingId, setAddingId] = useState<string | null>(null);
+  const { q: query, category, equipment } = filters;
+
+  useEffect(() => {
+    // Filter edits replace the current history entry; everything else
+    // (back/forward, links) should restore the filter from the URL.
+    if (navigationType === 'REPLACE') return;
+    setFilters(readFilters(searchParams));
+  }, [navigationType, searchParams]);
+
+  const updateFilters = (patch: FilterPatch) => {
+    const next = { ...filters, ...patch };
+    setFilters(next);
+    setSearchParams(writeFilters(next), { replace: true });
+  };
+
+  const openExercise = (id: string) => {
+    const search = writeFilters(filters).toString();
+    navigate(`/exercises/${id}`, {
+      state: { from: `${location.pathname}${search ? `?${search}` : ''}` },
+    });
+  };
 
   const equipmentOptions = useMemo(() => {
     const present = new Set((exercises ?? []).map((exercise) => exercise.equipment));
@@ -90,7 +140,7 @@ export function ExercisesPage() {
         />
         <Input
           value={query}
-          onChange={(event) => setQuery(event.target.value)}
+          onChange={(event) => updateFilters({ q: event.target.value })}
           placeholder={t('catalog.searchPlaceholder')}
           className="h-11 rounded-xl border-border bg-card pl-9"
         />
@@ -99,7 +149,7 @@ export function ExercisesPage() {
       <div className="no-scrollbar -mx-4 flex gap-1.5 overflow-x-auto px-4">
         <button
           type="button"
-          onClick={() => setCategory('all')}
+          onClick={() => updateFilters({ category: 'all' })}
           className={cn(
             'h-8 shrink-0 rounded-full border px-3 text-xs font-medium transition-colors',
             category === 'all'
@@ -113,7 +163,7 @@ export function ExercisesPage() {
           <button
             key={value}
             type="button"
-            onClick={() => setCategory(value)}
+            onClick={() => updateFilters({ category: value })}
             className={cn(
               'h-8 shrink-0 rounded-full border px-3 text-xs font-medium transition-colors',
               category === value
@@ -133,7 +183,7 @@ export function ExercisesPage() {
         <div className="relative w-44">
           <select
             value={equipment}
-            onChange={(event) => setEquipment(event.target.value)}
+            onChange={(event) => updateFilters({ equipment: event.target.value })}
             className="h-9 w-full appearance-none rounded-lg border border-line bg-panel-2 px-3 pr-8 text-xs text-ink outline-none focus:border-line-strong"
           >
             <option value="all">{t('catalog.anyEquipment')}</option>
@@ -158,7 +208,7 @@ export function ExercisesPage() {
               <ExerciseListItem
                 key={exercise.id}
                 exercise={exercise}
-                onClick={() => navigate(`/exercises/${exercise.id}`)}
+                onClick={() => openExercise(exercise.id)}
                 trailing={
                   <button
                     type="button"

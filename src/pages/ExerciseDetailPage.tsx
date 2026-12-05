@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import {
   CartesianGrid,
   Line,
@@ -33,10 +33,12 @@ export function ExerciseDetailPage() {
   const { t } = useI18n();
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
+  const location = useLocation();
   const exercise = useExerciseById(id);
   const stats = useExerciseStats(id);
   const [imageBroken, setImageBroken] = useState(false);
   const [working, setWorking] = useState(false);
+  const catalogPath = (location.state as { from?: string } | null)?.from ?? '/exercises';
 
   if (exercise === undefined) return <PageLoading />;
   if (exercise === null) return <PageNotFound message={t('exercise.notFound')} />;
@@ -63,7 +65,7 @@ export function ExerciseDetailPage() {
   return (
     <div className="space-y-5">
       <Link
-        to="/exercises"
+        to={catalogPath}
         className="inline-flex items-center gap-1 text-sm font-medium text-quiet transition-colors hover:text-ink"
       >
         <ChevronLeft size={17} />
