@@ -6,6 +6,7 @@ import { AppShell } from './components/AppShell';
 import { Toaster } from '@/components/ui/sonner';
 import { Button } from '@/components/ui/button';
 import { PageLoading, PageNotFound } from './components/ui/PageState';
+import { InteractionFeedback } from './components/InteractionFeedback';
 import { HomePage } from './pages/HomePage';
 import { WorkoutPage } from './pages/WorkoutPage';
 import { HistoryPage } from './pages/HistoryPage';
@@ -126,6 +127,7 @@ export default function App() {
         </Routes>
       </BrowserRouter>
       <Toaster position="top-center" offset={68} />
+      <InteractionFeedback />
     </>
   );
 }

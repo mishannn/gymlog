@@ -89,7 +89,10 @@ export function HomePage() {
         <div className="mb-2.5 flex items-center justify-between">
           <h2 className="text-sm font-semibold text-quiet">{t('home.recent')}</h2>
           {summaries && summaries.length > 0 ? (
-            <Link to="/history" className="text-xs font-semibold text-brand">
+            <Link
+              to="/history"
+              className="text-xs font-semibold text-brand transition-colors hover:text-brand-strong"
+            >
               {t('home.allHistory')}
             </Link>
           ) : null}

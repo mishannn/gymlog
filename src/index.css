@@ -172,6 +172,157 @@
     scrollbar-width: thin;
     scrollbar-color: var(--line-strong) transparent;
   }
+
+  /*
+   * Desktop affordances. Tailwind's preflight leaves native buttons with the
+   * browser's default cursor, so point the cursor at everything clickable.
+   * The state layer is the Material-style hover/active tint; the press ripple
+   * is added by <InteractionFeedback />.
+   */
+  @media (hover: hover) and (pointer: fine) {
+    :is(
+        button,
+        [role='button'],
+        [role='tab'],
+        [role='switch'],
+        [role='checkbox'],
+        [role='radio'],
+        [role='menuitem'],
+        [role='menuitemcheckbox'],
+        [role='menuitemradio'],
+        [role='option'],
+        [role='combobox'],
+        a[href],
+        summary,
+        label[for],
+        label:has(input[type='checkbox']:not(:disabled)),
+        label:has(input[type='radio']:not(:disabled)),
+        label:has(input[type='file']:not(:disabled)),
+        select,
+        input[type='checkbox'],
+        input[type='radio'],
+        input[type='file'],
+        input[type='color']
+      ):not(:disabled, [aria-disabled='true'], [data-disabled]) {
+      cursor: pointer;
+    }
+
+    button:disabled,
+    [aria-disabled='true'],
+    [data-disabled] {
+      cursor: not-allowed;
+    }
+
+    :is(
+        button,
+        [role='button'],
+        [role='tab'],
+        [role='switch'],
+        [role='checkbox'],
+        [role='radio'],
+        [role='menuitem'],
+        [role='menuitemcheckbox'],
+        [role='menuitemradio'],
+        [role='option'],
+        summary
+      ):not(:disabled, [aria-disabled='true'], [data-disabled]) {
+      position: relative;
+    }
+
+    :is(
+        button,
+        [role='button'],
+        [role='tab'],
+        [role='switch'],
+        [role='checkbox'],
+        [role='radio'],
+        [role='menuitem'],
+        [role='menuitemcheckbox'],
+        [role='menuitemradio'],
+        [role='option'],
+        summary
+      ):not(:disabled, [aria-disabled='true'], [data-disabled])::before {
+      content: '';
+      position: absolute;
+      inset: 0;
+      border-radius: inherit;
+      background-color: currentColor;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 150ms cubic-bezier(0.4, 0, 0.2, 1);
+    }
+
+    :is(
+        button,
+        [role='button'],
+        [role='tab'],
+        [role='switch'],
+        [role='checkbox'],
+        [role='radio'],
+        [role='menuitem'],
+        [role='menuitemcheckbox'],
+        [role='menuitemradio'],
+        [role='option'],
+        summary
+      ):not(:disabled, [aria-disabled='true'], [data-disabled]):hover::before {
+      opacity: 0.08;
+    }
+
+    :is(
+        button,
+        [role='button'],
+        [role='tab'],
+        [role='switch'],
+        [role='checkbox'],
+        [role='radio'],
+        [role='menuitem'],
+        [role='menuitemcheckbox'],
+        [role='menuitemradio'],
+        [role='option'],
+        summary
+      ):not(:disabled, [aria-disabled='true'], [data-disabled]):active::before {
+      opacity: 0.12;
+    }
+  }
+}
+
+@layer components {
+  .ripple-layer {
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    overflow: hidden;
+    border-radius: inherit;
+    pointer-events: none;
+  }
+
+  .ripple-wave {
+    position: absolute;
+    display: block;
+    border-radius: 50%;
+    background-color: currentColor;
+    opacity: 0;
+    pointer-events: none;
+    transform: translate(-50%, -50%) scale(0);
+    animation: ripple-expand 600ms cubic-bezier(0.4, 0, 0.2, 1) forwards;
+  }
+}
+
+@keyframes ripple-expand {
+  0% {
+    opacity: var(--ripple-opacity, 0.24);
+    transform: translate(-50%, -50%) scale(0);
+  }
+
+  70% {
+    opacity: calc(var(--ripple-opacity, 0.24) * 0.78);
+    transform: translate(-50%, -50%) scale(0.92);
+  }
+
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(1);
+  }
 }
 
 @layer utilities {

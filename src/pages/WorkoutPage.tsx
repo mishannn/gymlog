@@ -388,8 +388,8 @@ function WorkoutExerciseCard({ workoutId, item, onRemove }: WorkoutExerciseCardP
       className="overflow-hidden rounded-2xl border border-line bg-panel"
     >
       <header className="flex items-start justify-between gap-2 px-4 pb-2 pt-4">
-        <Link to={`/exercises/${item.exercise.id}`} className="min-w-0">
-          <p className="truncate text-[15px] font-semibold text-ink">
+        <Link to={`/exercises/${item.exercise.id}`} className="group min-w-0">
+          <p className="truncate text-[15px] font-semibold text-ink transition-colors group-hover:text-brand">
             {exerciseDisplayName(item.exercise)}
           </p>
           <p className="mt-0.5 truncate text-[11px] text-quiet">{exerciseMeta(item.exercise)}</p>

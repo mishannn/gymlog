@@ -8,7 +8,7 @@ import { useI18n } from '../lib/i18n';
 
 function Brand() {
   return (
-    <NavLink to="/" className="flex items-center gap-2.5">
+    <NavLink to="/" className="flex items-center gap-2.5 transition-opacity hover:opacity-80">
       <span className="grid h-9 w-9 place-items-center rounded-xl bg-brand text-brand-ink">
         <Dumbbell size={19} strokeWidth={2.4} />
       </span>
