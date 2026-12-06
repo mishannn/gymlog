@@ -7,7 +7,8 @@ import {
 import { dateKeyInTimeZone, shiftDateKey, startOfWeekKey } from "../src/lib/time";
 import { mergeNotes } from "../src/services/sync";
 import { fetchClientMetadataResource, isPrivateHostname } from "../src/oauth-network";
-import { SignInPage } from "../src/views/pages";
+import { HomePage, RegisterPage, SignInPage } from "../src/views/pages";
+import { appHomeUrl } from "../src/env";
 import { detectLocale, resolveLocale } from "../src/i18n";
 import { safeNext } from "../src/lib/forms";
 import { PENDING_APPROVAL_REASON, userState } from "../src/lib/approval";
@@ -173,6 +174,29 @@ describe("auth pages", () => {
     expect(html).toContain("&lt;img src=x");
   });
 
+  it("links to the app from the fallback home page", () => {
+    const homeUrl = "https://mishannn.github.io/gymlog/";
+    const html = String(HomePage({ locale: "en", homeUrl }));
+
+    expect(html).toContain(`href="${homeUrl}"`);
+    expect(html).toContain("Open Gymlog");
+  });
+
+  it("links to the app from the sign-in page when a home URL is configured", () => {
+    const homeUrl = "https://mishannn.github.io/gymlog/";
+    const en = String(SignInPage({ csrf: "csrf", locale: "en", homeUrl }));
+    const ru = String(SignInPage({ csrf: "csrf", locale: "ru", homeUrl }));
+
+    expect(en).toContain(`href="${homeUrl}"`);
+    expect(en).toContain("Open Gymlog");
+    expect(ru).toContain(`href="${homeUrl}"`);
+    expect(ru).toContain("Открыть Gymlog");
+
+    const register = String(RegisterPage({ csrf: "csrf", locale: "en", homeUrl }));
+    expect(register).toContain(`href="${homeUrl}"`);
+    expect(register).toContain("Open Gymlog");
+  });
+
   it("localizes the hero and footer on both auth pages", () => {
     const ru = String(SignInPage({ csrf: "csrf", locale: "ru" }));
     const en = String(SignInPage({ csrf: "csrf", locale: "en" }));
@@ -236,6 +260,20 @@ describe("locale detection", () => {
 });
 
 describe("post-login redirects", () => {
+  it("prefers APP_HOME_URL and falls back to APP_ORIGIN", () => {
+    expect(
+      appHomeUrl({
+        APP_HOME_URL: "https://mishannn.github.io/gymlog/",
+        APP_ORIGIN: "https://mishannn.github.io",
+      }),
+    ).toBe("https://mishannn.github.io/gymlog/");
+    expect(appHomeUrl({ APP_ORIGIN: "http://localhost:5173" })).toBe(
+      "http://localhost:5173",
+    );
+    expect(appHomeUrl({ APP_HOME_URL: "  " })).toBeNull();
+    expect(appHomeUrl({})).toBeNull();
+  });
+
   it("accepts only local paths", () => {
     expect(safeNext("/admin/panel")).toBe("/admin/panel");
     expect(safeNext("/admin/panel?tab=users")).toBe("/admin/panel?tab=users");

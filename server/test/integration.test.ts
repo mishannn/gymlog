@@ -14,6 +14,7 @@ import { KNOWN_TARGETS, seedDataset, seedReference } from "../src/catalog/seed";
 import type { DatasetExercise } from "../src/catalog/reference";
 
 const BASE = "https://example.com";
+const APP_HOME = "https://mishannn.github.io/gymlog/";
 const REDIRECT = "https://mishannn.github.io/gymlog/oauth/callback";
 
 const dataset: DatasetExercise[] = [
@@ -537,6 +538,86 @@ describe("admin and OAuth", () => {
       const policy = response.headers.get("content-security-policy") ?? "";
       expect(policy).not.toContain("form-action");
     }
+  });
+});
+
+describe("app home routing", () => {
+  it("redirects the API root to APP_HOME_URL with hardening headers", async () => {
+    const response = await SELF.fetch(`${BASE}/`, { redirect: "manual" });
+    expect(response.status).toBe(302);
+    expect(response.headers.get("location")).toBe(APP_HOME);
+    expect(response.headers.get("cache-control")).toContain("no-store");
+    expect(response.headers.get("content-security-policy")).toContain("frame-ancestors 'none'");
+    expect(response.headers.get("x-frame-options")).toBe("DENY");
+    expect(response.headers.get("strict-transport-security")).toContain("max-age=");
+  });
+
+  it("sends a successful form sign-in without next to APP_HOME_URL", async () => {
+    const page = await SELF.fetch(`${BASE}/sign-in`);
+    expect(page.status).toBe(200);
+    const html = await page.text();
+    expect(html).toContain("Open Gymlog");
+    expect(html).toContain(`href="${APP_HOME}"`);
+    const csrf = htmlValue(html, "csrf");
+
+    const posted = await SELF.fetch(`${BASE}/sign-in`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/x-www-form-urlencoded",
+        cookie: cookieHeader(page),
+        origin: BASE,
+        "cf-connecting-ip": "198.51.100.41",
+      },
+      body: new URLSearchParams({
+        csrf,
+        oauth_query: "",
+        next: "",
+        email: "a@example.com",
+        password: "password12345",
+        lang: "en",
+      }),
+      redirect: "manual",
+    });
+    expect(posted.status).toBe(302);
+    expect(posted.headers.get("location")).toBe(APP_HOME);
+    expect(posted.headers.getSetCookie().join(";")).toContain("session_token");
+  });
+
+  it("keeps an explicit local next ahead of APP_HOME_URL", async () => {
+    const page = await SELF.fetch(`${BASE}/sign-in?next=%2Fsettings`);
+    expect(page.status).toBe(200);
+    const html = await page.text();
+    const csrf = htmlValue(html, "csrf");
+
+    const posted = await SELF.fetch(`${BASE}/sign-in`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/x-www-form-urlencoded",
+        cookie: cookieHeader(page),
+        origin: BASE,
+        "cf-connecting-ip": "198.51.100.42",
+      },
+      body: new URLSearchParams({
+        csrf,
+        oauth_query: "",
+        next: "/settings",
+        email: "a@example.com",
+        password: "password12345",
+        lang: "en",
+      }),
+      redirect: "manual",
+    });
+    expect(posted.status).toBe(302);
+    expect(posted.headers.get("location")).toBe("/settings");
+  });
+
+  it("sends an existing cookie session from the bare sign-in page to the app", async () => {
+    const response = await SELF.fetch(`${BASE}/sign-in`, {
+      headers: { cookie: userACookie },
+      redirect: "manual",
+    });
+    expect(response.status).toBe(302);
+    expect(response.headers.get("location")).toBe(APP_HOME);
   });
 });
 

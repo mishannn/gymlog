@@ -8,7 +8,7 @@ import { getAuth } from "../auth";
 import { createDb } from "../db";
 import { oauthClient } from "../db/auth-schema";
 import { userApproval } from "../db/schema";
-import { baseUrl, type AppBindings } from "../env";
+import { appHomeUrl, baseUrl, type AppBindings } from "../env";
 import { csrfTokenIsValid, issueCsrfToken } from "../lib/csrf";
 import {
   clientIp,
@@ -84,6 +84,7 @@ function rateLimitedPage(c: Context<AppBindings>, locale: ReturnType<typeof page
         locale={locale}
         currentPath={currentPath(c)}
         error={message}
+        homeUrl={appHomeUrl(c.env) ?? undefined}
       />,
       429,
     );
@@ -94,6 +95,7 @@ function rateLimitedPage(c: Context<AppBindings>, locale: ReturnType<typeof page
       locale={locale}
       currentPath={currentPath(c)}
       error={message}
+      homeUrl={appHomeUrl(c.env) ?? undefined}
     />,
     429,
   );
@@ -112,20 +114,41 @@ async function loginKeys(c: Context<AppBindings>, email: string) {
   return keys;
 }
 
-pageRoutes.get("/", (c) => c.html(<HomePage locale={pageLocale(c)} currentPath={currentPath(c)} />));
+pageRoutes.get("/", (c) => {
+  const configuredHome = c.env.APP_HOME_URL?.trim();
+  if (configuredHome) return c.redirect(configuredHome);
+  return c.html(
+    <HomePage
+      locale={pageLocale(c)}
+      currentPath={currentPath(c)}
+      homeUrl={appHomeUrl(c.env) ?? undefined}
+    />,
+  );
+});
 
-pageRoutes.get("/sign-in", (c) => {
+pageRoutes.get("/sign-in", async (c) => {
   const locale = pageLocale(c);
-  const csrf = issueCsrfToken(c);
   const oauthQuery = oauthQueryFrom(c);
   const next = safeNext(c.req.query("next"), "");
+  const homeUrl = appHomeUrl(c.env) ?? undefined;
+
+  // A cookie session is enough for the Worker/admin pages, but the SPA uses
+  // its own OAuth bearer tokens. Still, a bare sign-in page after signing in
+  // is a dead end, so send those users to the app. OAuth and `next` requests
+  // keep the form because they need to finish a specific flow.
+  if (homeUrl && !oauthQuery && !next) {
+    const session = await getAuth(c.env).api.getSession({ headers: c.req.raw.headers });
+    if (session) return c.redirect(homeUrl);
+  }
+
   return c.html(
     <SignInPage
       oauthQuery={oauthQuery}
       next={next}
-      csrf={csrf}
+      csrf={issueCsrfToken(c)}
       locale={locale}
       currentPath={currentPath(c)}
+      homeUrl={homeUrl}
     />,
   );
 });
@@ -146,6 +169,7 @@ pageRoutes.post("/sign-in", async (c) => {
   }
   const oauthQuery = form("oauth_query").slice(0, 10_000);
   const next = safeNext(form("next"), "");
+  const homeUrl = appHomeUrl(c.env) ?? undefined;
   if (!csrfTokenIsValid(c, form("csrf"))) {
     return c.html(
       <SignInPage
@@ -155,6 +179,7 @@ pageRoutes.post("/sign-in", async (c) => {
         csrf={issueCsrfToken(c)}
         locale={locale}
         currentPath={currentPath(c)}
+        homeUrl={homeUrl}
       />,
       400,
     );
@@ -185,6 +210,7 @@ pageRoutes.post("/sign-in", async (c) => {
         csrf={issueCsrfToken(c)}
         locale={locale}
         currentPath={currentPath(c)}
+        homeUrl={homeUrl}
       />,
       401,
     );
@@ -195,7 +221,8 @@ pageRoutes.post("/sign-in", async (c) => {
   if (oauthQuery) {
     return c.redirect(`${baseUrl(c.env)}/api/auth/oauth2/authorize?${oauthQuery}`);
   }
-  return c.redirect(next || "/");
+  if (next) return c.redirect(next);
+  return c.redirect(appHomeUrl(c.env) ?? "/");
 });
 
 pageRoutes.get("/register", (c) => {
@@ -207,6 +234,7 @@ pageRoutes.get("/register", (c) => {
       csrf={issueCsrfToken(c)}
       locale={locale}
       currentPath={currentPath(c)}
+      homeUrl={appHomeUrl(c.env) ?? undefined}
     />,
   );
 });
@@ -227,6 +255,7 @@ pageRoutes.post("/register", async (c) => {
   }
   const oauthQuery = form("oauth_query").slice(0, 10_000);
   const next = safeNext(form("next"), "");
+  const homeUrl = appHomeUrl(c.env) ?? undefined;
   if (!csrfTokenIsValid(c, form("csrf"))) {
     return c.html(
       <RegisterPage
@@ -236,6 +265,7 @@ pageRoutes.post("/register", async (c) => {
         csrf={issueCsrfToken(c)}
         locale={locale}
         currentPath={currentPath(c)}
+        homeUrl={homeUrl}
       />,
       400,
     );
@@ -270,6 +300,7 @@ pageRoutes.post("/register", async (c) => {
         csrf={issueCsrfToken(c)}
         locale={locale}
         currentPath={currentPath(c)}
+        homeUrl={homeUrl}
       />,
       400,
     );
@@ -311,6 +342,7 @@ pageRoutes.post("/register", async (c) => {
           csrf={issueCsrfToken(c)}
           locale={locale}
           currentPath={currentPath(c)}
+          homeUrl={homeUrl}
         />,
         500,
       );

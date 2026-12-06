@@ -12,6 +12,7 @@ export default defineConfig(async () => {
             TEST_MIGRATIONS: migrations,
             BETTER_AUTH_URL: "https://example.com",
             APP_ORIGIN: "https://mishannn.github.io",
+            APP_HOME_URL: "https://mishannn.github.io/gymlog/",
             BETTER_AUTH_SECRET: "test-secret-at-least-32-characters-long",
             ADMIN_BOOTSTRAP_TOKEN: "test-bootstrap-token",
           },

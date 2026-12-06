@@ -17,7 +17,7 @@ English.
 ```
 src/
   index.ts          Hono app: middleware, routes, error handling
-  env.ts            Env and derived URLs (MCP/sync come from BETTER_AUTH_URL)
+  env.ts            Env and derived URLs (MCP/sync from BETTER_AUTH_URL, app from APP_HOME_URL)
   auth.ts           Better Auth: plugins, approval hook, OAuth, rate limiting
   api-auth.ts       Bearer token validation for /api/sync
   i18n.ts           English/Russian copy and locale resolution
@@ -49,8 +49,10 @@ npm run dev
 ```
 
 `BETTER_AUTH_URL` sets the Worker origin; the MCP (`/mcp`) and sync (`/api`)
-resources are derived from it. Local values: API/MCP `http://localhost:8787`,
-SPA `http://localhost:5173`, callback `http://localhost:5173/oauth/callback`.
+resources are derived from it. `APP_HOME_URL` is the public URL of the app and
+is used by the Worker root and as the post-sign-in destination. Local values:
+API/MCP `http://localhost:8787`, SPA `http://localhost:5173/` (also
+`APP_HOME_URL`), callback `http://localhost:5173/oauth/callback`.
 
 ### Verification
 
@@ -89,6 +91,22 @@ a direct `POST /api/auth/sign-in/email` cannot create a session for a pending
 account. Approving the account clears the ban and marks the approval row
 `approved`; rejecting it keeps the ban, revokes any sessions/OAuth grants and
 marks it `rejected`. Existing accounts without a row are treated as approved.
+
+### Sign-in entry points
+
+`GET /` on the Worker redirects to `APP_HOME_URL` with `302` when it is set; if
+the variable is absent, the API home page is served with an **Open Gymlog**
+link. `POST /sign-in` completes an OAuth query first, then an explicit safe
+local `next`, then redirects to `APP_HOME_URL` (falling back to `APP_ORIGIN`,
+then `/`). `GET /sign-in` also sends an existing cookie session straight to the
+app when there is no OAuth query or `next`; `/sign-in?next=/admin/panel` keeps
+the form so an administrator can still reach the panel.
+
+The SPA signs in separately with OAuth 2.1 + PKCE from **Settings → Sync →
+Sign in**. A session created by the Worker's `/sign-in` form covers the admin
+panel and other server-rendered pages, but it does not by itself give the SPA
+its bearer token or start sync. The admin panel stays at `/admin/panel`
+(`/admin` redirects there).
 
 The admin UI is server-rendered at `/admin/panel` (GET `/admin` redirects there)
 and requires `role=admin` plus the Better Auth session cookie. It contains:
@@ -142,8 +160,10 @@ with `?lang=ru` or `?lang=en` and is saved in the `gymlog_locale` cookie.
 
 ## Production
 
-Worker: `https://gymlog-api.bxedi.workers.dev`, D1: `gymlog`
-(id in `wrangler.jsonc`). To update:
+Worker: `https://gymlog-api.bxedi.workers.dev`, app:
+`https://mishannn.github.io/gymlog/`, D1: `gymlog` (id in `wrangler.jsonc`).
+`APP_HOME_URL` is set in `wrangler.jsonc`, so the Worker root redirects to the
+app. To update:
 
 ```bash
 cd server
@@ -219,7 +239,8 @@ npm test
 ```
 
 Tests run in `@cloudflare/vitest-pool-workers` + Miniflare/D1: migrations,
-bootstrap, OAuth discovery, the full PKCE flow, locale priority and signed
+bootstrap, OAuth discovery, the full PKCE flow, app-home redirects (`/`,
+post-sign-in, `next`, existing cookie sessions), locale priority and signed
 OAuth `lang`, approval-first registration (pending → direct sign-in blocked →
 admin approval → sign-in works), admin UI auth/CSRF, JSON admin CSRF, soft-delete
 and restore with audit, D1 rate limits and `Retry-After`, security headers, MCP

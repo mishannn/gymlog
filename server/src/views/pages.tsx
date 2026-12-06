@@ -33,7 +33,7 @@ function signInHref(props: {
   });
 }
 
-export function HomePage(props: { locale: Locale; currentPath?: string }) {
+export function HomePage(props: { locale: Locale; currentPath?: string; homeUrl?: string }) {
   return (
     <Layout title="Gymlog API" locale={props.locale} currentPath={props.currentPath}>
       <p class="eyebrow">Gymlog API</p>
@@ -42,7 +42,12 @@ export function HomePage(props: { locale: Locale; currentPath?: string }) {
         MCP: <code>/mcp</code> · Sync: <code>/api/sync</code> · Auth: <code>/api/auth</code>
       </p>
       <div class="button-row">
-        <a class="button" href="/sign-in">
+        {props.homeUrl ? (
+          <a class="button" href={props.homeUrl}>
+            {t(props.locale, "common.openApp")}
+          </a>
+        ) : null}
+        <a class={props.homeUrl ? "button secondary" : "button"} href="/sign-in">
           {t(props.locale, "signIn.submit")}
         </a>
         <a class="button secondary" href="/health">
@@ -60,6 +65,7 @@ export function SignInPage(props: {
   csrf: string;
   locale: Locale;
   currentPath?: string;
+  homeUrl?: string;
 }) {
   return (
     <Layout
@@ -103,6 +109,9 @@ export function SignInPage(props: {
       </form>
       <div class="link-row">
         <a href={registerHref(props)}>{t(props.locale, "signIn.createAccount")}</a>
+        {props.homeUrl ? (
+          <a href={props.homeUrl}>{t(props.locale, "common.openApp")}</a>
+        ) : null}
         <a href={localeHref(props.currentPath ?? "/", props.locale === "ru" ? "en" : "ru")}>
           {props.locale === "ru" ? "English" : "Русский"}
         </a>
@@ -123,6 +132,7 @@ export function RegisterPage(props: {
   csrf: string;
   locale: Locale;
   currentPath?: string;
+  homeUrl?: string;
 }) {
   return (
     <Layout
@@ -198,6 +208,9 @@ export function RegisterPage(props: {
       </form>
       <div class="link-row">
         <a href={signInHref(props)}>{t(props.locale, "register.haveAccount")}</a>
+        {props.homeUrl ? (
+          <a href={props.homeUrl}>{t(props.locale, "common.openApp")}</a>
+        ) : null}
         <a href={localeHref(props.currentPath ?? "/register", props.locale === "ru" ? "en" : "ru")}>
           {props.locale === "ru" ? "English" : "Русский"}
         </a>

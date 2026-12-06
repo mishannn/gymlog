@@ -17,6 +17,7 @@
   ],
   "vars": {
     "BETTER_AUTH_URL": "https://gymlog-api.bxedi.workers.dev",
-    "APP_ORIGIN": "https://mishannn.github.io"
+    "APP_ORIGIN": "https://mishannn.github.io",
+    "APP_HOME_URL": "https://mishannn.github.io/gymlog/"
   }
 }
