@@ -17,8 +17,18 @@ export interface Env {
 /** Everything Better Auth needs; scripts and tests can build this without D1. */
 export type AuthEnv = Pick<Env, "BETTER_AUTH_URL" | "APP_ORIGIN" | "BETTER_AUTH_SECRET">;
 
+export type AdminUser = {
+  id: string;
+  email: string;
+  name: string;
+  role: string | null;
+};
+
 export type AppBindings = {
   Bindings: Env;
+  Variables: {
+    adminUser?: AdminUser;
+  };
 };
 
 export const baseUrl = (env: Pick<Env, "BETTER_AUTH_URL">) =>

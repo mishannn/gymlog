@@ -1,12 +1,14 @@
 import { cimd } from "@better-auth/cimd";
 import { mcp } from "@better-auth/mcp";
 import { betterAuth } from "better-auth";
+import { APIError } from "better-auth/api";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { admin, jwt } from "better-auth/plugins";
 import type { BetterAuthOptions } from "better-auth/types";
 import { createDb } from "./db";
 import * as authSchema from "./db/auth-schema";
 import { apiResource, baseUrl, mcpResource, type AuthEnv, type Env } from "./env";
+import { PENDING_APPROVAL_REASON } from "./lib/approval";
 import { fetchClientMetadataResource } from "./oauth-network";
 
 export const SCOPES = {
@@ -30,7 +32,7 @@ const isLoopbackHttpUrl = (url: URL) =>
   url.protocol === "http:" &&
   (url.hostname === "localhost" || url.hostname === "127.0.0.1" || url.hostname === "[::1]");
 
-export function buildAuthOptions(env: AuthEnv) {
+export function buildAuthOptions(env: AuthEnv, db?: D1Database) {
   const base = baseUrl(env);
   return {
     baseURL: base,
@@ -38,22 +40,81 @@ export function buildAuthOptions(env: AuthEnv) {
     trustedOrigins: [env.APP_ORIGIN, base],
     emailAndPassword: {
       enabled: true,
+      // Product registration is our own approval-first route; Better Auth's
+      // built-in sign-up stays closed so it cannot bypass the queue.
       disableSignUp: true,
+      minPasswordLength: 8,
+      maxPasswordLength: 200,
     },
     session: {
       expiresIn: 60 * 60 * 24 * 7,
       updateAge: 60 * 60 * 24,
     },
+    // Defense in depth: every user created by a path we do not control starts
+    // banned (pending). Administrator-created accounts are explicitly
+    // approved by `createApprovedUser`.
+    databaseHooks: {
+      user: {
+        create: {
+          before: async (user) => ({
+            data: {
+              ...user,
+              banned: true,
+              banReason: PENDING_APPROVAL_REASON,
+            },
+          }),
+        },
+      },
+      ...(db
+        ? {
+            session: {
+              create: {
+                before: async (session: { userId: string }) => {
+                  const approval = await db
+                    .prepare("SELECT status FROM user_approval WHERE user_id = ?")
+                    .bind(session.userId)
+                    .first<{ status: string }>();
+                  if (approval && approval.status !== "approved") {
+                    throw APIError.from("FORBIDDEN", {
+                      code: "ACCOUNT_PENDING_APPROVAL",
+                      message: "Invalid email or password.",
+                    });
+                  }
+                },
+              },
+            },
+          }
+        : {}),
+    },
+    // The built-in limiter is isolate memory in Workers; the D1 limiter in
+    // `services/rate-limit.ts` supplies the durable, escalating lockout.
+    // The generous sign-in rule overrides Better Auth's 3/10s default so the
+    // durable policy below is the one users actually see.
+    rateLimit: {
+      enabled: true,
+      window: 60,
+      max: 300,
+      storage: "memory" as const,
+      customRules: {
+        "/sign-in/*": { window: 60, max: 60 },
+        "/sign-up/*": { window: 300, max: 10 },
+        "/oauth2/token": { window: 60, max: 120 },
+      },
+    },
     advanced: {
       ipAddress: {
         ipAddressHeaders: ["cf-connecting-ip"],
       },
+      ...(base.startsWith("https://") ? { useSecureCookies: true } : {}),
     },
     disabledPaths: ["/token"],
     plugins: [
       admin({
         defaultRole: "user",
         adminRoles: ["admin"],
+        // Do not reveal whether an address exists or was banned after a
+        // correct password; the form always shows the same message.
+        bannedUserMessage: "Invalid email or password.",
       }),
       jwt({ disableSettingJwtHeader: true }),
       mcp({
@@ -97,7 +158,7 @@ export function buildAuthOptions(env: AuthEnv) {
 export function createAuth(env: Env) {
   const db = createDb(env.DB);
   return betterAuth({
-    ...buildAuthOptions(env),
+    ...buildAuthOptions(env, env.DB),
     database: drizzleAdapter(db, {
       provider: "sqlite",
       schema: authSchema,

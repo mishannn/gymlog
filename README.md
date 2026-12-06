@@ -59,13 +59,13 @@ The MCP server gives Claude, ChatGPT and other MCP clients access to the same di
 ### Connecting
 
 1. **MCP server URL:** `https://gymlog-api.bxedi.workers.dev/mcp`.
-2. **Sign-in.** OAuth 2.1, Authorization Code + PKCE. The `gymlog:read` and `gymlog:write` scopes are required; `offline_access` issues a refresh token so you do not have to sign in again when the access token expires. An access token lives for 1 hour.
+2. **Sign-in.** OAuth 2.1, Authorization Code + PKCE. The `gymlog:read` and `gymlog:write` scopes are required; `offline_access` issues a refresh token so you do not have to sign in again when the access token expires. An access token lives for 1 hour. New accounts can register in the browser and become usable after administrator approval.
 3. **Claude Code:**
    ```bash
    claude mcp add --transport http gymlog https://gymlog-api.bxedi.workers.dev/mcp
    ```
    After adding it, sign in through the link the client provides.
-4. **Claude.ai and ChatGPT.** Dynamic client registration is not available. If the connector supports CIMD, entering the URL is enough. Clients with a fixed callback need a `client_id`: an admin creates one through `POST /admin/oauth-clients` (see [server/README.md](server/README.md#administrator-and-oauth-clients)), after which the URL and `client_id` are entered in the connector settings.
+4. **Claude.ai and ChatGPT.** Dynamic client registration is not available. If the connector supports CIMD, entering the URL is enough. Clients with a fixed callback need a `client_id`: an admin creates one through `POST /admin/oauth-clients` (see [server/README.md](server/README.md#accounts-approval-and-administrator-panel)), after which the URL and `client_id` are entered in the connector settings.
 
 ### Tools
 
@@ -169,12 +169,20 @@ For production:
    npm run db:migrate:remote
    npx wrangler deploy
    ```
-5. Create the first administrator with the bootstrap token, then create OAuth clients. There is no public registration: an admin creates users. A client is created with `POST /admin/oauth-clients` using the `clientId`, `name` and `redirectUris` fields; the SPA client is public and uses PKCE. Ready-made clients `gymlog-spa` and `gymlog-agent` live in `server/provision/clients.sql` (the file targets the production database and is applied with `--remote`).
+5. Create the first administrator with the bootstrap token, then create OAuth clients. Public registration is handled by the Worker: a new account is created as **pending**, an administrator approves it in the web panel, and only then can the user sign in or obtain an OAuth token. The admin panel is at `<BETTER_AUTH_URL>/admin/panel` (`/admin` redirects there). A client is created with `POST /admin/oauth-clients` using the `clientId`, `name` and `redirectUris` fields; the SPA client is public and uses PKCE. Ready-made clients `gymlog-spa` and `gymlog-agent` live in `server/provision/clients.sql` (the file targets the production database and is applied with `--remote`).
 
    ```bash
    npx wrangler d1 execute gymlog --remote --file=provision/clients.sql
    ```
 6. Re-upload the exercise catalog when needed: `npm run seed:remote` or GitHub Actions → "Deploy API to Cloudflare" → `seed=true`.
+
+### Accounts, admin panel and languages
+
+- **Sign-in and registration.** `<BETTER_AUTH_URL>/sign-in` and `<BETTER_AUTH_URL>/register`. Registration needs an email, a name, a password of at least 8 characters and confirmation. The result is always generic for an existing address, so registration does not reveal whether an account exists. The new account is in the pending queue and cannot sign in — including through a direct `POST /api/auth/sign-in/email` — until an administrator approves it.
+- **Admin panel.** `/admin/panel` is server-rendered and available only to `role=admin`: dashboard with counters and the registration queue, user search and statuses (pending/active/rejected/banned/admin), approve/reject, ban/unban and role changes (the last active admin and your own account are protected), workout search by email/date/id, exercise and set details, soft-delete/restore, and an audit log. Sign-out is a CSRF-protected form.
+- **JSON admin API.** `/admin/users`, `/admin/oauth-clients` and `/admin/seed-exercises` remain available. Because they use the Better Auth session cookie, every unsafe request also needs a CSRF token: `GET /admin/csrf` returns `{ "token": ... }` and sets the matching cookie, then send it as `X-CSRF-Token`. Bearer APIs (`/api/sync`, `/mcp`) do not use cookies and keep their existing CORS/token model without CSRF tokens.
+- **Languages.** Sign-in, registration, consent and admin pages are available in English and Russian. The SPA passes its current `lang=ru|en` into the OAuth authorize request; the Worker picks an explicit `lang` (query/form), then the saved cookie, then `Accept-Language` (Russian if it wins by quality, otherwise English), and persists the choice in a cookie. `<html lang>` follows the page language.
+- **Protection.** D1-backed rate limiting covers `/sign-in`, `/register`, `/api/auth/sign-in/*`, `/api/auth/sign-up/*`, `/api/auth/oauth2/token`, `/api/auth/spa/refresh`, `/api/auth/spa/exchange` and `/admin/bootstrap`: 5 attempts/failures per 15 minutes, 10 per hour and 20 per day per IP (login also by an HMAC of the email), escalating to 15 minutes, 1 hour and 24 hours with `Retry-After`. Successful login clears the keys. SSR and cookie-admin forms use double-submit CSRF, all pages send CSP, frame, nosniff, referrer, permissions, no-store and HTTPS-only HSTS headers, the admin is `noindex`, cookies are HttpOnly/SameSite=Lax/Secure on HTTPS, and admin/registration actions are audited without passwords or tokens.
 
 Deployment can be automated. The `.github/workflows/deploy-api.yml` workflow runs on a push to `main` with changes under `server/`, and performs typecheck, tests, D1 migrations, OAuth client provisioning and `wrangler deploy`. It needs the `CLOUDFLARE_API_TOKEN` secret and the `CLOUDFLARE_ACCOUNT_ID` variable.
 

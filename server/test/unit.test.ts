@@ -8,7 +8,9 @@ import { dateKeyInTimeZone, shiftDateKey, startOfWeekKey } from "../src/lib/time
 import { mergeNotes } from "../src/services/sync";
 import { fetchClientMetadataResource, isPrivateHostname } from "../src/oauth-network";
 import { SignInPage } from "../src/views/pages";
-import { detectLocale } from "../src/i18n";
+import { detectLocale, resolveLocale } from "../src/i18n";
+import { safeNext } from "../src/lib/forms";
+import { PENDING_APPROVAL_REASON, userState } from "../src/lib/approval";
 
 const base = {
   name: "",
@@ -173,10 +175,62 @@ describe("auth pages", () => {
 });
 
 describe("locale detection", () => {
-  it("follows the primary Accept-Language and falls back to English", () => {
+  it("follows Accept-Language quality and falls back to English", () => {
     expect(detectLocale("ru-RU,ru;q=0.9,en;q=0.8")).toBe("ru");
-    expect(detectLocale("en-US,en;q=0.9")).toBe("en");
-    expect(detectLocale("de-DE,de;q=0.9,en;q=0.8")).toBe("en");
+    expect(detectLocale("en-US,en;q=0.9,ru;q=0.8")).toBe("en");
+    expect(detectLocale("de-DE,de;q=0.9,ru;q=0.4")).toBe("ru");
+    expect(detectLocale("de-DE,de;q=0.9")).toBe("en");
+    expect(detectLocale("ru;q=0,en;q=0.5")).toBe("en");
     expect(detectLocale()).toBe("en");
+  });
+
+  it("prefers explicit lang, then the cookie, then the browser", () => {
+    expect(
+      resolveLocale({
+        explicit: "en",
+        cookie: "ru",
+        acceptLanguage: "ru-RU",
+      }),
+    ).toBe("en");
+    expect(
+      resolveLocale({
+        cookie: "ru",
+        acceptLanguage: "en-US",
+      }),
+    ).toBe("ru");
+    expect(
+      resolveLocale({
+        explicit: "de",
+        cookie: "de",
+        acceptLanguage: "ru-RU",
+      }),
+    ).toBe("ru");
+    expect(resolveLocale({ explicit: "ru", cookie: null, acceptLanguage: null })).toBe("ru");
+  });
+});
+
+describe("post-login redirects", () => {
+  it("accepts only local paths", () => {
+    expect(safeNext("/admin/panel")).toBe("/admin/panel");
+    expect(safeNext("/admin/panel?tab=users")).toBe("/admin/panel?tab=users");
+    expect(safeNext("https://evil.example")).toBe("/");
+    expect(safeNext("//evil.example/path")).toBe("/");
+    expect(safeNext("/\\evil.example")).toBe("/");
+    expect(safeNext("javascript:alert(1)")).toBe("/");
+    expect(safeNext("/path\nSet-Cookie: x=1")).toBe("/");
+    expect(safeNext(null)).toBe("/");
+  });
+});
+
+describe("approval state", () => {
+  it("maps pending, rejected, banned and admin accounts for the panel", () => {
+    expect(userState({ approvalStatus: "pending", banned: true })).toBe("pending");
+    expect(userState({ approvalStatus: "rejected", banned: true })).toBe("rejected");
+    expect(
+      userState({ banned: true, banReason: PENDING_APPROVAL_REASON }),
+    ).toBe("pending");
+    expect(userState({ approvalStatus: "approved", banned: true })).toBe("banned");
+    expect(userState({ approvalStatus: "approved", banned: false, role: "admin" })).toBe("admin");
+    expect(userState({ role: "user", banned: false })).toBe("approved");
   });
 });

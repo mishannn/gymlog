@@ -1,5 +1,5 @@
 import { db } from '../db';
-import { t } from '../i18n';
+import { getLocale, t } from '../i18n';
 import {
   API_URL,
   API_RESOURCE,
@@ -152,6 +152,9 @@ export function beginLogin(returnTo = '/settings') {
     url.searchParams.set('code_challenge_method', 'S256');
     // Better Auth issues an opaque token unless the request names a resource.
     url.searchParams.set('resource', API_RESOURCE);
+    // The Worker's SSR pages (sign-in, register, consent) use this hint before
+    // falling back to the persisted cookie and Accept-Language.
+    url.searchParams.set('lang', getLocale());
     window.location.assign(url.toString());
   });
 }

@@ -227,6 +227,61 @@ export const mcpAudit = sqliteTable(
   (table) => [index("mcp_audit_user_created_idx").on(table.userId, table.createdAt)],
 );
 
+/**
+ * Public registration is approval-first. Better Auth's `banned` flag blocks
+ * session creation; this table is the admin-facing queue and the second,
+ * server-side check in the session hook.
+ */
+export const userApproval = sqliteTable(
+  "user_approval",
+  {
+    userId: text("user_id").primaryKey(),
+    status: text("status", { enum: ["pending", "approved", "rejected"] })
+      .notNull()
+      .default("pending"),
+    requestedAt: ms("requested_at").notNull(),
+    reviewedAt: ms("reviewed_at"),
+    reviewedBy: text("reviewed_by"),
+    note: text("note"),
+  },
+  (table) => [index("user_approval_status_idx").on(table.status)],
+);
+
+/** Durable brute-force state shared by every isolate. */
+export const rateLimits = sqliteTable(
+  "rate_limits",
+  {
+    key: text("key").primaryKey(),
+    attempts15: integer("attempts15").notNull().default(0),
+    window15Start: ms("window15_start").notNull().default(0),
+    attempts60: integer("attempts60").notNull().default(0),
+    window60Start: ms("window60_start").notNull().default(0),
+    attempts1440: integer("attempts1440").notNull().default(0),
+    window1440Start: ms("window1440_start").notNull().default(0),
+    blockedUntil: ms("blocked_until").notNull().default(0),
+    updatedAt: ms("updated_at").notNull(),
+  },
+  (table) => [index("rate_limits_blocked_idx").on(table.blockedUntil)],
+);
+
+export const adminAudit = sqliteTable(
+  "admin_audit",
+  {
+    id: text("id").primaryKey(),
+    actorUserId: text("actor_user_id"),
+    action: text("action").notNull(),
+    targetType: text("target_type").notNull(),
+    targetId: text("target_id"),
+    detailJson: text("detail_json"),
+    ipAddress: text("ip_address"),
+    createdAt: ms("created_at").notNull(),
+  },
+  (table) => [
+    index("admin_audit_created_idx").on(table.createdAt),
+    index("admin_audit_target_idx").on(table.targetType, table.targetId),
+  ],
+);
+
 export type ExerciseRow = typeof exercises.$inferSelect;
 export type WorkoutRow = typeof workouts.$inferSelect;
 export type SetRow = typeof sets.$inferSelect;

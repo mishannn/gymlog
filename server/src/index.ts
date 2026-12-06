@@ -6,13 +6,37 @@ import { getAuth, MCP_SCOPES } from "./auth";
 import { apiResource, baseUrl, type AppBindings } from "./env";
 import { ToolError } from "./lib/errors";
 import { jsonError } from "./lib/http";
+import { securityHeaders } from "./lib/security";
 import { getMcpRoute } from "./mcp";
+import { authRateLimit } from "./middleware/auth-rate-limit";
 import { adminRoutes } from "./routes/admin";
+import { adminPanelRoutes } from "./routes/admin-panel";
 import { pageRoutes } from "./routes/pages";
 import { spaAuthRoutes } from "./routes/spa-auth";
 import { syncRoutes } from "./routes/sync";
 
 const app = new Hono<AppBindings>();
+
+app.use("*", securityHeaders);
+
+// Durable brute-force protection for Better Auth's own endpoints. SSR forms
+// have their own checks in `routes/pages.tsx` so they can render a localized
+// page, but both share the same D1 keys for sign-in.
+app.use(
+  "/api/auth/sign-in/*",
+  authRateLimit("login", { email: true }),
+);
+app.use("/api/auth/sign-up/*", authRateLimit("register"));
+app.use(
+  "/api/auth/oauth2/token",
+  authRateLimit("token", { tokenFields: ["refresh_token", "code"] }),
+);
+app.use(
+  "/api/auth/spa/refresh",
+  authRateLimit("token", { tokenFields: ["refresh_token"] }),
+);
+app.use("/api/auth/spa/exchange", authRateLimit("token", { tokenFields: ["code"] }));
+app.use("/admin/bootstrap", authRateLimit("bootstrap"));
 
 /** The SPA is the only cross-origin caller. */
 const cors: MiddlewareHandler<AppBindings> = async (c, next) => {
@@ -47,6 +71,11 @@ app.all("/.well-known/*", (c) => getAuth(c.env).handler(c.req.raw));
 app.route("/api/auth/spa", spaAuthRoutes);
 app.all("/api/auth/*", (c) => getAuth(c.env).handler(c.req.raw));
 app.route("/api/sync", syncRoutes);
+app.get("/admin", (c) => {
+  const lang = c.req.query("lang");
+  return c.redirect(`/admin/panel${lang === "ru" || lang === "en" ? `?lang=${lang}` : ""}`);
+});
+app.route("/admin/panel", adminPanelRoutes);
 app.route("/admin", adminRoutes);
 app.all("/mcp", (c) => getMcpRoute(getAuth(c.env), c.env)(c.req.raw));
 app.route("/", pageRoutes);

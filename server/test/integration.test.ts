@@ -1,8 +1,15 @@
 import { applyD1Migrations, env, SELF } from "cloudflare:test";
-import { eq } from "drizzle-orm";
+import { and, eq, like } from "drizzle-orm";
 import { beforeAll, describe, expect, it } from "vitest";
 import { createDb } from "../src/db";
-import { sets, workoutExercises, workouts } from "../src/db/schema";
+import { user as authUser } from "../src/db/auth-schema";
+import {
+  adminAudit,
+  sets,
+  userApproval,
+  workoutExercises,
+  workouts,
+} from "../src/db/schema";
 import { KNOWN_TARGETS, seedDataset, seedReference } from "../src/catalog/seed";
 import type { DatasetExercise } from "../src/catalog/reference";
 
@@ -241,6 +248,8 @@ async function api(token: string, path: string, init?: RequestInit) {
 }
 
 let adminCookie = "";
+let adminCsrfToken = "";
+let adminCsrfCookie = "";
 let userACookie = "";
 let userBCookie = "";
 let userAToken = "";
@@ -249,6 +258,34 @@ let userBToken = "";
 let userBMcpToken = "";
 let userAReadOnlyToken = "";
 let loggedWorkoutId = "";
+
+async function refreshAdminCsrf() {
+  const response = await SELF.fetch(`${BASE}/admin/csrf`, {
+    headers: { cookie: adminCookie },
+  });
+  expect(response.status).toBe(200);
+  const payload = (await response.json()) as { token: string };
+  adminCsrfToken = payload.token;
+  adminCsrfCookie = cookieHeader(response);
+}
+
+function adminJsonHeaders() {
+  return {
+    "content-type": "application/json",
+    cookie: `${adminCookie}; ${adminCsrfCookie}`,
+    origin: BASE,
+    "x-csrf-token": adminCsrfToken,
+  };
+}
+
+async function adminMutation(path: string, body: unknown, method = "POST") {
+  await refreshAdminCsrf();
+  return SELF.fetch(`${BASE}${path}`, {
+    method,
+    headers: adminJsonHeaders(),
+    body: JSON.stringify(body),
+  });
+}
 
 beforeAll(async () => {
   await applyD1Migrations(env.DB, env.TEST_MIGRATIONS);
@@ -264,27 +301,24 @@ beforeAll(async () => {
   expect(bootstrap.status).toBe(201);
 
   adminCookie = await signIn("admin@example.com", "password12345");
-  const createA = await SELF.fetch(`${BASE}/admin/users`, {
-    method: "POST",
-    headers: { "content-type": "application/json", cookie: adminCookie },
-    body: JSON.stringify({ email: "a@example.com", password: "password12345", name: "A" }),
+  await refreshAdminCsrf();
+  const createA = await adminMutation("/admin/users", {
+    email: "a@example.com",
+    password: "password12345",
+    name: "A",
   });
   expect(createA.status).toBe(201);
-  const createB = await SELF.fetch(`${BASE}/admin/users`, {
-    method: "POST",
-    headers: { "content-type": "application/json", cookie: adminCookie },
-    body: JSON.stringify({ email: "b@example.com", password: "password12345", name: "B" }),
+  const createB = await adminMutation("/admin/users", {
+    email: "b@example.com",
+    password: "password12345",
+    name: "B",
   });
   expect(createB.status).toBe(201);
 
-  const client = await SELF.fetch(`${BASE}/admin/oauth-clients`, {
-    method: "POST",
-    headers: { "content-type": "application/json", cookie: adminCookie },
-    body: JSON.stringify({
-      clientId: "gymlog-spa",
-      name: "Gymlog SPA",
-      redirectUris: [REDIRECT],
-    }),
+  const client = await adminMutation("/admin/oauth-clients", {
+    clientId: "gymlog-spa",
+    name: "Gymlog SPA",
+    redirectUris: [REDIRECT],
   });
   expect(client.status).toBe(200);
 
@@ -336,7 +370,7 @@ describe("admin and OAuth", () => {
     expect(payload.refresh_token).toBeTruthy();
   });
 
-  it("keeps open registration closed and uses an admin-created client", async () => {
+  it("keeps dynamic client registration and Better Auth sign-up closed", async () => {
     const redirect = "https://opencode.solamen.dev/api/mcp/oauth/gymlog/callback";
     const registration = await SELF.fetch(`${BASE}/api/auth/oauth2/register`, {
       method: "POST",
@@ -351,14 +385,31 @@ describe("admin and OAuth", () => {
     });
     expect(registration.status).toBe(403);
 
-    const created = await SELF.fetch(`${BASE}/admin/oauth-clients`, {
+    // The product registration route is /register; Better Auth's built-in
+    // sign-up cannot be used to bypass the approval queue.
+    const signUp = await SELF.fetch(`${BASE}/api/auth/sign-up/email`, {
       method: "POST",
-      headers: { "content-type": "application/json", cookie: adminCookie, origin: BASE },
+      headers: {
+        "content-type": "application/json",
+        origin: BASE,
+        "cf-connecting-ip": "198.51.100.201",
+      },
       body: JSON.stringify({
-        clientId: "opencode-web",
-        name: "OpenCode",
-        redirectUris: [redirect],
+        email: "bypass@example.com",
+        password: "password12345",
+        name: "Bypass",
       }),
+    });
+    expect([400, 403]).toContain(signUp.status);
+    const db = createDb(env.DB);
+    expect(
+      await db.select().from(authUser).where(eq(authUser.email, "bypass@example.com")),
+    ).toHaveLength(0);
+
+    const created = await adminMutation("/admin/oauth-clients", {
+      clientId: "opencode-web",
+      name: "OpenCode",
+      redirectUris: [redirect],
     });
     expect(created.status).toBe(200);
 
@@ -383,21 +434,21 @@ describe("admin and OAuth", () => {
   });
 
   it("revokes OAuth tokens when a user is banned", async () => {
-    const created = await SELF.fetch(`${BASE}/admin/users`, {
-      method: "POST",
-      headers: { "content-type": "application/json", cookie: adminCookie },
-      body: JSON.stringify({ email: "c@example.com", password: "password12345", name: "C" }),
+    const created = await adminMutation("/admin/users", {
+      email: "c@example.com",
+      password: "password12345",
+      name: "C",
     });
     expect(created.status).toBe(201);
     const userId = ((await created.json()) as { user: { id: string } }).user.id;
     const cookie = await signIn("c@example.com", "password12345");
     const token = await oauthToken(cookie, `${BASE}/api`);
 
-    const ban = await SELF.fetch(`${BASE}/admin/users/${userId}`, {
-      method: "PATCH",
-      headers: { "content-type": "application/json", cookie: adminCookie, origin: BASE },
-      body: JSON.stringify({ banned: true }),
-    });
+    const ban = await adminMutation(
+      `/admin/users/${userId}`,
+      { banned: true },
+      "PATCH",
+    );
     expect(ban.status).toBe(200);
 
     const refresh = await SELF.fetch(`${BASE}/api/auth/spa/refresh`, {
@@ -411,18 +462,16 @@ describe("admin and OAuth", () => {
 
   it("rejects unsafe client redirect URIs and seed URLs", async () => {
     for (const redirectUri of ["http://evil.example/cb", "javascript:alert(1)", "https://ok.example/cb#frag"]) {
-      const response = await SELF.fetch(`${BASE}/admin/oauth-clients`, {
-        method: "POST",
-        headers: { "content-type": "application/json", cookie: adminCookie, origin: BASE },
-        body: JSON.stringify({ clientId: "unsafe-client", name: "Unsafe", redirectUris: [redirectUri] }),
+      const response = await adminMutation("/admin/oauth-clients", {
+        clientId: "unsafe-client",
+        name: "Unsafe",
+        redirectUris: [redirectUri],
       });
       expect(response.status).toBe(400);
     }
 
-    const seed = await SELF.fetch(`${BASE}/admin/seed-exercises`, {
-      method: "POST",
-      headers: { "content-type": "application/json", cookie: adminCookie, origin: BASE },
-      body: JSON.stringify({ url: "http://169.254.169.254/latest/meta-data" }),
+    const seed = await adminMutation("/admin/seed-exercises", {
+      url: "http://169.254.169.254/latest/meta-data",
     });
     expect(seed.status).toBe(400);
   });
@@ -437,31 +486,35 @@ describe("admin and OAuth", () => {
     expect(payload.items.some((item: any) => "clientSecret" in item)).toBe(false);
   });
 
-  it("signs in from a form that does not send Origin", async () => {
-    // Desktop webviews may omit Origin on a same-origin form POST. The Worker
-    // must validate the CSRF token itself instead of failing in Better Auth.
-    const page = await SELF.fetch(`${BASE}/sign-in?client_id=gymlog-spa`);
-    expect(page.status).toBe(200);
-    const csrf = htmlValue(await page.text(), "csrf");
-    const csrfCookie = cookieHeader(page);
+  it("signs in from forms that omit Origin or send the opaque null origin", async () => {
+    // Desktop webviews may omit Origin on a same-origin form POST, and some
+    // privacy modes send `Origin: null`. The Worker must validate the CSRF
+    // token itself instead of failing in Better Auth.
+    for (const origin of [undefined, "null"]) {
+      const page = await SELF.fetch(`${BASE}/sign-in?client_id=gymlog-spa`);
+      expect(page.status).toBe(200);
+      const csrf = htmlValue(await page.text(), "csrf");
+      const csrfCookie = cookieHeader(page);
 
-    const response = await SELF.fetch(`${BASE}/sign-in`, {
-      method: "POST",
-      headers: {
-        "content-type": "application/x-www-form-urlencoded",
-        cookie: csrfCookie,
-      },
-      body: new URLSearchParams({
-        csrf,
-        oauth_query: "client_id=gymlog-spa",
-        email: "a@example.com",
-        password: "password12345",
-      }),
-      redirect: "manual",
-    });
-    expect(response.status).toBe(302);
-    expect(response.headers.get("location")).toContain("/api/auth/oauth2/authorize?");
-    expect(response.headers.getSetCookie().join(";")).toContain("session_token");
+      const response = await SELF.fetch(`${BASE}/sign-in`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/x-www-form-urlencoded",
+          cookie: csrfCookie,
+          ...(origin ? { origin } : {}),
+        },
+        body: new URLSearchParams({
+          csrf,
+          oauth_query: "client_id=gymlog-spa",
+          email: "a@example.com",
+          password: "password12345",
+        }),
+        redirect: "manual",
+      });
+      expect(response.status).toBe(302);
+      expect(response.headers.get("location")).toContain("/api/auth/oauth2/authorize?");
+      expect(response.headers.getSetCookie().join(";")).toContain("session_token");
+    }
   });
 
   it("protects the sign-in and consent pages from framing", async () => {
@@ -484,6 +537,698 @@ describe("admin and OAuth", () => {
       const policy = response.headers.get("content-security-policy") ?? "";
       expect(policy).not.toContain("form-action");
     }
+  });
+});
+
+describe("registration approval and admin hardening", () => {
+  it("keeps a new registration pending until an admin approves it", async () => {
+    const ip = "198.51.100.11";
+    const email = "pending@example.com";
+    const registerPage = await SELF.fetch(`${BASE}/register?lang=ru`, {
+      headers: { "accept-language": "en-US,en;q=0.9" },
+    });
+    expect(registerPage.status).toBe(200);
+    const registerHtml = await registerPage.text();
+    expect(registerHtml).toContain('lang="ru"');
+    expect(registerHtml).toContain("Создайте аккаунт");
+    const csrf = htmlValue(registerHtml, "csrf");
+    const csrfCookie = cookieHeader(registerPage);
+
+    const registered = await SELF.fetch(`${BASE}/register`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/x-www-form-urlencoded",
+        cookie: csrfCookie,
+        origin: BASE,
+        "cf-connecting-ip": ip,
+      },
+      body: new URLSearchParams({
+        csrf,
+        name: "Pending User",
+        email,
+        password: "password12345",
+        password_confirm: "password12345",
+        website: "",
+        lang: "ru",
+        oauth_query: "",
+        next: "",
+      }),
+    });
+    expect(registered.status).toBe(200);
+    expect(await registered.text()).toContain("Заявка отправлена");
+
+    const db = createDb(env.DB);
+    const users = await db.select().from(authUser).where(eq(authUser.email, email));
+    expect(users).toHaveLength(1);
+    const userId = users[0]!.id;
+    expect(users[0]!.banned).toBe(true);
+    const approvals = await db
+      .select()
+      .from(userApproval)
+      .where(eq(userApproval.userId, userId));
+    expect(approvals[0]?.status).toBe("pending");
+
+    // The direct Better Auth endpoint is a second door to the same account and
+    // must refuse it while the approval is pending.
+    const blocked = await SELF.fetch(`${BASE}/api/auth/sign-in/email`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        origin: BASE,
+        "cf-connecting-ip": ip,
+      },
+      body: JSON.stringify({ email, password: "password12345" }),
+    });
+    expect([401, 403]).toContain(blocked.status);
+    expect(blocked.headers.getSetCookie().join(";")).not.toContain("session_token");
+
+    const page = await SELF.fetch(`${BASE}/admin/panel/users?q=pending%40example.com`, {
+      headers: { cookie: adminCookie },
+    });
+    expect(page.status).toBe(200);
+    const pageHtml = await page.text();
+    expect(pageHtml).toContain(email);
+    const approveCsrf = htmlValue(pageHtml, "csrf");
+    const pageCookies = cookieHeader(page);
+    const approved = await SELF.fetch(`${BASE}/admin/panel/users/${userId}/approve`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/x-www-form-urlencoded",
+        cookie: `${adminCookie}; ${pageCookies}`,
+        origin: BASE,
+      },
+      body: new URLSearchParams({ csrf: approveCsrf, lang: "en" }),
+      redirect: "manual",
+    });
+    expect(approved.status).toBe(302);
+    expect(approved.headers.get("location")).toContain("notice=approved");
+
+    const approvedRows = await db
+      .select()
+      .from(userApproval)
+      .where(eq(userApproval.userId, userId));
+    expect(approvedRows[0]?.status).toBe("approved");
+    const unbanned = await db.select().from(authUser).where(eq(authUser.id, userId));
+    expect(unbanned[0]?.banned).toBe(false);
+
+    const login = await SELF.fetch(`${BASE}/api/auth/sign-in/email`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        origin: BASE,
+        "cf-connecting-ip": ip,
+      },
+      body: JSON.stringify({ email, password: "password12345" }),
+    });
+    expect(login.status).toBe(200);
+    expect(login.headers.getSetCookie().join(";")).toContain("session_token");
+  });
+
+  it("does not reveal an existing email on registration", async () => {
+    const page = await SELF.fetch(`${BASE}/register`);
+    const html = await page.text();
+    const csrf = htmlValue(html, "csrf");
+    const response = await SELF.fetch(`${BASE}/register`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/x-www-form-urlencoded",
+        cookie: cookieHeader(page),
+        origin: BASE,
+        "cf-connecting-ip": "198.51.100.12",
+      },
+      body: new URLSearchParams({
+        csrf,
+        name: "Duplicate",
+        email: "pending@example.com",
+        password: "password12345",
+        password_confirm: "password12345",
+        website: "",
+        lang: "en",
+      }),
+    });
+    expect(response.status).toBe(200);
+    const body = await response.text();
+    expect(body).not.toMatch(/already exists|уже существует/i);
+    const db = createDb(env.DB);
+    expect(await db.select().from(authUser).where(eq(authUser.email, "pending@example.com"))).toHaveLength(1);
+  });
+
+  it("requires an admin session and CSRF for admin UI and cookie JSON", async () => {
+    const anonymous = await SELF.fetch(`${BASE}/admin/panel`, { redirect: "manual" });
+    expect(anonymous.status).toBe(302);
+    const anonymousLocation = anonymous.headers.get("location") ?? "";
+    expect(new URL(anonymousLocation, BASE).searchParams.get("next")).toBe("/admin/panel");
+
+    const normal = await SELF.fetch(`${BASE}/admin/panel`, {
+      headers: { cookie: userBCookie },
+    });
+    expect(normal.status).toBe(403);
+
+    const root = await SELF.fetch(`${BASE}/admin`, { redirect: "manual" });
+    expect(root.status).toBe(302);
+    expect(root.headers.get("location")).toBe("/admin/panel");
+
+    const page = await SELF.fetch(`${BASE}/admin/panel/users`, {
+      headers: { cookie: adminCookie },
+    });
+    expect(page.status).toBe(200);
+    const pageHtml = await page.text();
+    const csrf = htmlValue(pageHtml, "csrf");
+    const pageCookies = cookieHeader(page);
+
+    const db = createDb(env.DB);
+    const adminRows = await db
+      .select()
+      .from(authUser)
+      .where(eq(authUser.email, "admin@example.com"));
+    const adminId = adminRows[0]!.id;
+
+    const missingCsrf = await SELF.fetch(`${BASE}/admin/panel/users/${adminId}/role`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/x-www-form-urlencoded",
+        cookie: `${adminCookie}; ${pageCookies}`,
+        origin: BASE,
+      },
+      body: new URLSearchParams({ role: "user", lang: "en" }),
+      redirect: "manual",
+    });
+    expect(missingCsrf.status).toBe(400);
+
+    const selfDemote = await SELF.fetch(`${BASE}/admin/panel/users/${adminId}/role`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/x-www-form-urlencoded",
+        cookie: `${adminCookie}; ${pageCookies}`,
+        origin: BASE,
+      },
+      body: new URLSearchParams({ csrf, role: "user", lang: "en" }),
+      redirect: "manual",
+    });
+    expect(selfDemote.status).toBe(302);
+    expect(selfDemote.headers.get("location")).toContain("notice=actionFailed");
+    const stillAdmin = await db.select().from(authUser).where(eq(authUser.id, adminId));
+    expect(stillAdmin[0]?.role).toBe("admin");
+
+    const noSession = await SELF.fetch(`${BASE}/admin/csrf`);
+    expect(noSession.status).toBe(401);
+
+    const noCsrfHeader = await SELF.fetch(`${BASE}/admin/users`, {
+      method: "POST",
+      headers: { "content-type": "application/json", cookie: adminCookie, origin: BASE },
+      body: JSON.stringify({
+        email: "csrf-required@example.com",
+        password: "password12345",
+        name: "CSRF Required",
+      }),
+    });
+    expect(noCsrfHeader.status).toBe(403);
+
+    const withCsrf = await adminMutation("/admin/users", {
+      email: "csrf-required@example.com",
+      password: "password12345",
+      name: "CSRF Required",
+    });
+    expect(withCsrf.status).toBe(201);
+  });
+
+  it("soft-deletes and restores a workout from the admin panel with audit", async () => {
+    const workoutId = "ffffffff-5555-4555-8555-ffffffffffff";
+    const created = await api(userBToken, "/api/sync", {
+      method: "POST",
+      body: JSON.stringify({
+        workouts: [
+          {
+            workout: { id: workoutId, date: "2026-12-02", createdAt: 1, updatedAt: 1 },
+            exercises: [
+              {
+                id: `${workoutId}-entry`,
+                exerciseId: "ds-0025",
+                position: 1,
+                sets: [
+                  {
+                    id: `${workoutId}-set`,
+                    position: 1,
+                    weight: 70,
+                    reps: 5,
+                    createdAt: 1,
+                    updatedAt: 1,
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      }),
+    });
+    expect(created.status).toBe(200);
+
+    const detail = await SELF.fetch(`${BASE}/admin/panel/workouts/${workoutId}`, {
+      headers: { cookie: adminCookie },
+    });
+    expect(detail.status).toBe(200);
+    const detailHtml = await detail.text();
+    expect(detailHtml).toContain("ds-0025");
+    const csrf = htmlValue(detailHtml, "csrf");
+    const pageCookies = cookieHeader(detail);
+
+    const deleted = await SELF.fetch(`${BASE}/admin/panel/workouts/${workoutId}/delete`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/x-www-form-urlencoded",
+        cookie: `${adminCookie}; ${pageCookies}`,
+        origin: BASE,
+      },
+      body: new URLSearchParams({ csrf, lang: "en" }),
+      redirect: "manual",
+    });
+    expect(deleted.status).toBe(302);
+    const db = createDb(env.DB);
+    let rows = await db.select().from(workouts).where(eq(workouts.id, workoutId));
+    expect(typeof rows[0]?.deletedAt).toBe("number");
+
+    const detailDeleted = await SELF.fetch(`${BASE}/admin/panel/workouts/${workoutId}`, {
+      headers: { cookie: adminCookie },
+    });
+    expect(detailDeleted.status).toBe(200);
+    const deletedHtml = await detailDeleted.text();
+    const restoreCsrf = htmlValue(deletedHtml, "csrf");
+    const restoreCookies = cookieHeader(detailDeleted);
+
+    const restored = await SELF.fetch(`${BASE}/admin/panel/workouts/${workoutId}/restore`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/x-www-form-urlencoded",
+        cookie: `${adminCookie}; ${restoreCookies}`,
+        origin: BASE,
+      },
+      body: new URLSearchParams({ csrf: restoreCsrf, lang: "en" }),
+      redirect: "manual",
+    });
+    expect(restored.status).toBe(302);
+    rows = await db.select().from(workouts).where(eq(workouts.id, workoutId));
+    expect(rows[0]?.deletedAt).toBeNull();
+
+    const audit = await db
+      .select()
+      .from(adminAudit)
+      .where(and(eq(adminAudit.targetType, "workout"), eq(adminAudit.targetId, workoutId)));
+    expect(audit.length).toBeGreaterThanOrEqual(2);
+
+    // Keep this fixture out of the later sync assertions.
+    await db.delete(sets).where(eq(sets.workoutId, workoutId));
+    await db.delete(workoutExercises).where(eq(workoutExercises.workoutId, workoutId));
+    await db.delete(workouts).where(eq(workouts.id, workoutId));
+  });
+
+  it("rate-limits repeated sign-in failures and resets after success", async () => {
+    const ip = "198.51.100.77";
+    const wrong = () =>
+      SELF.fetch(`${BASE}/api/auth/sign-in/email`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          origin: BASE,
+          "cf-connecting-ip": ip,
+        },
+        body: JSON.stringify({ email: "rate-limit@example.com", password: "not-the-password" }),
+      });
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      const response = await wrong();
+      expect(response.status).toBe(401);
+    }
+    const blocked = await wrong();
+    expect(blocked.status).toBe(429);
+    expect(Number(blocked.headers.get("retry-after"))).toBeGreaterThan(0);
+    await expect(blocked.json()).resolves.toMatchObject({ error: "RATE_LIMITED" });
+
+    const resetIp = "198.51.100.78";
+    const failed = (email: string, password: string) =>
+      SELF.fetch(`${BASE}/api/auth/sign-in/email`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          origin: BASE,
+          "cf-connecting-ip": resetIp,
+        },
+        body: JSON.stringify({ email, password }),
+      });
+    expect((await failed("a@example.com", "wrong-1")).status).toBe(401);
+    expect((await failed("a@example.com", "wrong-2")).status).toBe(401);
+    expect((await failed("a@example.com", "password12345")).status).toBe(200);
+    const state = await env.DB.prepare(
+      "SELECT COUNT(*) AS n FROM rate_limits WHERE key = ?",
+    )
+      .bind(`login:ip:${resetIp}`)
+      .first<{ n: number }>();
+    expect(Number(state?.n ?? 0)).toBe(0);
+  });
+
+  it("rate-limits repeated registration attempts", async () => {
+    const ip = "198.51.100.79";
+    const submit = async (index: number) => {
+      const page = await SELF.fetch(`${BASE}/register`);
+      const html = await page.text();
+      const csrf = htmlValue(html, "csrf");
+      return SELF.fetch(`${BASE}/register`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/x-www-form-urlencoded",
+          cookie: cookieHeader(page),
+          origin: BASE,
+          "cf-connecting-ip": ip,
+        },
+        body: new URLSearchParams({
+          csrf,
+          name: "Bot",
+          email: `bot-${index}@example.com`,
+          password: "password12345",
+          password_confirm: "password12345",
+          website: "https://spam.example",
+          lang: "en",
+        }),
+      });
+    };
+    for (let index = 0; index < 5; index += 1) {
+      const response = await submit(index);
+      expect(response.status).toBe(200);
+    }
+    const blocked = await submit(5);
+    expect(blocked.status).toBe(429);
+    expect(Number(blocked.headers.get("retry-after"))).toBeGreaterThan(0);
+    const db = createDb(env.DB);
+    expect(
+      await db.select().from(authUser).where(like(authUser.email, "bot-%@example.com")),
+    ).toHaveLength(0);
+  });
+
+  it("keeps lang through the signed OAuth query", async () => {
+    const verifier = randomVerifier();
+    const authorize = new URL(`${BASE}/api/auth/oauth2/authorize`);
+    authorize.searchParams.set("client_id", "gymlog-spa");
+    authorize.searchParams.set("redirect_uri", REDIRECT);
+    authorize.searchParams.set("response_type", "code");
+    authorize.searchParams.set("scope", "gymlog:read gymlog:write offline_access");
+    authorize.searchParams.set("state", "locale-state");
+    authorize.searchParams.set("code_challenge", await challengeFor(verifier));
+    authorize.searchParams.set("code_challenge_method", "S256");
+    authorize.searchParams.set("resource", `${BASE}/mcp`);
+    authorize.searchParams.set("lang", "ru");
+    // Force the consent screen even though an earlier OAuth test may already
+    // have stored consent for this client and user.
+    authorize.searchParams.set("prompt", "consent");
+
+    const first = await SELF.fetch(authorize, { redirect: "manual" });
+    expect(first.status).toBe(302);
+    const signInLocation = first.headers.get("location") ?? "";
+    expect(signInLocation).toContain("/sign-in?");
+    expect(signInLocation).toContain("lang=ru");
+
+    const page = await SELF.fetch(new URL(signInLocation, BASE), { redirect: "manual" });
+    expect(page.status).toBe(200);
+    const html = await page.text();
+    expect(html).toContain('lang="ru"');
+    const csrf = htmlValue(html, "csrf");
+    const oauthQuery = htmlValue(html, "oauth_query");
+
+    const posted = await SELF.fetch(`${BASE}/sign-in`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/x-www-form-urlencoded",
+        cookie: cookieHeader(page),
+        origin: BASE,
+        "cf-connecting-ip": "198.51.100.33",
+      },
+      body: new URLSearchParams({
+        csrf,
+        oauth_query: oauthQuery,
+        email: "a@example.com",
+        password: "password12345",
+        next: "",
+        lang: "ru",
+      }),
+      redirect: "manual",
+    });
+    expect(posted.status).toBe(302);
+    const authorizeLocation = posted.headers.get("location") ?? "";
+    expect(authorizeLocation).toContain("/api/auth/oauth2/authorize?");
+    expect(new URL(authorizeLocation).searchParams.get("lang")).toBe("ru");
+
+    const second = await SELF.fetch(authorizeLocation, {
+      headers: { cookie: cookieHeader(posted) },
+      redirect: "manual",
+    });
+    expect(second.status).toBe(302);
+    const consentLocation = second.headers.get("location") ?? "";
+    expect(consentLocation).toContain("/consent?");
+    const consentParams = new URL(consentLocation, BASE).searchParams;
+    expect(consentParams.get("lang")).toBe("ru");
+    expect(consentParams.get("sig")).toBeTruthy();
+
+    const consentPage = await SELF.fetch(new URL(consentLocation, BASE), {
+      headers: { cookie: cookieHeader(posted) },
+    });
+    expect(consentPage.status).toBe(200);
+    const consentHtml = await consentPage.text();
+    expect(consentHtml).toContain('lang="ru"');
+
+    // The switch param is unsigned and must be stripped before the signed
+    // query is reused; the signed `lang=ru` remains intact.
+    const switchedUrl = new URL(consentLocation, BASE);
+    switchedUrl.searchParams.set("lang_override", "en");
+    const switchedPage = await SELF.fetch(switchedUrl, {
+      headers: { cookie: cookieHeader(posted) },
+    });
+    expect(switchedPage.status).toBe(200);
+    const switchedHtml = await switchedPage.text();
+    expect(switchedHtml).toContain('lang="en"');
+    const consentCsrf = htmlValue(switchedHtml, "csrf");
+    const consentQuery = htmlValue(switchedHtml, "oauth_query");
+    const consentParamsForForm = new URLSearchParams(consentQuery);
+    expect(consentParamsForForm.get("lang_override")).toBeNull();
+    expect(consentParamsForForm.get("lang")).toBe("ru");
+    expect(consentParamsForForm.get("sig")).toBeTruthy();
+
+    const consented = await SELF.fetch(`${BASE}/consent`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/x-www-form-urlencoded",
+        cookie: `${cookieHeader(posted)}; ${cookieHeader(switchedPage)}`,
+        origin: BASE,
+      },
+      body: new URLSearchParams({
+        csrf: consentCsrf,
+        oauth_query: consentQuery,
+        decision: "allow",
+        lang: "en",
+      }),
+      redirect: "manual",
+    });
+    expect(consented.status).toBe(302);
+    const callback = consented.headers.get("location") ?? "";
+    expect(callback.startsWith(REDIRECT)).toBe(true);
+    expect(new URL(callback).searchParams.get("code")).toBeTruthy();
+    expect(new URL(callback).searchParams.get("state")).toBe("locale-state");
+  });
+
+  it("returns an admin to next=/admin/panel after form login", async () => {
+    const page = await SELF.fetch(`${BASE}/sign-in?next=%2Fadmin%2Fpanel`);
+    expect(page.status).toBe(200);
+    const html = await page.text();
+    const csrf = htmlValue(html, "csrf");
+    const posted = await SELF.fetch(`${BASE}/sign-in`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/x-www-form-urlencoded",
+        cookie: cookieHeader(page),
+        origin: BASE,
+        "cf-connecting-ip": "198.51.100.34",
+      },
+      body: new URLSearchParams({
+        csrf,
+        oauth_query: "",
+        next: "/admin/panel",
+        email: "admin@example.com",
+        password: "password12345",
+        lang: "en",
+      }),
+      redirect: "manual",
+    });
+    expect(posted.status).toBe(302);
+    expect(posted.headers.get("location")).toBe("/admin/panel");
+  });
+
+  it("bans and unbans a user from the admin panel with an opaque Origin", async () => {
+    const email = "panel-ban@example.com";
+    const created = await adminMutation("/admin/users", {
+      email,
+      password: "password12345",
+      name: "Panel Ban",
+    });
+    expect(created.status).toBe(201);
+    const userId = ((await created.json()) as { user: { id: string } }).user.id;
+
+    const page = await SELF.fetch(`${BASE}/admin/panel/users`, {
+      headers: { cookie: adminCookie },
+    });
+    const html = await page.text();
+    const csrf = htmlValue(html, "csrf");
+    const pageCookies = cookieHeader(page);
+    const banned = await SELF.fetch(`${BASE}/admin/panel/users/${userId}/ban`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/x-www-form-urlencoded",
+        cookie: `${adminCookie}; ${pageCookies}`,
+        origin: "null",
+      },
+      body: new URLSearchParams({ csrf, ban_reason: "integration test", lang: "en" }),
+      redirect: "manual",
+    });
+    expect(banned.status).toBe(302);
+    expect(banned.headers.get("location")).toContain("notice=banned");
+
+    const db = createDb(env.DB);
+    let rows = await db.select().from(authUser).where(eq(authUser.id, userId));
+    expect(rows[0]?.banned).toBe(true);
+    const denied = await SELF.fetch(`${BASE}/api/auth/sign-in/email`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        origin: BASE,
+        "cf-connecting-ip": "198.51.100.36",
+      },
+      body: JSON.stringify({ email, password: "password12345" }),
+    });
+    expect([401, 403]).toContain(denied.status);
+
+    const unbanPage = await SELF.fetch(`${BASE}/admin/panel/users`, {
+      headers: { cookie: adminCookie },
+    });
+    const unbanHtml = await unbanPage.text();
+    const unbanCsrf = htmlValue(unbanHtml, "csrf");
+    const unbanCookies = cookieHeader(unbanPage);
+    const unbanned = await SELF.fetch(`${BASE}/admin/panel/users/${userId}/unban`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/x-www-form-urlencoded",
+        cookie: `${adminCookie}; ${unbanCookies}`,
+        origin: "null",
+      },
+      body: new URLSearchParams({ csrf: unbanCsrf, lang: "en" }),
+      redirect: "manual",
+    });
+    expect(unbanned.status).toBe(302);
+    expect(unbanned.headers.get("location")).toContain("notice=unbanned");
+    rows = await db.select().from(authUser).where(eq(authUser.id, userId));
+    expect(rows[0]?.banned).toBe(false);
+
+    const login = await SELF.fetch(`${BASE}/api/auth/sign-in/email`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        origin: BASE,
+        "cf-connecting-ip": "198.51.100.36",
+      },
+      body: JSON.stringify({ email, password: "password12345" }),
+    });
+    expect(login.status).toBe(200);
+  });
+
+  it("signs out with CSRF and invalidates the session", async () => {
+    const page = await SELF.fetch(`${BASE}/sign-in`);
+    const csrf = htmlValue(await page.text(), "csrf");
+    const response = await SELF.fetch(`${BASE}/sign-out`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/x-www-form-urlencoded",
+        cookie: `${userBCookie}; ${cookieHeader(page)}`,
+        origin: BASE,
+      },
+      body: new URLSearchParams({ csrf, lang: "en" }),
+      redirect: "manual",
+    });
+    expect(response.status).toBe(302);
+    expect(response.headers.get("location")).toBe("/sign-in?lang=en");
+
+    const after = await SELF.fetch(`${BASE}/admin/panel`, {
+      headers: { cookie: userBCookie },
+      redirect: "manual",
+    });
+    expect(after.status).toBe(302);
+  });
+
+  it("sets hardening headers and noindex on the admin", async () => {
+    const signIn = await SELF.fetch(`${BASE}/sign-in`);
+    expect(signIn.status).toBe(200);
+    expect(signIn.headers.get("content-security-policy")).toContain("default-src 'none'");
+    expect(signIn.headers.get("content-security-policy")).toContain("frame-ancestors 'none'");
+    expect(signIn.headers.get("x-frame-options")).toBe("DENY");
+    expect(signIn.headers.get("x-content-type-options")).toBe("nosniff");
+    expect(signIn.headers.get("referrer-policy")).toBe("no-referrer");
+    expect(signIn.headers.get("permissions-policy")).toContain("camera=()");
+    expect(signIn.headers.get("cache-control")).toContain("no-store");
+    expect(signIn.headers.get("strict-transport-security")).toContain("max-age=");
+
+    const admin = await SELF.fetch(`${BASE}/admin/panel`, {
+      headers: { cookie: adminCookie },
+    });
+    expect(admin.status).toBe(200);
+    expect(admin.headers.get("x-robots-tag")).toContain("noindex");
+    expect(await admin.text()).toContain('name="robots"');
+
+    const login = await SELF.fetch(`${BASE}/api/auth/sign-in/email`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        origin: BASE,
+        "cf-connecting-ip": "198.51.100.35",
+      },
+      body: JSON.stringify({ email: "admin@example.com", password: "password12345" }),
+    });
+    expect(login.status).toBe(200);
+    const sessionCookie = login.headers.getSetCookie().join("; ");
+    expect(sessionCookie).toContain("HttpOnly");
+    expect(sessionCookie).toMatch(/SameSite=Lax/i);
+    expect(sessionCookie).toContain("Secure");
+
+    const foreignPage = await SELF.fetch(`${BASE}/sign-in`);
+    const foreignCsrf = htmlValue(await foreignPage.text(), "csrf");
+    const foreign = await SELF.fetch(`${BASE}/sign-in`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/x-www-form-urlencoded",
+        cookie: cookieHeader(foreignPage),
+        origin: "https://evil.example",
+      },
+      body: new URLSearchParams({
+        csrf: foreignCsrf,
+        oauth_query: "",
+        email: "a@example.com",
+        password: "password12345",
+      }),
+      redirect: "manual",
+    });
+    expect(foreign.status).toBe(403);
+
+    const crossSitePage = await SELF.fetch(`${BASE}/sign-in`);
+    const crossSiteCsrf = htmlValue(await crossSitePage.text(), "csrf");
+    const crossSite = await SELF.fetch(`${BASE}/sign-in`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/x-www-form-urlencoded",
+        cookie: cookieHeader(crossSitePage),
+        origin: "null",
+        "sec-fetch-site": "cross-site",
+      },
+      body: new URLSearchParams({
+        csrf: crossSiteCsrf,
+        oauth_query: "",
+        email: "a@example.com",
+        password: "password12345",
+      }),
+      redirect: "manual",
+    });
+    expect(crossSite.status).toBe(403);
   });
 });
 
