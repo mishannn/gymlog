@@ -83,7 +83,7 @@ function addRipple(host: HTMLElement, clientX: number, clientY: number) {
 
   const remove = () => layer.remove();
   wave.addEventListener('animationend', remove, { once: true });
-  window.setTimeout(remove, 800);
+  window.setTimeout(remove, 400);
 }
 
 function rippleFromCenter(host: HTMLElement) {
