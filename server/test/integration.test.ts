@@ -2,11 +2,24 @@ import { applyD1Migrations, env, SELF } from "cloudflare:test";
 import { and, eq, like } from "drizzle-orm";
 import { beforeAll, describe, expect, it } from "vitest";
 import { createDb } from "../src/db";
-import { user as authUser } from "../src/db/auth-schema";
+import {
+  account as authAccount,
+  oauthAccessToken,
+  oauthConsent,
+  oauthRefreshToken,
+  session,
+  user as authUser,
+} from "../src/db/auth-schema";
 import {
   adminAudit,
+  exerciseAliases,
+  exercises,
+  idempotencyKeys,
+  mcpAudit,
+  pendingActions,
   sets,
   userApproval,
+  userProfiles,
   workoutExercises,
   workouts,
 } from "../src/db/schema";
@@ -288,6 +301,134 @@ async function adminMutation(path: string, body: unknown, method = "POST") {
   });
 }
 
+async function seedOwnedData(userId: string, workoutId: string, customExerciseId: string) {
+  const db = createDb(env.DB);
+  const now = Date.now();
+  await db.insert(workouts).values({
+    id: workoutId,
+    userId,
+    date: "2026-12-03",
+    createdAt: now,
+    updatedAt: now,
+    source: "web",
+  });
+  await db.insert(workoutExercises).values({
+    id: `${workoutId}-entry`,
+    workoutId,
+    exerciseId: "ds-0025",
+    position: 1,
+    createdAt: now,
+    updatedAt: now,
+  });
+  await db.insert(sets).values({
+    id: `${workoutId}-set`,
+    workoutId,
+    exerciseId: "ds-0025",
+    position: 1,
+    weightKg: 40,
+    reps: 5,
+    createdAt: now,
+    updatedAt: now,
+  });
+  await db.insert(exercises).values({
+    id: customExerciseId,
+    ownerId: userId,
+    nameEn: "Owned Press",
+    nameRu: "Свой жим",
+    searchText: "owned press свой жим",
+    primaryMuscleGroupId: "chest",
+    equipmentId: "barbell",
+    categoryId: "chest",
+    targetId: "pectorals",
+    instructionsRu: "[]",
+    isCustom: true,
+    isActive: true,
+    createdAt: now,
+    updatedAt: now,
+  });
+  await db.insert(exerciseAliases).values({
+    id: `${customExerciseId}-alias`,
+    exerciseId: customExerciseId,
+    alias: "Owned",
+    normalizedAlias: "owned",
+    locale: "en",
+    userId,
+    source: "user",
+  });
+  await db.insert(userProfiles).values({
+    userId,
+    createdAt: now,
+    updatedAt: now,
+  });
+  await db.insert(idempotencyKeys).values({
+    userId,
+    requestId: `${workoutId}-request`,
+    tool: "log_workout",
+    responseJson: "{}",
+    createdAt: now,
+  });
+  await db.insert(pendingActions).values({
+    id: `${workoutId}-pending`,
+    userId,
+    action: "delete_workout",
+    payloadJson: "{}",
+    expiresAt: now + 60_000,
+  });
+  await db.insert(mcpAudit).values({
+    id: `${workoutId}-mcp`,
+    userId,
+    clientId: "gymlog-spa",
+    tool: "log_workout",
+    argsJson: "{}",
+    resultSummary: "ok",
+    createdAt: now,
+  });
+}
+
+async function expectOwnedDataDeleted(
+  userId: string,
+  workoutId: string,
+  customExerciseId: string,
+) {
+  const db = createDb(env.DB);
+  expect(await db.select().from(workouts).where(eq(workouts.userId, userId))).toHaveLength(0);
+  expect(await db.select().from(sets).where(eq(sets.workoutId, workoutId))).toHaveLength(0);
+  expect(
+    await db.select().from(workoutExercises).where(eq(workoutExercises.workoutId, workoutId)),
+  ).toHaveLength(0);
+  expect(
+    await db.select().from(exercises).where(eq(exercises.id, customExerciseId)),
+  ).toHaveLength(0);
+  expect(
+    await db.select().from(exerciseAliases).where(eq(exerciseAliases.userId, userId)),
+  ).toHaveLength(0);
+  expect(
+    await db.select().from(userProfiles).where(eq(userProfiles.userId, userId)),
+  ).toHaveLength(0);
+  expect(
+    await db.select().from(idempotencyKeys).where(eq(idempotencyKeys.userId, userId)),
+  ).toHaveLength(0);
+  expect(
+    await db.select().from(pendingActions).where(eq(pendingActions.userId, userId)),
+  ).toHaveLength(0);
+  expect(await db.select().from(mcpAudit).where(eq(mcpAudit.userId, userId))).toHaveLength(0);
+  expect(
+    await db.select().from(userApproval).where(eq(userApproval.userId, userId)),
+  ).toHaveLength(0);
+  expect(await db.select().from(session).where(eq(session.userId, userId))).toHaveLength(0);
+  expect(await db.select().from(authAccount).where(eq(authAccount.userId, userId))).toHaveLength(0);
+  expect(
+    await db.select().from(oauthAccessToken).where(eq(oauthAccessToken.userId, userId)),
+  ).toHaveLength(0);
+  expect(
+    await db.select().from(oauthRefreshToken).where(eq(oauthRefreshToken.userId, userId)),
+  ).toHaveLength(0);
+  expect(
+    await db.select().from(oauthConsent).where(eq(oauthConsent.userId, userId)),
+  ).toHaveLength(0);
+  expect(await db.select().from(authUser).where(eq(authUser.id, userId))).toHaveLength(0);
+}
+
 beforeAll(async () => {
   await applyD1Migrations(env.DB, env.TEST_MIGRATIONS);
   const db = createDb(env.DB);
@@ -542,17 +683,30 @@ describe("admin and OAuth", () => {
 });
 
 describe("app home routing", () => {
-  it("redirects the API root to APP_HOME_URL with hardening headers", async () => {
+  it("serves the API home page at the Worker root with hardening headers", async () => {
     const response = await SELF.fetch(`${BASE}/`, { redirect: "manual" });
-    expect(response.status).toBe(302);
-    expect(response.headers.get("location")).toBe(APP_HOME);
+    expect(response.status).toBe(200);
+    expect(response.headers.get("location")).toBeNull();
+    const html = await response.text();
+    expect(html).toContain("Gymlog API");
+    expect(html).toContain(`href="${APP_HOME}"`);
     expect(response.headers.get("cache-control")).toContain("no-store");
     expect(response.headers.get("content-security-policy")).toContain("frame-ancestors 'none'");
     expect(response.headers.get("x-frame-options")).toBe("DENY");
     expect(response.headers.get("strict-transport-security")).toContain("max-age=");
   });
 
-  it("sends a successful form sign-in without next to APP_HOME_URL", async () => {
+  it("keeps /health and /sign-in available", async () => {
+    const health = await SELF.fetch(`${BASE}/health`);
+    expect(health.status).toBe(200);
+    await expect(health.json()).resolves.toMatchObject({ ok: true });
+
+    const signIn = await SELF.fetch(`${BASE}/sign-in`);
+    expect(signIn.status).toBe(200);
+    expect(await signIn.text()).toContain("Welcome back");
+  });
+
+  it("sends a successful form sign-in without next to /account", async () => {
     const page = await SELF.fetch(`${BASE}/sign-in`);
     expect(page.status).toBe(200);
     const html = await page.text();
@@ -579,11 +733,11 @@ describe("app home routing", () => {
       redirect: "manual",
     });
     expect(posted.status).toBe(302);
-    expect(posted.headers.get("location")).toBe(APP_HOME);
+    expect(posted.headers.get("location")).toBe("/account");
     expect(posted.headers.getSetCookie().join(";")).toContain("session_token");
   });
 
-  it("keeps an explicit local next ahead of APP_HOME_URL", async () => {
+  it("keeps an explicit local next ahead of /account", async () => {
     const page = await SELF.fetch(`${BASE}/sign-in?next=%2Fsettings`);
     expect(page.status).toBe(200);
     const html = await page.text();
@@ -611,13 +765,13 @@ describe("app home routing", () => {
     expect(posted.headers.get("location")).toBe("/settings");
   });
 
-  it("sends an existing cookie session from the bare sign-in page to the app", async () => {
+  it("sends an existing cookie session from the bare sign-in page to /account", async () => {
     const response = await SELF.fetch(`${BASE}/sign-in`, {
       headers: { cookie: userACookie },
       redirect: "manual",
     });
     expect(response.status).toBe(302);
-    expect(response.headers.get("location")).toBe(APP_HOME);
+    expect(response.headers.get("location")).toBe("/account");
   });
 });
 
@@ -1313,6 +1467,417 @@ describe("registration approval and admin hardening", () => {
       redirect: "manual",
     });
     expect(crossSite.status).toBe(403);
+  });
+});
+
+describe("account page", () => {
+  it("redirects anonymous visitors and shows the signed-in profile", async () => {
+    const anonymous = await SELF.fetch(`${BASE}/account`, { redirect: "manual" });
+    expect(anonymous.status).toBe(302);
+    expect(anonymous.headers.get("location")).toBe(
+      "/sign-in?next=%2Faccount&lang=en",
+    );
+    const location = new URL(anonymous.headers.get("location") ?? "", BASE);
+    expect(location.pathname).toBe("/sign-in");
+    expect(location.searchParams.get("next")).toBe("/account");
+    expect(location.searchParams.get("lang")).toBe("en");
+
+    const page = await SELF.fetch(`${BASE}/account?lang=ru`, {
+      headers: { cookie: userACookie },
+    });
+    expect(page.status).toBe(200);
+    expect(page.headers.get("x-robots-tag")).toContain("noindex");
+    const html = await page.text();
+    expect(html).toContain('lang="ru"');
+    expect(html).toContain("Аккаунт и безопасность");
+    expect(html).toContain("a@example.com");
+    expect(html).toContain("A");
+    expect(html).toContain("Одобрение");
+    expect(html).toContain('name="robots"');
+    expect(html).toContain('name="current_password"');
+    expect(html).toContain("Настройки → Сброс");
+  });
+
+  it("changes the password, revokes OAuth grants and rejects the old password", async () => {
+    const email = "account-password@example.com";
+    const oldPassword = "old-password-123";
+    const newPassword = "new-password-456";
+    const created = await adminMutation("/admin/users", {
+      email,
+      password: oldPassword,
+      name: "Account Password",
+    });
+    expect(created.status).toBe(201);
+    const userId = ((await created.json()) as { user: { id: string } }).user.id;
+
+    const cookie = await signIn(email, oldPassword);
+    const grant = await oauthToken(cookie, `${BASE}/mcp`);
+    const db = createDb(env.DB);
+    expect(
+      await db.select().from(oauthRefreshToken).where(eq(oauthRefreshToken.userId, userId)),
+    ).toHaveLength(1);
+
+    const page = await SELF.fetch(`${BASE}/account`, { headers: { cookie } });
+    const html = await page.text();
+    const csrf = htmlValue(html, "csrf");
+    const csrfCookie = cookieHeader(page);
+    const submit = (body: Record<string, string>, ip: string) =>
+      SELF.fetch(`${BASE}/account/password`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/x-www-form-urlencoded",
+          cookie: `${cookie}; ${csrfCookie}`,
+          origin: BASE,
+          "cf-connecting-ip": ip,
+        },
+        body: new URLSearchParams(body),
+        redirect: "manual",
+      });
+
+    const missingCsrf = await submit(
+      {
+        current_password: oldPassword,
+        new_password: newPassword,
+        new_password_confirm: newPassword,
+        lang: "en",
+      },
+      "198.51.100.61",
+    );
+    expect(missingCsrf.status).toBe(400);
+
+    const wrongCurrent = await submit(
+      {
+        csrf,
+        current_password: "wrong-password",
+        new_password: newPassword,
+        new_password_confirm: newPassword,
+        lang: "en",
+      },
+      "198.51.100.61",
+    );
+    expect(wrongCurrent.status).toBe(400);
+    expect(await wrongCurrent.text()).toContain("Could not change the password");
+
+    const changed = await submit(
+      {
+        csrf,
+        current_password: oldPassword,
+        new_password: newPassword,
+        new_password_confirm: newPassword,
+        lang: "en",
+      },
+      "198.51.100.61",
+    );
+    expect(changed.status).toBe(302);
+    expect(changed.headers.get("location")).toBe(
+      "/account?lang=en&notice=passwordChanged",
+    );
+    expect(changed.headers.getSetCookie().join(";")).toContain("session_token");
+    const newCookie = cookieHeader(changed);
+
+    expect(
+      await db.select().from(oauthAccessToken).where(eq(oauthAccessToken.userId, userId)),
+    ).toHaveLength(0);
+    expect(
+      await db.select().from(oauthRefreshToken).where(eq(oauthRefreshToken.userId, userId)),
+    ).toHaveLength(0);
+    expect(
+      await db.select().from(oauthConsent).where(eq(oauthConsent.userId, userId)),
+    ).toHaveLength(0);
+
+    const refresh = await SELF.fetch(`${BASE}/api/auth/spa/refresh`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ refresh_token: grant.refresh_token, client_id: "gymlog-spa" }),
+    });
+    expect(refresh.status).toBeGreaterThanOrEqual(400);
+    expect(refresh.status).toBeLessThan(500);
+
+    const audit = await db
+      .select()
+      .from(adminAudit)
+      .where(
+        and(
+          eq(adminAudit.action, "account.password_change"),
+          eq(adminAudit.targetId, userId),
+        ),
+      );
+    expect(audit).toHaveLength(1);
+    expect(audit[0]?.detailJson).toBeNull();
+
+    const oldLogin = await SELF.fetch(`${BASE}/api/auth/sign-in/email`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        origin: BASE,
+        "cf-connecting-ip": "198.51.100.62",
+      },
+      body: JSON.stringify({ email, password: oldPassword }),
+    });
+    expect(oldLogin.status).toBe(401);
+
+    const newLogin = await SELF.fetch(`${BASE}/api/auth/sign-in/email`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        origin: BASE,
+        "cf-connecting-ip": "198.51.100.62",
+      },
+      body: JSON.stringify({ email, password: newPassword }),
+    });
+    expect(newLogin.status).toBe(200);
+    expect(newLogin.headers.getSetCookie().join(";")).toContain("session_token");
+
+    const after = await SELF.fetch(`${BASE}/account`, {
+      headers: { cookie: newCookie },
+    });
+    expect(after.status).toBe(200);
+  });
+
+  it("refuses to delete the last active administrator without the checkbox", async () => {
+    const page = await SELF.fetch(`${BASE}/account`, { headers: { cookie: adminCookie } });
+    const html = await page.text();
+    const csrf = htmlValue(html, "csrf");
+    const posted = await SELF.fetch(`${BASE}/account/delete`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/x-www-form-urlencoded",
+        cookie: `${adminCookie}; ${cookieHeader(page)}`,
+        origin: BASE,
+        "cf-connecting-ip": "198.51.100.63",
+      },
+      body: new URLSearchParams({
+        csrf,
+        current_password: "password12345",
+        confirm_email: "admin@example.com",
+        lang: "en",
+      }),
+      redirect: "manual",
+    });
+    expect(posted.status).toBe(400);
+    expect(await posted.text()).toContain("Confirm that you understand");
+    const db = createDb(env.DB);
+    const admins = await db
+      .select()
+      .from(authUser)
+      .where(eq(authUser.email, "admin@example.com"));
+    expect(admins).toHaveLength(1);
+  });
+
+  it("deletes the account and all owned data, sessions and OAuth grants", async () => {
+    const email = "account-delete@example.com";
+    const password = "delete-password-123";
+    const created = await adminMutation("/admin/users", {
+      email,
+      password,
+      name: "Account Delete",
+    });
+    expect(created.status).toBe(201);
+    const userId = ((await created.json()) as { user: { id: string } }).user.id;
+    const cookie = await signIn(email, password);
+    await oauthToken(cookie, `${BASE}/mcp`);
+    const workoutId = "eeeeeeee-4444-4444-8444-eeeeeeeeeeee";
+    const customExerciseId = "custom-account-delete";
+    await seedOwnedData(userId, workoutId, customExerciseId);
+
+    const page = await SELF.fetch(`${BASE}/account`, { headers: { cookie } });
+    const html = await page.text();
+    const csrf = htmlValue(html, "csrf");
+    const csrfCookie = cookieHeader(page);
+    const submit = (body: Record<string, string>) =>
+      SELF.fetch(`${BASE}/account/delete`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/x-www-form-urlencoded",
+          cookie: `${cookie}; ${csrfCookie}`,
+          origin: BASE,
+          "cf-connecting-ip": "198.51.100.64",
+        },
+        body: new URLSearchParams(body),
+        redirect: "manual",
+      });
+
+    const wrongPassword = await submit({
+      csrf,
+      current_password: "not-the-password",
+      confirm_email: email,
+      lang: "en",
+    });
+    expect(wrongPassword.status).toBe(400);
+    const db = createDb(env.DB);
+    expect(await db.select().from(authUser).where(eq(authUser.id, userId))).toHaveLength(1);
+
+    const wrongEmail = await submit({
+      csrf,
+      current_password: password,
+      confirm_email: "other@example.com",
+      lang: "en",
+    });
+    expect(wrongEmail.status).toBe(400);
+    expect(await db.select().from(authUser).where(eq(authUser.id, userId))).toHaveLength(1);
+
+    const deleted = await submit({
+      csrf,
+      current_password: password,
+      confirm_email: email,
+      lang: "en",
+    });
+    expect(deleted.status).toBe(302);
+    expect(deleted.headers.get("location")).toBe("/sign-in?deleted=1&lang=en");
+    expect(deleted.headers.getSetCookie().join(";")).toContain("session_token");
+
+    await expectOwnedDataDeleted(userId, workoutId, customExerciseId);
+
+    const audit = await db
+      .select()
+      .from(adminAudit)
+      .where(and(eq(adminAudit.action, "account.delete"), eq(adminAudit.targetId, userId)));
+    expect(audit).toHaveLength(1);
+    expect(audit[0]?.detailJson).toBeNull();
+    expect(audit[0]?.detailJson ?? "").not.toContain(email);
+
+    const login = await SELF.fetch(`${BASE}/api/auth/sign-in/email`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        origin: BASE,
+        "cf-connecting-ip": "198.51.100.65",
+      },
+      body: JSON.stringify({ email, password }),
+    });
+    expect(login.status).toBe(401);
+
+    const signInPage = await SELF.fetch(`${BASE}/sign-in?deleted=1&lang=en`);
+    expect(signInPage.status).toBe(200);
+    const signInHtml = await signInPage.text();
+    expect(signInHtml).toContain("Your account and its server data have been deleted");
+    expect(signInHtml).toContain("Settings → Reset");
+  });
+});
+
+describe("admin permanent user deletion", () => {
+  it("rejects a normal user and protects the admin's own account", async () => {
+    const normal = await SELF.fetch(`${BASE}/admin/panel/users/x/delete`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/x-www-form-urlencoded",
+        cookie: userACookie,
+        origin: BASE,
+      },
+      body: new URLSearchParams({ confirm_email: "a@example.com", lang: "en" }),
+      redirect: "manual",
+    });
+    expect(normal.status).toBe(403);
+
+    const page = await SELF.fetch(`${BASE}/admin/panel/users?q=admin%40example.com`, {
+      headers: { cookie: adminCookie },
+    });
+    const html = await page.text();
+    const csrf = htmlValue(html, "csrf");
+    const db = createDb(env.DB);
+    const adminRows = await db
+      .select()
+      .from(authUser)
+      .where(eq(authUser.email, "admin@example.com"));
+    const adminId = adminRows[0]!.id;
+    const selfDelete = await SELF.fetch(`${BASE}/admin/panel/users/${adminId}/delete`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/x-www-form-urlencoded",
+        cookie: `${adminCookie}; ${cookieHeader(page)}`,
+        origin: BASE,
+      },
+      body: new URLSearchParams({
+        csrf,
+        confirm_email: "admin@example.com",
+        lang: "en",
+      }),
+      redirect: "manual",
+    });
+    expect(selfDelete.status).toBe(302);
+    expect(selfDelete.headers.get("location")).toContain("notice=actionFailed");
+    expect(await db.select().from(authUser).where(eq(authUser.id, adminId))).toHaveLength(1);
+  });
+
+  it("requires the exact email and deletes the user's data, sessions and OAuth grants", async () => {
+    const email = "admin-delete@example.com";
+    const password = "admin-delete-password-123";
+    const created = await adminMutation("/admin/users", {
+      email,
+      password,
+      name: "Admin Delete",
+    });
+    expect(created.status).toBe(201);
+    const userId = ((await created.json()) as { user: { id: string } }).user.id;
+    const userCookie = await signIn(email, password);
+    await oauthToken(userCookie, `${BASE}/mcp`);
+    const workoutId = "ffffffff-4444-4444-8444-ffffffffffff";
+    const customExerciseId = "custom-admin-delete";
+    await seedOwnedData(userId, workoutId, customExerciseId);
+
+    const page = await SELF.fetch(`${BASE}/admin/panel/users?q=admin-delete%40example.com`, {
+      headers: { cookie: adminCookie },
+    });
+    const html = await page.text();
+    expect(html).toContain("Delete permanently");
+    expect(html).toContain('name="confirm_email"');
+    const csrf = htmlValue(html, "csrf");
+    const csrfCookie = cookieHeader(page);
+    const submit = (body: Record<string, string>) =>
+      SELF.fetch(`${BASE}/admin/panel/users/${userId}/delete`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/x-www-form-urlencoded",
+          cookie: `${adminCookie}; ${csrfCookie}`,
+          origin: BASE,
+        },
+        body: new URLSearchParams(body),
+        redirect: "manual",
+      });
+
+    const missingCsrf = await submit({
+      confirm_email: email,
+      lang: "en",
+    });
+    expect(missingCsrf.status).toBe(400);
+
+    const wrongEmail = await submit({
+      csrf,
+      confirm_email: "wrong@example.com",
+      lang: "en",
+    });
+    expect(wrongEmail.status).toBe(302);
+    expect(wrongEmail.headers.get("location")).toContain("notice=deleteConfirm");
+    const db = createDb(env.DB);
+    expect(await db.select().from(authUser).where(eq(authUser.id, userId))).toHaveLength(1);
+
+    const deleted = await submit({
+      csrf,
+      confirm_email: email,
+      lang: "en",
+    });
+    expect(deleted.status).toBe(302);
+    expect(deleted.headers.get("location")).toContain("notice=userDeleted");
+
+    await expectOwnedDataDeleted(userId, workoutId, customExerciseId);
+
+    const audit = await db
+      .select()
+      .from(adminAudit)
+      .where(and(eq(adminAudit.action, "user.delete"), eq(adminAudit.targetId, userId)));
+    expect(audit).toHaveLength(1);
+    expect(audit[0]?.detailJson).toBeNull();
+
+    const login = await SELF.fetch(`${BASE}/api/auth/sign-in/email`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        origin: BASE,
+        "cf-connecting-ip": "198.51.100.66",
+      },
+      body: JSON.stringify({ email, password }),
+    });
+    expect(login.status).toBe(401);
   });
 });
 

@@ -78,6 +78,10 @@ function noticeText(locale: Locale, notice?: string | null) {
       return t(locale, "admin.notice.workoutDeleted");
     case "workoutRestored":
       return t(locale, "admin.notice.workoutRestored");
+    case "userDeleted":
+      return t(locale, "admin.notice.userDeleted");
+    case "deleteConfirm":
+      return t(locale, "admin.notice.deleteConfirm");
     case "actionFailed":
       return t(locale, "admin.notice.actionFailed");
     default:
@@ -131,6 +135,7 @@ function UserActions(props: {
   csrf: string;
   selfId: string;
   activeAdmins: number;
+  showDelete?: boolean;
 }) {
   const user = props.user;
   const self = user.id === props.selfId;
@@ -198,6 +203,45 @@ function UserActions(props: {
             </button>
           </form>
         </>
+      ) : null}
+      {props.showDelete ? (
+        self ? (
+          <span class="muted">{t(props.locale, "admin.users.deleteSelf")}</span>
+        ) : lastAdmin ? (
+          <span class="muted">{t(props.locale, "admin.users.deleteLastAdmin")}</span>
+        ) : (
+          <details class="danger-block">
+            <summary class="button danger small">
+              {t(props.locale, "admin.users.deletePermanently")}
+            </summary>
+            <form
+              class="form-grid danger-form"
+              method="post"
+              action={`/admin/panel/users/${user.id}/delete`}
+            >
+              <input type="hidden" name="csrf" value={props.csrf} />
+              <input type="hidden" name="lang" value={props.locale} />
+              <p class="meta">{t(props.locale, "admin.users.deleteHint")}</p>
+              <div class="field">
+                <label for={`delete-email-${user.id}`}>
+                  {t(props.locale, "admin.users.deleteConfirmLabel", { email: user.email })}
+                </label>
+                <input
+                  id={`delete-email-${user.id}`}
+                  name="confirm_email"
+                  type="email"
+                  autocomplete="off"
+                  inputmode="email"
+                  placeholder={user.email}
+                  required
+                />
+              </div>
+              <button class="button danger small" type="submit">
+                {t(props.locale, "admin.users.deleteSubmit")}
+              </button>
+            </form>
+          </details>
+        )
       ) : null}
       {self ? <span class="muted">{t(props.locale, "admin.users.self")}</span> : null}
       {lastAdmin ? <span class="muted">{t(props.locale, "admin.users.lastAdmin")}</span> : null}
@@ -412,6 +456,7 @@ export function AdminUsersPage(props: {
                         csrf={props.csrf}
                         selfId={props.selfId}
                         activeAdmins={props.activeAdmins}
+                        showDelete
                       />
                     </td>
                   </tr>

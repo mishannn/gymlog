@@ -106,6 +106,11 @@ export const en = {
   'settings.exercises': 'Exercises',
   'settings.catalogCount': '{count} in the catalog · custom: {custom}',
   'settings.manage': 'Manage',
+  'settings.accountTitle': 'Account & security',
+  'settings.accountDescription':
+    'Change your password or delete the server account. The server cannot erase the local copy on this device — use Reset below.',
+  'settings.accountFor': 'Signed in as {email}.',
+  'settings.accountOpen': 'Open account settings',
   'settings.data': 'Data',
   'settings.downloadCsv': 'Download CSV',
   'settings.preparing': 'Preparing…',
@@ -915,6 +920,11 @@ const ru: Record<MessageKey, Message> = {
   'settings.exercises': 'Упражнения',
   'settings.catalogCount': '{count} в каталоге · своих: {custom}',
   'settings.manage': 'Управление',
+  'settings.accountTitle': 'Аккаунт и безопасность',
+  'settings.accountDescription':
+    'Смените пароль или удалите аккаунт на сервере. Сервер не может стереть локальную копию на этом устройстве — используйте «Сброс» ниже.',
+  'settings.accountFor': 'Вы вошли как {email}.',
+  'settings.accountOpen': 'Открыть настройки аккаунта',
   'settings.data': 'Данные',
   'settings.downloadCsv': 'Скачать CSV',
   'settings.preparing': 'Готовим…',

@@ -48,6 +48,49 @@ const en = {
   "signIn.formExpired": "The form session expired. Try again.",
   "signIn.invalidCredentials": "Invalid email or password.",
   "signIn.pendingNotice": "New registrations require approval by an administrator.",
+  "signIn.deleted":
+    "Your account and its server data have been deleted. If this device still has a local copy, clear it in the app under Settings → Reset.",
+  "account.title": "Account",
+  "account.nav.account": "My account",
+  "account.heading": "Account & security",
+  "account.subtitle": "Profile, password and permanent account deletion.",
+  "account.profile": "Profile",
+  "account.profile.description": "Details of the account signed in on this device.",
+  "account.role.admin": "Administrator",
+  "account.role.user": "User",
+  "account.approval": "Approval",
+  "account.approval.pending": "Pending",
+  "account.approval.approved": "Approved",
+  "account.approval.rejected": "Rejected",
+  "account.approval.banned": "Banned",
+  "account.security": "Password",
+  "account.security.description": "Change the password used to sign in on the web and in OAuth clients.",
+  "account.currentPassword": "Current password",
+  "account.newPassword": "New password",
+  "account.confirmPassword": "Repeat new password",
+  "account.changePassword": "Change password",
+  "account.security.fineprint":
+    "Other sessions are signed out. The app and MCP clients must sign in again.",
+  "account.passwordChanged":
+    "Password changed. Other sessions were signed out; the app and MCP clients need to sign in again.",
+  "account.passwordError":
+    "Could not change the password. Check the current password and try again.",
+  "account.danger.title": "Delete account",
+  "account.danger.description":
+    "Permanently deletes the account, workouts and all server data.",
+  "account.delete.emailLabel": "Type your email to confirm",
+  "account.delete.emailHint": "Enter {email} exactly.",
+  "account.delete.lastAdminWarning":
+    "You are the last active administrator. After deletion nobody will be able to approve new registrations.",
+  "account.delete.lastAdminCheckbox":
+    "I understand that no active administrator will remain.",
+  "account.delete.submit": "Delete account permanently",
+  "account.delete.error":
+    "Could not delete the account. Check the password and email and try again.",
+  "account.delete.lastAdminRequired":
+    "Confirm that you understand the last-administrator warning.",
+  "account.delete.localCopy":
+    "The server cannot delete the local copy on this device. After deletion, clear it in the app under Settings → Reset.",
   "register.title": "Create account",
   "register.heading": "Create your account",
   "register.description":
@@ -105,6 +148,7 @@ const en = {
   "admin.nav.users": "Users",
   "admin.nav.workouts": "Workouts",
   "admin.nav.audit": "Audit",
+  "admin.nav.account": "My account",
   "admin.dashboard.heading": "Dashboard",
   "admin.dashboard.subtitle": "Accounts, approval requests and diary health.",
   "admin.dashboard.users": "Users",
@@ -136,6 +180,13 @@ const en = {
   "admin.users.banReasonPlaceholder": "Shown only to administrators",
   "admin.users.self": "This is your account.",
   "admin.users.lastAdmin": "The last active administrator cannot be demoted or banned.",
+  "admin.users.deletePermanently": "Delete permanently",
+  "admin.users.deleteHint":
+    "Permanently deletes the account, workouts and OAuth grants. The local copy stays on the user's device until they clear it in the app under Settings → Reset.",
+  "admin.users.deleteConfirmLabel": "Type {email} to confirm",
+  "admin.users.deleteSubmit": "Delete user",
+  "admin.users.deleteSelf": "Delete your own account from My account.",
+  "admin.users.deleteLastAdmin": "The last active administrator cannot be deleted.",
   "admin.users.actionFailed": "The action could not be completed.",
   "admin.users.notFound": "User not found.",
   "admin.users.cannotUnban": "This registration must be approved first.",
@@ -190,6 +241,8 @@ const en = {
   "admin.notice.roleUpdated": "Role updated.",
   "admin.notice.workoutDeleted": "Workout soft-deleted.",
   "admin.notice.workoutRestored": "Workout restored.",
+  "admin.notice.userDeleted": "User and all server data deleted.",
+  "admin.notice.deleteConfirm": "The email did not match. Nothing was deleted.",
   "admin.notice.actionFailed": "The action could not be completed.",
   "admin.robots": "noindex, nofollow",
 } as const;
@@ -242,6 +295,49 @@ const ru: Record<MessageKey, string> = {
   "signIn.formExpired": "Сессия формы истекла. Попробуйте снова.",
   "signIn.invalidCredentials": "Неверный email или пароль.",
   "signIn.pendingNotice": "Новые регистрации требуют одобрения администратора.",
+  "signIn.deleted":
+    "Аккаунт и его данные на сервере удалены. Если на этом устройстве осталась локальная копия, очистите её в приложении: Настройки → Сброс.",
+  "account.title": "Аккаунт",
+  "account.nav.account": "Мой аккаунт",
+  "account.heading": "Аккаунт и безопасность",
+  "account.subtitle": "Профиль, пароль и полное удаление аккаунта.",
+  "account.profile": "Профиль",
+  "account.profile.description": "Данные аккаунта, под которым выполнен вход на этом устройстве.",
+  "account.role.admin": "Администратор",
+  "account.role.user": "Пользователь",
+  "account.approval": "Одобрение",
+  "account.approval.pending": "Ожидает",
+  "account.approval.approved": "Одобрен",
+  "account.approval.rejected": "Отклонён",
+  "account.approval.banned": "Забанен",
+  "account.security": "Пароль",
+  "account.security.description": "Смена пароля для входа на сайте и в OAuth-клиентах.",
+  "account.currentPassword": "Текущий пароль",
+  "account.newPassword": "Новый пароль",
+  "account.confirmPassword": "Повторите новый пароль",
+  "account.changePassword": "Сменить пароль",
+  "account.security.fineprint":
+    "Остальные сессии будут завершены. Приложению и MCP-клиентам придётся войти заново.",
+  "account.passwordChanged":
+    "Пароль изменён. Остальные сессии завершены; приложению и MCP-клиентам нужно войти заново.",
+  "account.passwordError":
+    "Не удалось сменить пароль. Проверьте текущий пароль и попробуйте снова.",
+  "account.danger.title": "Удаление аккаунта",
+  "account.danger.description":
+    "Безвозвратно удаляет аккаунт, тренировки и все данные на сервере.",
+  "account.delete.emailLabel": "Введите свой email для подтверждения",
+  "account.delete.emailHint": "Введите {email} без ошибок.",
+  "account.delete.lastAdminWarning":
+    "Вы последний активный администратор. После удаления одобрять новые регистрации будет некому.",
+  "account.delete.lastAdminCheckbox":
+    "Я понимаю, что активных администраторов не останется.",
+  "account.delete.submit": "Удалить аккаунт навсегда",
+  "account.delete.error":
+    "Не удалось удалить аккаунт. Проверьте пароль и email и попробуйте снова.",
+  "account.delete.lastAdminRequired":
+    "Подтвердите, что вы понимаете предупреждение о последнем администраторе.",
+  "account.delete.localCopy":
+    "Сервер не может удалить локальную копию на этом устройстве. После удаления очистите её в приложении: Настройки → Сброс.",
   "register.title": "Создание аккаунта",
   "register.heading": "Создайте аккаунт",
   "register.description":
@@ -298,6 +394,7 @@ const ru: Record<MessageKey, string> = {
   "admin.nav.users": "Пользователи",
   "admin.nav.workouts": "Тренировки",
   "admin.nav.audit": "Аудит",
+  "admin.nav.account": "Мой аккаунт",
   "admin.dashboard.heading": "Обзор",
   "admin.dashboard.subtitle": "Аккаунты, заявки на регистрацию и состояние дневников.",
   "admin.dashboard.users": "Пользователи",
@@ -329,6 +426,13 @@ const ru: Record<MessageKey, string> = {
   "admin.users.banReasonPlaceholder": "Видна только администраторам",
   "admin.users.self": "Это ваш аккаунт.",
   "admin.users.lastAdmin": "Последнего активного администратора нельзя понизить или забанить.",
+  "admin.users.deletePermanently": "Удалить навсегда",
+  "admin.users.deleteHint":
+    "Безвозвратно удаляет аккаунт, тренировки и OAuth-доступы. Локальная копия останется на устройстве пользователя, пока он не очистит её в приложении: Настройки → Сброс.",
+  "admin.users.deleteConfirmLabel": "Введите {email} для подтверждения",
+  "admin.users.deleteSubmit": "Удалить пользователя",
+  "admin.users.deleteSelf": "Свой аккаунт удаляйте в разделе «Мой аккаунт».",
+  "admin.users.deleteLastAdmin": "Последнего активного администратора нельзя удалить.",
   "admin.users.actionFailed": "Не удалось выполнить действие.",
   "admin.users.notFound": "Пользователь не найден.",
   "admin.users.cannotUnban": "Сначала нужно одобрить эту регистрацию.",
@@ -383,6 +487,8 @@ const ru: Record<MessageKey, string> = {
   "admin.notice.roleUpdated": "Роль обновлена.",
   "admin.notice.workoutDeleted": "Тренировка мягко удалена.",
   "admin.notice.workoutRestored": "Тренировка восстановлена.",
+  "admin.notice.userDeleted": "Пользователь и все данные на сервере удалены.",
+  "admin.notice.deleteConfirm": "Email не совпал. Ничего не удалено.",
   "admin.notice.actionFailed": "Не удалось выполнить действие.",
   "admin.robots": "noindex, nofollow",
 };

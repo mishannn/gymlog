@@ -9,6 +9,13 @@ export async function formReader(c: Context<AppBindings>) {
   };
 }
 
+/** Append every Set-Cookie from a Better Auth response to the Hono response. */
+export function copySetCookies(c: Context<AppBindings>, response: Response) {
+  for (const value of response.headers.getSetCookie()) {
+    c.header("Set-Cookie", value, { append: true });
+  }
+}
+
 /**
  * Only local paths may be used as a post-login target. Protocol-relative
  * URLs, absolute URLs, backslashes and control characters are rejected.

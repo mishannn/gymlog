@@ -140,6 +140,10 @@ export function emailRateLimitKey(scope: string, digest: string) {
   return `${scope}:email:${digest}`;
 }
 
+export function userRateLimitKey(scope: string, digest: string) {
+  return `${scope}:user:${digest}`;
+}
+
 export function tokenRateLimitKey(scope: string, digest: string) {
   return `${scope}:token:${digest}`;
 }

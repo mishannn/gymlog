@@ -26,10 +26,18 @@ export type AdminUser = {
   role: string | null;
 };
 
+export type AccountUser = {
+  id: string;
+  email: string;
+  name: string;
+  role: string | null;
+};
+
 export type AppBindings = {
   Bindings: Env;
   Variables: {
     adminUser?: AdminUser;
+    accountUser?: AccountUser;
   };
 };
 
@@ -41,9 +49,9 @@ export const mcpResource = (env: Pick<Env, "BETTER_AUTH_URL">) => `${baseUrl(env
 export const apiResource = (env: Pick<Env, "BETTER_AUTH_URL">) => `${baseUrl(env)}/api`;
 
 /**
- * Where a signed-in user belongs: the app, not the API host. `APP_HOME_URL`
- * keeps the app path (`/gymlog/` in production), while `APP_ORIGIN` is the
- * compatibility fallback for deployments that have not set it yet.
+ * Public URL of the SPA, used for "Open Gymlog" links. `APP_HOME_URL` keeps the
+ * app path (`/gymlog/` in production), while `APP_ORIGIN` is the compatibility
+ * fallback for deployments that have not set it yet.
  */
 export function appHomeUrl(env: { APP_HOME_URL?: string; APP_ORIGIN?: string }) {
   const configured = env.APP_HOME_URL?.trim();

@@ -9,6 +9,7 @@ import { jsonError } from "./lib/http";
 import { securityHeaders } from "./lib/security";
 import { getMcpRoute } from "./mcp";
 import { authRateLimit } from "./middleware/auth-rate-limit";
+import { accountRoutes } from "./routes/account";
 import { adminRoutes } from "./routes/admin";
 import { adminPanelRoutes } from "./routes/admin-panel";
 import { pageRoutes } from "./routes/pages";
@@ -77,6 +78,7 @@ app.get("/admin", (c) => {
 });
 app.route("/admin/panel", adminPanelRoutes);
 app.route("/admin", adminRoutes);
+app.route("/account", accountRoutes);
 app.all("/mcp", (c) => getMcpRoute(getAuth(c.env), c.env)(c.req.raw));
 app.route("/", pageRoutes);
 

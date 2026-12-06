@@ -12,6 +12,7 @@ import { appHomeUrl, baseUrl, type AppBindings } from "../env";
 import { csrfTokenIsValid, issueCsrfToken } from "../lib/csrf";
 import {
   clientIp,
+  copySetCookies,
   formReader,
   safeNext,
   sameOrigin,
@@ -38,12 +39,6 @@ import {
 } from "../views/pages";
 
 export const pageRoutes = new Hono<AppBindings>();
-
-function copySetCookies(c: Context<AppBindings>, response: Response) {
-  for (const value of response.headers.getSetCookie()) {
-    c.header("Set-Cookie", value, { append: true });
-  }
-}
 
 /**
  * Calls a Better Auth endpoint from our own form handler.
@@ -115,8 +110,6 @@ async function loginKeys(c: Context<AppBindings>, email: string) {
 }
 
 pageRoutes.get("/", (c) => {
-  const configuredHome = c.env.APP_HOME_URL?.trim();
-  if (configuredHome) return c.redirect(configuredHome);
   return c.html(
     <HomePage
       locale={pageLocale(c)}
@@ -132,19 +125,19 @@ pageRoutes.get("/sign-in", async (c) => {
   const next = safeNext(c.req.query("next"), "");
   const homeUrl = appHomeUrl(c.env) ?? undefined;
 
-  // A cookie session is enough for the Worker/admin pages, but the SPA uses
-  // its own OAuth bearer tokens. Still, a bare sign-in page after signing in
-  // is a dead end, so send those users to the app. OAuth and `next` requests
-  // keep the form because they need to finish a specific flow.
-  if (homeUrl && !oauthQuery && !next) {
+  // A bare sign-in page after signing in is a dead end: the cookie session
+  // belongs to the Worker account pages. OAuth and `next` requests keep the
+  // form because they need to finish a specific flow.
+  if (!oauthQuery && !next) {
     const session = await getAuth(c.env).api.getSession({ headers: c.req.raw.headers });
-    if (session) return c.redirect(homeUrl);
+    if (session) return c.redirect("/account");
   }
 
   return c.html(
     <SignInPage
       oauthQuery={oauthQuery}
       next={next}
+      deleted={c.req.query("deleted") === "1"}
       csrf={issueCsrfToken(c)}
       locale={locale}
       currentPath={currentPath(c)}
@@ -222,7 +215,7 @@ pageRoutes.post("/sign-in", async (c) => {
     return c.redirect(`${baseUrl(c.env)}/api/auth/oauth2/authorize?${oauthQuery}`);
   }
   if (next) return c.redirect(next);
-  return c.redirect(appHomeUrl(c.env) ?? "/");
+  return c.redirect("/account");
 });
 
 pageRoutes.get("/register", (c) => {

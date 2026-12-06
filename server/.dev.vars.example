@@ -7,6 +7,7 @@ ADMIN_BOOTSTRAP_TOKEN=replace-with-a-long-random-bootstrap-token
 BETTER_AUTH_URL=http://localhost:8787
 APP_ORIGIN=http://localhost:5173
 
-# Public URL of the app. The Worker root and a successful form sign-in without
-# `next` redirect here. Falls back to APP_ORIGIN when unset.
+# Public URL of the app, used for "Open Gymlog" links. The Worker root serves
+# the API page and form sign-in without OAuth/`next` goes to /account.
+# Falls back to APP_ORIGIN when unset.
 APP_HOME_URL=http://localhost:5173/

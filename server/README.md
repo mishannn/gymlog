@@ -23,9 +23,9 @@ src/
   i18n.ts           English/Russian copy and locale resolution
   lib/               CSRF, locale, security headers, safe redirects, approval state
   middleware/       Durable auth rate limiting
-  views/            JSX pages and admin views (Hono JSX, auto-escaping)
-  routes/           admin JSON API, admin panel, pages, sync, spa-auth
-  services/         accounts/approval, audit, rate limits, exercises, workouts, sync
+  views/            JSX pages, account and admin views (Hono JSX, auto-escaping)
+  routes/           account, admin JSON API, admin panel, pages, sync, spa-auth
+  services/         accounts/approval, user-data deletion, audit, rate limits, exercises, workouts, sync
   catalog/          vocabulary, resolver, seed
   mcp/              MCP server and tools
   db/               Drizzle schemas for the domain, Better Auth and security tables
@@ -50,9 +50,10 @@ npm run dev
 
 `BETTER_AUTH_URL` sets the Worker origin; the MCP (`/mcp`) and sync (`/api`)
 resources are derived from it. `APP_HOME_URL` is the public URL of the app and
-is used by the Worker root and as the post-sign-in destination. Local values:
-API/MCP `http://localhost:8787`, SPA `http://localhost:5173/` (also
-`APP_HOME_URL`), callback `http://localhost:5173/oauth/callback`.
+is used for **Open Gymlog** links. It is not the post-sign-in default: a
+successful form sign-in without an OAuth query or `next` goes to `/account`.
+Local values: API/MCP `http://localhost:8787`, SPA `http://localhost:5173/`
+(also `APP_HOME_URL`), callback `http://localhost:5173/oauth/callback`.
 
 ### Verification
 
@@ -92,21 +93,48 @@ account. Approving the account clears the ban and marks the approval row
 `approved`; rejecting it keeps the ban, revokes any sessions/OAuth grants and
 marks it `rejected`. Existing accounts without a row are treated as approved.
 
-### Sign-in entry points
+### Sign-in and account pages
 
-`GET /` on the Worker redirects to `APP_HOME_URL` with `302` when it is set; if
-the variable is absent, the API home page is served with an **Open Gymlog**
-link. `POST /sign-in` completes an OAuth query first, then an explicit safe
-local `next`, then redirects to `APP_HOME_URL` (falling back to `APP_ORIGIN`,
-then `/`). `GET /sign-in` also sends an existing cookie session straight to the
-app when there is no OAuth query or `next`; `/sign-in?next=/admin/panel` keeps
-the form so an administrator can still reach the panel.
+`GET /` always serves the API home page (with **Open Gymlog**, sign-in and
+`/health` links); it does not redirect. `/health` and `/sign-in` stay available.
+`POST /sign-in` completes an OAuth query first (`/api/auth/oauth2/authorize`),
+then follows an explicit safe local `next`, then redirects to `/account`.
+`APP_HOME_URL` is only used for **Open Gymlog** links. `GET /sign-in` sends an
+existing cookie session to `/account` when there is no OAuth query or `next`;
+`/sign-in?next=/admin/panel` and OAuth requests keep the form.
+
+`/account` is a server-rendered, `noindex` page in the same visual style as the
+admin panel, with EN/RU and a language switch. Without a cookie session it
+redirects to `/sign-in?next=%2Faccount&lang=...`. It shows the profile (email,
+name, role, registration date and approval status) and provides:
+
+- **Change password** — current, new and confirmation fields, CSRF and
+  same-origin checks, durable rate limiting by user and IP. The Worker calls
+  Better Auth `change-password` with a sensitive session and
+  `revokeOtherSessions: true`, copies the rotated session cookie, then deletes
+  every OAuth access/refresh token and consent so the SPA and MCP clients must
+  authorize again. Failures are generic; `account.password_change` is audited
+  without secrets.
+- **Delete account** — current password plus typing the account email. If the
+  user is the last active administrator, an extra checkbox is required because
+  nobody will be left to approve registrations. The Worker verifies the password
+  with `verifyPassword`, signs out, then atomically deletes workouts, sets,
+  workout exercises, custom exercises, aliases, profile, idempotency keys,
+  pending actions, MCP audit, approval, sessions, accounts, OAuth tokens and
+  consents, and the user row. `account.delete` is audited without email or
+  password. The redirect is `/sign-in?deleted=1&lang=...`, and sign-in shows the
+  deletion message.
+- **Local copy** — the Worker cannot delete the browser's local copy. Both the
+  danger zone and the post-deletion sign-in message say to clear it in the app
+  under **Settings → Reset**.
 
 The SPA signs in separately with OAuth 2.1 + PKCE from **Settings → Sync →
-Sign in**. A session created by the Worker's `/sign-in` form covers the admin
-panel and other server-rendered pages, but it does not by itself give the SPA
-its bearer token or start sync. The admin panel stays at `/admin/panel`
-(`/admin` redirects there).
+Sign in**. When sync is signed in, **Settings → Account & security** links to
+`<API_URL>/account?lang=...`; the admin navigation also has **My account**. There
+is no SPA `/account` route. A session created by the Worker's `/sign-in` form
+covers `/account`, the admin panel and other server-rendered pages, but it does
+not by itself give the SPA its bearer token or start sync. The admin panel stays
+at `/admin/panel` (`/admin` redirects there).
 
 The admin UI is server-rendered at `/admin/panel` (GET `/admin` redirects there)
 and requires `role=admin` plus the Better Auth session cookie. It contains:
@@ -115,14 +143,18 @@ and requires `role=admin` plus the Better Auth session cookie. It contains:
   registration queue and recent audit activity.
 - **Users** — search by email/name, filter by pending/active/rejected/banned/admin,
   approve/reject, ban/unban, make admin/user. The last active administrator and
-  your own account cannot be demoted or banned.
+  your own account cannot be demoted or banned. A **Delete permanently** danger
+  block requires typing the user's email, refuses self-deletion (use
+  `/account`) and the last active administrator, and deletes all user data with
+  the same atomic cleanup as `/account`; `user.delete` is audited without email
+  or password. The local copy on the user's device is not removed.
 - **Workouts** — filter by user email, date or workout id; open exercises, sets,
   deleted sets and per-workout audit; soft-delete (`deletedAt`) and restore.
 - **Audit** — registrations and administrator actions. Passwords, session
   cookies, bootstrap tokens and OAuth tokens are never written to it.
 
-Every admin page is `noindex`, and every form (including sign-out) has a CSRF
-token and an Origin check.
+Every account and admin page is `noindex`, and every form (including sign-out,
+password change and deletion) has a CSRF token and an Origin check.
 
 ### JSON admin API
 
@@ -162,8 +194,9 @@ with `?lang=ru` or `?lang=en` and is saved in the `gymlog_locale` cookie.
 
 Worker: `https://gymlog-api.bxedi.workers.dev`, app:
 `https://mishannn.github.io/gymlog/`, D1: `gymlog` (id in `wrangler.jsonc`).
-`APP_HOME_URL` is set in `wrangler.jsonc`, so the Worker root redirects to the
-app. To update:
+`APP_HOME_URL` is set in `wrangler.jsonc` for **Open Gymlog** links; the Worker
+root serves the API home page and the post-login default is `/account`. To
+update:
 
 ```bash
 cd server
@@ -201,7 +234,8 @@ Actions → "Deploy API to Cloudflare" → `seed=true`.
 
 - **Durable rate limiting.** `rate_limits` in D1 covers `/sign-in`, `/register`,
   `/api/auth/sign-in/*`, `/api/auth/sign-up/*`, `/api/auth/oauth2/token`,
-  `/api/auth/spa/refresh`, `/api/auth/spa/exchange` and `/admin/bootstrap`.
+  `/api/auth/spa/refresh`, `/api/auth/spa/exchange`, `/admin/bootstrap` and the
+  password-change/deletion actions on `/account` (by user id and IP).
   The policy is 5 attempts/failures per 15 minutes, 10 per hour and 20 per day per
   IP; sign-in also hashes the email with HMAC-SHA256 (using
   `BETTER_AUTH_SECRET`) so one address cannot be attacked from many IPs.
@@ -214,17 +248,17 @@ Actions → "Deploy API to Cloudflare" → `seed=true`.
   pending account therefore cannot get a session or OAuth token through any
   route, even with the correct password.
 - **CSRF and origins.** Cookie-authenticated SSR forms (`/sign-in`, `/register`,
-  `/consent`, `/admin/panel`, `/sign-out`) use a random double-submit token
-  (`gymlog_csrf`, HttpOnly/SameSite=Lax/Secure on HTTPS) compared in constant
-  time. State-changing cookie-admin JSON requires `X-CSRF-Token` from
+  `/consent`, `/account`, `/admin/panel`, `/sign-out`) use a random double-submit
+  token (`gymlog_csrf`, HttpOnly/SameSite=Lax/Secure on HTTPS) compared in
+  constant time. State-changing cookie-admin JSON requires `X-CSRF-Token` from
   `GET /admin/csrf`. Explicitly foreign `Origin` headers are rejected; an absent
   Origin is allowed for same-origin desktop webviews. Bearer APIs do not accept
   cookies and keep CORS/preflight protection instead of CSRF tokens.
 - **Headers and cookies.** Every response gets CSP (`frame-ancestors 'none'`,
   no `form-action` because the consent redirect must reach the client),
   `X-Frame-Options: DENY`, `nosniff`, `Referrer-Policy: no-referrer`,
-  `Permissions-Policy`, `Cache-Control: no-store` and HSTS on HTTPS. Admin pages
-  also send `X-Robots-Tag: noindex` and a robots meta tag. Better Auth session
+  `Permissions-Policy`, `Cache-Control: no-store` and HSTS on HTTPS. Account and
+  admin pages also send `X-Robots-Tag: noindex` and a robots meta tag. Better Auth session
   cookies are HttpOnly, SameSite=Lax and Secure on HTTPS; locale/CSRF cookies
   follow the same rules.
 - **Audit and secrets.** Registrations and administrator actions are recorded in
@@ -239,9 +273,14 @@ npm test
 ```
 
 Tests run in `@cloudflare/vitest-pool-workers` + Miniflare/D1: migrations,
-bootstrap, OAuth discovery, the full PKCE flow, app-home redirects (`/`,
-post-sign-in, `next`, existing cookie sessions), locale priority and signed
-OAuth `lang`, approval-first registration (pending → direct sign-in blocked →
-admin approval → sign-in works), admin UI auth/CSRF, JSON admin CSRF, soft-delete
-and restore with audit, D1 rate limits and `Retry-After`, security headers, MCP
-tools, sync union, idempotency, user isolation, confirm token and undo.
+bootstrap, OAuth discovery, the full PKCE flow, the API home page at `/`,
+post-sign-in (`/account`, `next`, OAuth), existing cookie sessions, locale
+priority and signed OAuth `lang`, approval-first registration (pending → direct
+sign-in blocked → admin approval → sign-in works), `/account` auth and profile,
+password change (wrong/right current password, CSRF, OAuth revocation, old/new
+sign-in), account deletion (wrong password/email, last-admin guard, complete
+cleanup, `deleted=1`), admin permanent deletion (normal-user 403, CSRF, exact
+email, self guard, cleanup and audit), admin UI auth/CSRF, JSON admin CSRF,
+soft-delete and restore with audit, D1 rate limits and `Retry-After`, security
+headers, MCP tools, sync union, idempotency, user isolation, confirm token and
+undo.

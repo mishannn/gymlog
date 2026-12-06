@@ -1,6 +1,6 @@
-import { eq } from "drizzle-orm";
+import { and, count, eq, like } from "drizzle-orm";
 import { getAuth } from "../auth";
-import { createDb } from "../db";
+import { createDb, type GymlogDb } from "../db";
 import {
   oauthAccessToken,
   oauthConsent,
@@ -109,10 +109,27 @@ export async function rejectUser(env: Env, userId: string, reviewerId: string, n
   await revokeUserAccess(db, userId);
 }
 
-/** Sessions and every OAuth grant must die together with the account state. */
-export async function revokeUserAccess(db: ReturnType<typeof createDb>, userId: string) {
-  await db.delete(session).where(eq(session.userId, userId));
+export async function countActiveAdmins(db: GymlogDb) {
+  const rows = await db
+    .select({ value: count() })
+    .from(user)
+    .where(and(like(user.role, "%admin%"), eq(user.banned, false)));
+  return Number(rows[0]?.value ?? 0);
+}
+
+/**
+ * A password change keeps the current session but invalidates every SPA/MCP
+ * grant. Clients must run OAuth again so a stolen refresh token cannot
+ * outlive the password reset.
+ */
+export async function revokeUserOAuthGrants(db: GymlogDb, userId: string) {
   await db.delete(oauthAccessToken).where(eq(oauthAccessToken.userId, userId));
   await db.delete(oauthRefreshToken).where(eq(oauthRefreshToken.userId, userId));
   await db.delete(oauthConsent).where(eq(oauthConsent.userId, userId));
+}
+
+/** Sessions and every OAuth grant must die together with the account state. */
+export async function revokeUserAccess(db: GymlogDb, userId: string) {
+  await db.delete(session).where(eq(session.userId, userId));
+  await revokeUserOAuthGrants(db, userId);
 }

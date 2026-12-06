@@ -19,8 +19,14 @@ import { formReader, sameOrigin, trustedAuthHeaders } from "../lib/forms";
 import { currentPath, pageLocale } from "../lib/locale";
 import { noIndexHeaders } from "../lib/security";
 import { t, type Locale } from "../i18n";
-import { approveUser, rejectUser, revokeUserAccess } from "../services/accounts";
+import {
+  approveUser,
+  countActiveAdmins,
+  rejectUser,
+  revokeUserAccess,
+} from "../services/accounts";
 import { recordAdminAudit } from "../services/admin-audit";
+import { deleteUserData } from "../services/user-data";
 import {
   AdminAuditPage,
   AdminDashboardPage,
@@ -124,14 +130,6 @@ const userSelection = {
   requestedAt: userApproval.requestedAt,
   reviewedAt: userApproval.reviewedAt,
 };
-
-async function countActiveAdmins(db: GymlogDb) {
-  const rows = await db
-    .select({ value: count() })
-    .from(user)
-    .where(and(like(user.role, "%admin%"), eq(user.banned, false)));
-  return Number(rows[0]?.value ?? 0);
-}
 
 function pendingCondition() {
   return or(
@@ -536,6 +534,45 @@ adminPanelRoutes.post("/users/:id/role", async (c) => {
     return c.redirect(auditHref("/admin/panel/users", "actionFailed", guard.locale));
   }
   return c.redirect(auditHref("/admin/panel/users", "roleUpdated", guard.locale));
+});
+
+adminPanelRoutes.post("/users/:id/delete", async (c) => {
+  const guard = await guardForm(c);
+  if ("response" in guard) return guard.response;
+  const id = c.req.param("id");
+  const admin = adminUser(c);
+  if (id === admin.id) {
+    return c.redirect(auditHref("/admin/panel/users", "actionFailed", guard.locale));
+  }
+  const db = createDb(c.env.DB);
+  const target = await targetUser(db, id);
+  if (!target) {
+    return c.redirect(auditHref("/admin/panel/users", "actionFailed", guard.locale));
+  }
+  const activeAdmins = await countActiveAdmins(db);
+  if (isAdminRole(target.role) && !target.banned && activeAdmins <= 1) {
+    return c.redirect(auditHref("/admin/panel/users", "actionFailed", guard.locale));
+  }
+  const confirmEmail = (guard.form("confirm_email") || guard.form("email"))
+    .trim()
+    .toLowerCase();
+  if (!confirmEmail || confirmEmail !== target.email.trim().toLowerCase()) {
+    return c.redirect(auditHref("/admin/panel/users", "deleteConfirm", guard.locale));
+  }
+  try {
+    await deleteUserData(c.env, id, {
+      actorUserId: admin.id,
+      action: "user.delete",
+      ipAddress: c.req.header("cf-connecting-ip") ?? null,
+    });
+  } catch (error) {
+    console.error(
+      "admin user deletion failed",
+      error instanceof Error ? error.message : "unknown error",
+    );
+    return c.redirect(auditHref("/admin/panel/users", "actionFailed", guard.locale));
+  }
+  return c.redirect(auditHref("/admin/panel/users", "userDeleted", guard.locale));
 });
 
 adminPanelRoutes.get("/workouts", async (c) => {

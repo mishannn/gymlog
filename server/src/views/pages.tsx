@@ -62,6 +62,7 @@ export function SignInPage(props: {
   oauthQuery?: string;
   next?: string;
   error?: string;
+  deleted?: boolean;
   csrf: string;
   locale: Locale;
   currentPath?: string;
@@ -76,6 +77,7 @@ export function SignInPage(props: {
       <p class="eyebrow">Gymlog</p>
       <h1>{t(props.locale, "signIn.heading")}</h1>
       <p class="lede">{t(props.locale, "signIn.description")}</p>
+      {props.deleted ? <div class="success">{t(props.locale, "signIn.deleted")}</div> : null}
       {props.error ? <div class="error">{props.error}</div> : null}
       <form class="form-grid" method="post" action="/sign-in">
         <input type="hidden" name="csrf" value={props.csrf} />

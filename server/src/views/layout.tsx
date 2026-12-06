@@ -122,6 +122,14 @@ export const appStyles = `
   }
   .field input:focus, .field select:focus { border-color: var(--brand); box-shadow: 0 0 0 3px color-mix(in srgb, var(--brand) 18%, transparent); }
   .field .hint { color: var(--quiet); font-size: 12px; }
+  .check-field { display: flex; align-items: flex-start; gap: 9px; font-size: 13px; line-height: 1.5; }
+  .check-field input { margin: 3px 0 0; flex: none; }
+  .danger-block { margin-top: 8px; padding-top: 8px; border-top: 1px dashed color-mix(in srgb, var(--danger) 30%, transparent); }
+  .danger-block summary { list-style: none; cursor: pointer; }
+  .danger-block summary::-webkit-details-marker { display: none; }
+  .danger-form { margin-top: 10px; max-width: 340px; }
+  .danger-form .button { width: auto; }
+  .danger-form .meta { margin: 0; font-size: 12px; }
   .button {
     display: inline-flex; align-items: center; justify-content: center; gap: 8px;
     width: 100%; min-height: 46px; padding: 11px 16px; border: 1px solid transparent;
@@ -330,6 +338,66 @@ export function Layout(props: {
   );
 }
 
+export function AccountLayout(props: {
+  title: string;
+  children: Child;
+  locale: Locale;
+  currentPath?: string;
+  email: string;
+  csrf: string;
+  homeUrl?: string;
+  isAdmin?: boolean;
+}) {
+  return (
+    <>
+      {raw("<!doctype html>")}
+      <html lang={props.locale}>
+        <head>
+          <meta charset="utf-8" />
+          <meta name="viewport" content="width=device-width, initial-scale=1" />
+          <meta name="color-scheme" content="light dark" />
+          <meta name="robots" content={t(props.locale, "admin.robots")} />
+          <title>{props.title} · Gymlog</title>
+          <style>{raw(appStyles)}</style>
+        </head>
+        <body>
+          <div class="admin-shell">
+            <header class="admin-topbar">
+              <div class="admin-topbar-inner">
+                <Brand />
+                <nav class="admin-nav" aria-label={t(props.locale, "account.title")}>
+                  <a href="/account" aria-current="page">
+                    {t(props.locale, "account.nav.account")}
+                  </a>
+                  {props.isAdmin ? (
+                    <a href="/admin/panel">{t(props.locale, "admin.title")}</a>
+                  ) : null}
+                  {props.homeUrl ? (
+                    <a href={props.homeUrl}>{t(props.locale, "common.openApp")}</a>
+                  ) : null}
+                </nav>
+                <div class="admin-account">
+                  <span class="meta">{props.email}</span>
+                  <LocaleSwitch locale={props.locale} currentPath={props.currentPath} />
+                  <form method="post" action="/sign-out">
+                    <input type="hidden" name="csrf" value={props.csrf} />
+                    <input type="hidden" name="lang" value={props.locale} />
+                    <button class="button secondary small" type="submit">
+                      {t(props.locale, "common.signOut")}
+                    </button>
+                  </form>
+                </div>
+              </div>
+            </header>
+            <main class="admin-main">{props.children}</main>
+            <footer class="admin-footer">Gymlog · {t(props.locale, "account.title")}</footer>
+          </div>
+        </body>
+      </html>
+    </>
+  );
+}
+
 export function AdminLayout(props: {
   title: string;
   children: Child;
@@ -349,6 +417,7 @@ export function AdminLayout(props: {
       match: "/admin/panel/workouts",
     },
     { href: "/admin/panel/audit", label: "admin.nav.audit" as const, match: "/admin/panel/audit" },
+    { href: "/account", label: "admin.nav.account" as const, match: "/account" },
   ];
   return (
     <>
