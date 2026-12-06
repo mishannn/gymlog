@@ -948,6 +948,9 @@ describe("registration approval and admin hardening", () => {
     expect(page.status).toBe(200);
     const html = await page.text();
     expect(html).toContain('lang="ru"');
+    expect(html).toContain("Дневник тренировок");
+    expect(html).toContain("Тренируйся.");
+    expect(html).not.toContain("Train.");
     const csrf = htmlValue(html, "csrf");
     const oauthQuery = htmlValue(html, "oauth_query");
 

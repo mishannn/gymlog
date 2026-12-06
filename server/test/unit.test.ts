@@ -172,6 +172,32 @@ describe("auth pages", () => {
     expect(html).toContain("&lt;script&gt;");
     expect(html).toContain("&lt;img src=x");
   });
+
+  it("localizes the hero and footer on both auth pages", () => {
+    const ru = String(SignInPage({ csrf: "csrf", locale: "ru" }));
+    const en = String(SignInPage({ csrf: "csrf", locale: "en" }));
+
+    expect(ru).toContain("Дневник тренировок");
+    expect(ru).toContain("Тренируйся.");
+    expect(ru).toContain("Записывай.");
+    expect(ru).toContain("Прогрессируй.");
+    expect(ru).toContain("Записывайте каждый подход");
+    expect(ru).toContain("Синхронизация и MCP");
+    expect(ru).toContain("Gymlog · дневник тренировок");
+    expect(ru).not.toContain("Workout diary");
+    expect(ru).not.toContain("Train.");
+    expect(ru).not.toContain("Log every set");
+
+    expect(en).toContain("Workout diary");
+    expect(en).toContain("Train.");
+    expect(en).toContain("Track.");
+    expect(en).toContain("Progress.");
+    expect(en).toContain("Log every set");
+    expect(en).toContain("Gymlog sync");
+    expect(en).toContain("Gymlog · workout diary");
+    expect(en).not.toContain("Дневник тренировок");
+    expect(en).not.toContain("Тренируйся.");
+  });
 });
 
 describe("locale detection", () => {

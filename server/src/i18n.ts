@@ -4,6 +4,14 @@ export const LOCALE_COOKIE = "gymlog_locale";
 
 const en = {
   "home.description": "Workout diary server.",
+  "hero.kicker": "Workout diary",
+  "hero.line1": "Train.",
+  "hero.line2": "Track.",
+  "hero.line3": "Progress.",
+  "hero.description":
+    "Log every set, follow your records and keep the same diary on every device.",
+  "hero.sync": "Gymlog sync & MCP",
+  "footer.tagline": "Gymlog · workout diary",
   "common.home": "Home",
   "common.back": "Back",
   "common.signOut": "Sign out",
@@ -189,6 +197,14 @@ type MessageKey = keyof typeof en;
 
 const ru: Record<MessageKey, string> = {
   "home.description": "Сервер дневника тренировок.",
+  "hero.kicker": "Дневник тренировок",
+  "hero.line1": "Тренируйся.",
+  "hero.line2": "Записывай.",
+  "hero.line3": "Прогрессируй.",
+  "hero.description":
+    "Записывайте каждый подход, следите за рекордами и держите один дневник на всех устройствах.",
+  "hero.sync": "Синхронизация и MCP",
+  "footer.tagline": "Gymlog · дневник тренировок",
   "common.home": "Главная",
   "common.back": "Назад",
   "common.signOut": "Выйти",

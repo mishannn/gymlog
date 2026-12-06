@@ -98,7 +98,7 @@ export const appStyles = `
     border: 2px solid currentColor; border-radius: 50%; opacity: .12;
   }
   .hero-kicker { font-size: 12px; font-weight: 800; letter-spacing: .16em; text-transform: uppercase; opacity: .7; }
-  .hero-title { margin: 16px 0 12px; font-size: clamp(36px, 4.6vw, 56px); line-height: .98; letter-spacing: -.055em; font-weight: 850; }
+  .hero-title { margin: 16px 0 12px; font-size: clamp(32px, 3.7vw, 46px); line-height: .98; letter-spacing: -.055em; font-weight: 850; overflow-wrap: break-word; }
   .hero-copy { max-width: 300px; margin: 0; font-size: 15px; line-height: 1.55; opacity: .78; }
   .hero-badge { display: inline-flex; align-items: center; gap: 8px; width: fit-content; padding: 8px 12px; border-radius: 999px; background: rgba(17, 21, 10, .1); font-size: 12px; font-weight: 700; }
   .hero-mark { position: relative; z-index: 1; width: 64px; height: 64px; border-radius: 20px; display: grid; place-items: center; background: var(--brand-block-ink); color: var(--brand-block); }
@@ -304,21 +304,25 @@ export function Layout(props: {
               <section class="auth-card">
                 <div class="auth-hero">
                   <div>
-                    <p class="hero-kicker">Workout diary</p>
-                    <h2 class="hero-title">Train.<br />Track.<br />Progress.</h2>
-                    <p class="hero-copy">
-                      Log every set, follow your records and keep the same diary on every device.
-                    </p>
+                    <p class="hero-kicker">{t(props.locale, "hero.kicker")}</p>
+                    <h2 class="hero-title">
+                      {t(props.locale, "hero.line1")}
+                      <br />
+                      {t(props.locale, "hero.line2")}
+                      <br />
+                      {t(props.locale, "hero.line3")}
+                    </h2>
+                    <p class="hero-copy">{t(props.locale, "hero.description")}</p>
                   </div>
                   <div class="hero-badge">
                     <span class="hero-mark">{raw(brandIcon)}</span>
-                    <span>Gymlog sync &amp; MCP</span>
+                    <span>{t(props.locale, "hero.sync")}</span>
                   </div>
                 </div>
                 <div class="auth-panel">{props.children}</div>
               </section>
             </main>
-            <footer class="footer">Gymlog · workout diary</footer>
+            <footer class="footer">{t(props.locale, "footer.tagline")}</footer>
           </div>
         </body>
       </html>
