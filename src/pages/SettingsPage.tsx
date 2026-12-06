@@ -386,7 +386,7 @@ export function SettingsPage() {
         )}
       </section>
 
-      {sync.configured && signedIn && (
+      {sync.configured && (
         <section className="rounded-2xl border border-line bg-panel p-4">
           <div className="flex items-center gap-2 text-sm font-semibold">
             <UserRound size={15} className="text-brand" />
@@ -395,9 +395,15 @@ export function SettingsPage() {
           <p className="mt-0.5 text-xs leading-relaxed text-quiet">
             {t('settings.accountDescription')}
           </p>
-          {sync.user?.email && (
+          {signedIn ? (
+            sync.user?.email && (
+              <p className="mt-2 text-xs leading-relaxed text-quiet">
+                {t('settings.accountFor', { email: sync.user.email })}
+              </p>
+            )
+          ) : (
             <p className="mt-2 text-xs leading-relaxed text-quiet">
-              {t('settings.accountFor', { email: sync.user.email })}
+              {t('settings.accountSignIn')}
             </p>
           )}
           <Button variant="secondary" className="mt-3 w-full" asChild>
@@ -407,7 +413,7 @@ export function SettingsPage() {
               rel="noreferrer"
             >
               <UserRound size={15} />
-              {t('settings.accountOpen')}
+              {signedIn ? t('settings.accountManage') : t('settings.accountOpen')}
             </a>
           </Button>
         </section>

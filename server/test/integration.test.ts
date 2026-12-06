@@ -301,7 +301,12 @@ async function adminMutation(path: string, body: unknown, method = "POST") {
   });
 }
 
-async function seedOwnedData(userId: string, workoutId: string, customExerciseId: string) {
+async function seedOwnedData(
+  userId: string,
+  workoutId: string,
+  customExerciseId: string,
+  email: string,
+) {
   const db = createDb(env.DB);
   const now = Date.now();
   await db.insert(workouts).values({
@@ -381,6 +386,24 @@ async function seedOwnedData(userId: string, workoutId: string, customExerciseId
     tool: "log_workout",
     argsJson: "{}",
     resultSummary: "ok",
+    createdAt: now,
+  });
+  await db.insert(adminAudit).values({
+    id: `${workoutId}-registration-audit`,
+    actorUserId: null,
+    action: "registration.pending",
+    targetType: "user",
+    targetId: userId,
+    detailJson: JSON.stringify({ email }),
+    ipAddress: "198.51.100.210",
+    createdAt: now,
+  });
+  await db.insert(adminAudit).values({
+    id: `${workoutId}-actor-audit`,
+    actorUserId: userId,
+    action: "account.test",
+    targetType: "user",
+    targetId: userId,
     createdAt: now,
   });
 }
@@ -1678,7 +1701,7 @@ describe("account page", () => {
     await oauthToken(cookie, `${BASE}/mcp`);
     const workoutId = "eeeeeeee-4444-4444-8444-eeeeeeeeeeee";
     const customExerciseId = "custom-account-delete";
-    await seedOwnedData(userId, workoutId, customExerciseId);
+    await seedOwnedData(userId, workoutId, customExerciseId, email);
 
     const page = await SELF.fetch(`${BASE}/account`, { headers: { cookie } });
     const html = await page.text();
@@ -1735,6 +1758,21 @@ describe("account page", () => {
     expect(audit).toHaveLength(1);
     expect(audit[0]?.detailJson).toBeNull();
     expect(audit[0]?.detailJson ?? "").not.toContain(email);
+
+    const allAudit = await db.select().from(adminAudit);
+    expect(JSON.stringify(allAudit)).not.toContain(email);
+    const anonymized = allAudit.filter(
+      (row) =>
+        row.id === `${workoutId}-registration-audit` ||
+        row.id === `${workoutId}-actor-audit`,
+    );
+    expect(anonymized).toHaveLength(2);
+    for (const row of anonymized) {
+      expect(row.actorUserId).toBeNull();
+      expect(row.targetId).toBeNull();
+      expect(row.detailJson).toBeNull();
+      expect(row.ipAddress).toBeNull();
+    }
 
     const login = await SELF.fetch(`${BASE}/api/auth/sign-in/email`, {
       method: "POST",
@@ -1813,7 +1851,7 @@ describe("admin permanent user deletion", () => {
     await oauthToken(userCookie, `${BASE}/mcp`);
     const workoutId = "ffffffff-4444-4444-8444-ffffffffffff";
     const customExerciseId = "custom-admin-delete";
-    await seedOwnedData(userId, workoutId, customExerciseId);
+    await seedOwnedData(userId, workoutId, customExerciseId, email);
 
     const page = await SELF.fetch(`${BASE}/admin/panel/users?q=admin-delete%40example.com`, {
       headers: { cookie: adminCookie },
@@ -1867,6 +1905,21 @@ describe("admin permanent user deletion", () => {
       .where(and(eq(adminAudit.action, "user.delete"), eq(adminAudit.targetId, userId)));
     expect(audit).toHaveLength(1);
     expect(audit[0]?.detailJson).toBeNull();
+
+    const allAudit = await db.select().from(adminAudit);
+    expect(JSON.stringify(allAudit)).not.toContain(email);
+    const anonymized = allAudit.filter(
+      (row) =>
+        row.id === `${workoutId}-registration-audit` ||
+        row.id === `${workoutId}-actor-audit`,
+    );
+    expect(anonymized).toHaveLength(2);
+    for (const row of anonymized) {
+      expect(row.actorUserId).toBeNull();
+      expect(row.targetId).toBeNull();
+      expect(row.detailJson).toBeNull();
+      expect(row.ipAddress).toBeNull();
+    }
 
     const login = await SELF.fetch(`${BASE}/api/auth/sign-in/email`, {
       method: "POST",

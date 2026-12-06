@@ -110,6 +110,9 @@ export const en = {
   'settings.accountDescription':
     'Change your password or delete the server account. The server cannot erase the local copy on this device — use Reset below.',
   'settings.accountFor': 'Signed in as {email}.',
+  'settings.accountSignIn':
+    'Sign in to manage your profile, password and account deletion.',
+  'settings.accountManage': 'Manage account',
   'settings.accountOpen': 'Open account settings',
   'settings.data': 'Data',
   'settings.downloadCsv': 'Download CSV',
@@ -924,6 +927,9 @@ const ru: Record<MessageKey, Message> = {
   'settings.accountDescription':
     'Смените пароль или удалите аккаунт на сервере. Сервер не может стереть локальную копию на этом устройстве — используйте «Сброс» ниже.',
   'settings.accountFor': 'Вы вошли как {email}.',
+  'settings.accountSignIn':
+    'Войдите, чтобы управлять профилем, паролем и удалением аккаунта.',
+  'settings.accountManage': 'Управлять аккаунтом',
   'settings.accountOpen': 'Открыть настройки аккаунта',
   'settings.data': 'Данные',
   'settings.downloadCsv': 'Скачать CSV',

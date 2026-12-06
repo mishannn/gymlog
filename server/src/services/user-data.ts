@@ -10,9 +10,12 @@ export type UserDeletionAudit = {
  * Permanently removes an account and every row that belongs to it.
  *
  * D1 runs a batch in one implicit transaction, so a failure leaves both the
- * account and the audit log untouched. The audit row never contains the email,
- * password or any token. The user's local browser copy is outside the Worker's
- * reach and has to be cleared in the app (Settings → Reset).
+ * account and the audit log untouched. Older audit rows that point at the user
+ * or were written by the user lose their identifiers and detail first, so an
+ * email from `registration.pending` cannot outlive the account. The new
+ * deletion audit row never contains the email, password or any token. The
+ * user's local browser copy is outside the Worker's reach and has to be cleared
+ * in the app (Settings → Reset).
  */
 export async function deleteUserData(
   env: Pick<Env, "DB">,
@@ -54,6 +57,16 @@ export async function deleteUserData(
     db.prepare("DELETE FROM oauthConsent WHERE userId = ?").bind(userId),
     db.prepare("DELETE FROM session WHERE userId = ?").bind(userId),
     db.prepare("DELETE FROM account WHERE userId = ?").bind(userId),
+    db
+      .prepare(
+        `UPDATE admin_audit
+         SET actor_user_id = NULL,
+             target_id = NULL,
+             detail_json = NULL,
+             ip_address = NULL
+         WHERE actor_user_id = ? OR (target_type = 'user' AND target_id = ?)`,
+      )
+      .bind(userId, userId),
     db
       .prepare(
         `INSERT INTO admin_audit (

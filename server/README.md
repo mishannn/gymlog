@@ -129,9 +129,11 @@ name, role, registration date and approval status) and provides:
   under **Settings → Reset**.
 
 The SPA signs in separately with OAuth 2.1 + PKCE from **Settings → Sync →
-Sign in**. When sync is signed in, **Settings → Account & security** links to
-`<API_URL>/account?lang=...`; the admin navigation also has **My account**. There
-is no SPA `/account` route. A session created by the Worker's `/sign-in` form
+Sign in**. Whenever sync is configured, **Settings → Account & security** links
+to `<API_URL>/account?lang=...`: signed-in users see their email and **Manage
+account**, signed-out users are prompted to sign in and the link redirects
+through `/sign-in?next=/account`. The admin navigation also has **My account**.
+There is no SPA `/account` route. A session created by the Worker's `/sign-in` form
 covers `/account`, the admin panel and other server-rendered pages, but it does
 not by itself give the SPA its bearer token or start sync. The admin panel stays
 at `/admin/panel` (`/admin` redirects there).
