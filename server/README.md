@@ -23,7 +23,15 @@ src/
   i18n.ts           English/Russian copy and locale resolution
   lib/               CSRF, locale, security headers, safe redirects, approval state
   middleware/       Durable auth rate limiting
-  views/            JSX pages, account and admin views (Hono JSX, auto-escaping)
+  views/            Hono JSX server rendering:
+    layouts/        AuthLayout and ConsoleLayout document shells
+    components/     shared UI primitives: buttons, cards, fields, tables, badges
+    auth/           auth page widgets and page assemblies
+    account/        account page widgets and assembly
+    admin/          admin widgets and page assemblies
+    styles/         server-rendered CSS (auth and console)
+    lib/            SSR-only formatting and status helpers
+
   routes/           account, admin JSON API, admin panel, pages, sync, spa-auth
   services/         accounts/approval, user-data deletion, audit, rate limits, exercises, workouts, sync
   catalog/          vocabulary, resolver, seed

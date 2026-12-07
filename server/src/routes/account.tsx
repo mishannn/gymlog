@@ -137,7 +137,6 @@ function renderAccount(
         createdAt: snapshot.profile.createdAt,
         state: accountState(snapshot.profile),
       }}
-      activeAdmins={snapshot.activeAdmins}
       lastAdmin={lastAdmin}
       csrf={issueCsrfToken(c)}
       locale={options.locale}
