@@ -158,6 +158,10 @@ uv run fastapi cloud env set APP_HOME_URL 'https://mishannn.github.io/gymlog/'
 `BETTER_AUTH_URL` can be omitted: FastAPI Cloud sets `FASTAPI_PUBLIC_URL`, which
 the app uses. If you use a custom domain, set `BETTER_AUTH_URL` to it explicitly.
 
+FastAPI Cloud runs apps in `us-east-1`. Create the Neon project in
+`aws-us-east-1` too: a database in another region adds roughly 100 ms to every
+SQL round trip, which multiplies across the several queries an admin page runs.
+
 Run migrations, seed and provision clients against the production database
 (the direct Neon URL is preferable for DDL):
 
