@@ -168,6 +168,12 @@ against the production database, then bootstrap the first administrator with
 `POST /admin/bootstrap`. The UI points at this server through `VITE_API_URL`
 or **Settings → Sync → Server address**.
 
+Pushes that change `backend/` run
+`.github/workflows/deploy-api-python.yml`: it installs dependencies, runs the
+pytest suite, applies Alembic migrations, provisions OAuth clients and deploys
+with `fastapi deploy`. The `seed` workflow-dispatch input re-uploads the
+catalog.
+
 The Python backend keeps the previous table and column names, accepts legacy
 Better Auth scrypt password hashes and upgrades them on the next sign-in, so
 the existing Neon database can be reused. Old browser sessions and OAuth
