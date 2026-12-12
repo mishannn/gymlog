@@ -1,28 +1,30 @@
 import { sql } from "drizzle-orm";
 import {
+  bigint,
+  boolean,
+  doublePrecision,
   index,
   integer,
+  pgTable,
   primaryKey,
-  real,
-  sqliteTable,
   text,
   uniqueIndex,
-} from "drizzle-orm/sqlite-core";
+} from "drizzle-orm/pg-core";
 
 /** Milliseconds since epoch, matching the SPA's numeric timestamps. */
-const ms = (name: string) => integer(name, { mode: "number" });
+const ms = (name: string) => bigint(name, { mode: "number" });
 
-export const muscleGroups = sqliteTable("muscle_groups", {
+export const muscleGroups = pgTable("muscle_groups", {
   id: text("id").primaryKey(),
   labelRu: text("label_ru").notNull(),
   labelEn: text("label_en").notNull(),
   hintRu: text("hint_ru"),
   sortOrder: integer("sort_order").notNull().default(0),
   growthBase: integer("growth_base"),
-  sizeWeight: real("size_weight"),
+  sizeWeight: doublePrecision("size_weight"),
 });
 
-export const equipment = sqliteTable("equipment", {
+export const equipment = pgTable("equipment", {
   id: text("id").primaryKey(),
   labelRu: text("label_ru").notNull(),
   labelEn: text("label_en").notNull(),
@@ -30,20 +32,20 @@ export const equipment = sqliteTable("equipment", {
   sortOrder: integer("sort_order").notNull().default(0),
 });
 
-export const exerciseCategories = sqliteTable("exercise_categories", {
+export const exerciseCategories = pgTable("exercise_categories", {
   id: text("id").primaryKey(),
   labelRu: text("label_ru").notNull(),
   labelEn: text("label_en").notNull(),
   sortOrder: integer("sort_order").notNull().default(0),
 });
 
-export const exerciseTargets = sqliteTable("exercise_targets", {
+export const exerciseTargets = pgTable("exercise_targets", {
   id: text("id").primaryKey(),
   labelRu: text("label_ru").notNull(),
   labelEn: text("label_en").notNull(),
 });
 
-export const exercises = sqliteTable(
+export const exercises = pgTable(
   "exercises",
   {
     id: text("id").primaryKey(),
@@ -65,8 +67,8 @@ export const exercises = sqliteTable(
     instructionsRu: text("instructions_ru"),
     mediaUrl: text("media_url"),
     attribution: text("attribution"),
-    isCustom: integer("is_custom", { mode: "boolean" }).notNull().default(false),
-    isActive: integer("is_active", { mode: "boolean" }).notNull().default(true),
+    isCustom: boolean("is_custom").notNull().default(false),
+    isActive: boolean("is_active").notNull().default(true),
     createdAt: ms("created_at").notNull(),
     updatedAt: ms("updated_at").notNull(),
   },
@@ -79,7 +81,7 @@ export const exercises = sqliteTable(
   ],
 );
 
-export const exerciseSecondaryMuscleGroups = sqliteTable(
+export const exerciseSecondaryMuscleGroups = pgTable(
   "exercise_secondary_muscle_groups",
   {
     exerciseId: text("exercise_id")
@@ -93,7 +95,7 @@ export const exerciseSecondaryMuscleGroups = sqliteTable(
   (table) => [primaryKey({ columns: [table.exerciseId, table.muscleGroupId] })],
 );
 
-export const exerciseAliases = sqliteTable(
+export const exerciseAliases = pgTable(
   "exercise_aliases",
   {
     id: text("id").primaryKey(),
@@ -113,7 +115,7 @@ export const exerciseAliases = sqliteTable(
   ],
 );
 
-export const workouts = sqliteTable(
+export const workouts = pgTable(
   "workouts",
   {
     id: text("id").primaryKey(),
@@ -133,7 +135,7 @@ export const workouts = sqliteTable(
   ],
 );
 
-export const workoutExercises = sqliteTable(
+export const workoutExercises = pgTable(
   "workout_exercises",
   {
     id: text("id").primaryKey(),
@@ -154,7 +156,7 @@ export const workoutExercises = sqliteTable(
   ],
 );
 
-export const sets = sqliteTable(
+export const sets = pgTable(
   "sets",
   {
     id: text("id").primaryKey(),
@@ -165,7 +167,7 @@ export const sets = sqliteTable(
       .notNull()
       .references(() => exercises.id),
     position: integer("position").notNull().default(0),
-    weightKg: real("weight_kg").notNull(),
+    weightKg: doublePrecision("weight_kg").notNull(),
     reps: integer("reps").notNull(),
     createdAt: ms("created_at").notNull(),
     updatedAt: ms("updated_at").notNull(),
@@ -178,7 +180,7 @@ export const sets = sqliteTable(
   ],
 );
 
-export const userProfiles = sqliteTable("user_profiles", {
+export const userProfiles = pgTable("user_profiles", {
   userId: text("user_id").primaryKey(),
   timezone: text("timezone").notNull().default("Europe/Moscow"),
   units: text("units").notNull().default("metric"),
@@ -190,7 +192,7 @@ export const userProfiles = sqliteTable("user_profiles", {
   updatedAt: ms("updated_at").notNull(),
 });
 
-export const idempotencyKeys = sqliteTable(
+export const idempotencyKeys = pgTable(
   "idempotency_keys",
   {
     userId: text("user_id").notNull(),
@@ -202,7 +204,7 @@ export const idempotencyKeys = sqliteTable(
   (table) => [primaryKey({ columns: [table.userId, table.requestId] })],
 );
 
-export const pendingActions = sqliteTable("pending_actions", {
+export const pendingActions = pgTable("pending_actions", {
   id: text("id").primaryKey(),
   userId: text("user_id").notNull(),
   action: text("action").notNull(),
@@ -211,7 +213,7 @@ export const pendingActions = sqliteTable("pending_actions", {
   consumedAt: ms("consumed_at"),
 });
 
-export const mcpAudit = sqliteTable(
+export const mcpAudit = pgTable(
   "mcp_audit",
   {
     id: text("id").primaryKey(),
@@ -232,7 +234,7 @@ export const mcpAudit = sqliteTable(
  * session creation; this table is the admin-facing queue and the second,
  * server-side check in the session hook.
  */
-export const userApproval = sqliteTable(
+export const userApproval = pgTable(
   "user_approval",
   {
     userId: text("user_id").primaryKey(),
@@ -248,7 +250,7 @@ export const userApproval = sqliteTable(
 );
 
 /** Durable brute-force state shared by every isolate. */
-export const rateLimits = sqliteTable(
+export const rateLimits = pgTable(
   "rate_limits",
   {
     key: text("key").primaryKey(),
@@ -264,7 +266,7 @@ export const rateLimits = sqliteTable(
   (table) => [index("rate_limits_blocked_idx").on(table.blockedUntil)],
 );
 
-export const adminAudit = sqliteTable(
+export const adminAudit = pgTable(
   "admin_audit",
   {
     id: text("id").primaryKey(),

@@ -1,8 +1,8 @@
-import { applyD1Migrations, env, SELF } from "cloudflare:test";
+import { applyMigrations, SELF } from "./harness";
 import { beforeAll, describe, expect, it } from "vitest";
 
 beforeAll(async () => {
-  await applyD1Migrations(env.DB, env.TEST_MIGRATIONS);
+  await applyMigrations();
 });
 
 describe("foundation", () => {

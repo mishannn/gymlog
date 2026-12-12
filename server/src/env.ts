@@ -1,3 +1,5 @@
+import type { GymlogDb } from "./db";
+
 /**
  * Worker configuration.
  *
@@ -7,7 +9,13 @@
  * `.dev.vars` and the test bindings.
  */
 export interface Env {
-  DB: D1Database;
+  /** Neon connection string (prefer the pooled `-pooler` host in the Worker). */
+  DATABASE_URL: string;
+  /**
+   * Test-only injected client. In the Worker the middleware fills this from
+   * `DATABASE_URL` once per isolate; services can then keep using `env.DB`.
+   */
+  DB?: GymlogDb;
   BETTER_AUTH_URL: string;
   APP_ORIGIN: string;
   /** Public URL of the SPA. When unset, APP_ORIGIN is used as a fallback. */
@@ -16,7 +24,7 @@ export interface Env {
   ADMIN_BOOTSTRAP_TOKEN: string;
 }
 
-/** Everything Better Auth needs; scripts and tests can build this without D1. */
+/** Everything Better Auth needs; scripts and tests can build this without a database. */
 export type AuthEnv = Pick<Env, "BETTER_AUTH_URL" | "APP_ORIGIN" | "BETTER_AUTH_SECRET">;
 
 export type AdminUser = {
@@ -34,7 +42,8 @@ export type AccountUser = {
 };
 
 export type AppBindings = {
-  Bindings: Env;
+  /** The database middleware always fills `DB` before a route runs. */
+  Bindings: Env & { DB: GymlogDb };
   Variables: {
     adminUser?: AdminUser;
     accountUser?: AccountUser;

@@ -5,8 +5,10 @@ import { APIError } from "better-auth/api";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { admin, jwt } from "better-auth/plugins";
 import type { BetterAuthOptions } from "better-auth/types";
-import { createDb } from "./db";
+import { eq } from "drizzle-orm";
+import { createDb, type GymlogDb } from "./db";
 import * as authSchema from "./db/auth-schema";
+import { userApproval } from "./db/schema";
 import { apiResource, baseUrl, mcpResource, type AuthEnv, type Env } from "./env";
 import { PENDING_APPROVAL_REASON } from "./lib/approval";
 import { fetchClientMetadataResource } from "./oauth-network";
@@ -32,7 +34,7 @@ const isLoopbackHttpUrl = (url: URL) =>
   url.protocol === "http:" &&
   (url.hostname === "localhost" || url.hostname === "127.0.0.1" || url.hostname === "[::1]");
 
-export function buildAuthOptions(env: AuthEnv, db?: D1Database) {
+export function buildAuthOptions(env: AuthEnv, db?: GymlogDb) {
   const base = baseUrl(env);
   return {
     baseURL: base,
@@ -70,10 +72,12 @@ export function buildAuthOptions(env: AuthEnv, db?: D1Database) {
             session: {
               create: {
                 before: async (session: { userId: string }) => {
-                  const approval = await db
-                    .prepare("SELECT status FROM user_approval WHERE user_id = ?")
-                    .bind(session.userId)
-                    .first<{ status: string }>();
+                  const rows = await db
+                    .select({ status: userApproval.status })
+                    .from(userApproval)
+                    .where(eq(userApproval.userId, session.userId))
+                    .limit(1);
+                  const approval = rows[0];
                   if (approval && approval.status !== "approved") {
                     throw APIError.from("FORBIDDEN", {
                       code: "ACCOUNT_PENDING_APPROVAL",
@@ -86,7 +90,7 @@ export function buildAuthOptions(env: AuthEnv, db?: D1Database) {
           }
         : {}),
     },
-    // The built-in limiter is isolate memory in Workers; the D1 limiter in
+    // The built-in limiter is isolate memory in Workers; the database limiter in
     // `services/rate-limit.ts` supplies the durable, escalating lockout.
     // The generous sign-in rule overrides Better Auth's 3/10s default so the
     // durable policy below is the one users actually see.
@@ -155,30 +159,30 @@ export function buildAuthOptions(env: AuthEnv, db?: D1Database) {
   } satisfies BetterAuthOptions;
 }
 
-export function createAuth(env: Env) {
-  const db = createDb(env.DB);
+export function createAuth(env: Env, db = createDb(env.DB ?? env.DATABASE_URL)) {
   return betterAuth({
-    ...buildAuthOptions(env, env.DB),
+    ...buildAuthOptions(env, db),
     database: drizzleAdapter(db, {
-      provider: "sqlite",
+      provider: "pg",
       schema: authSchema,
     }),
   });
 }
 
-const instances = new WeakMap<D1Database, Map<string, GymlogAuth>>();
+const instances = new Map<GymlogDb, Map<string, GymlogAuth>>();
 
-/** One Better Auth instance per isolate and configuration. */
+/** One Better Auth instance per isolate, database client and configuration. */
 export function getAuth(env: Env) {
+  const db = createDb(env.DB ?? env.DATABASE_URL);
   const key = [baseUrl(env), env.APP_ORIGIN, env.BETTER_AUTH_SECRET].join("|");
-  let byKey = instances.get(env.DB);
+  let byKey = instances.get(db);
   if (!byKey) {
     byKey = new Map();
-    instances.set(env.DB, byKey);
+    instances.set(db, byKey);
   }
   const existing = byKey.get(key);
   if (existing) return existing;
-  const auth = createAuth(env);
+  const auth = createAuth(env, db);
   byKey.set(key, auth);
   return auth;
 }

@@ -1,5 +1,5 @@
-import { applyD1Migrations, env, SELF } from "cloudflare:test";
-import { and, eq, like } from "drizzle-orm";
+import { applyMigrations, env, SELF } from "./harness";
+import { and, count, eq, like } from "drizzle-orm";
 import { beforeAll, describe, expect, it } from "vitest";
 import { createDb } from "../src/db";
 import {
@@ -17,6 +17,7 @@ import {
   idempotencyKeys,
   mcpAudit,
   pendingActions,
+  rateLimits,
   sets,
   userApproval,
   userProfiles,
@@ -453,7 +454,7 @@ async function expectOwnedDataDeleted(
 }
 
 beforeAll(async () => {
-  await applyD1Migrations(env.DB, env.TEST_MIGRATIONS);
+  await applyMigrations();
   const db = createDb(env.DB);
   await seedReference(db, KNOWN_TARGETS);
   await seedDataset(db, dataset);
@@ -1134,12 +1135,11 @@ describe("registration approval and admin hardening", () => {
     expect((await failed("a@example.com", "wrong-1")).status).toBe(401);
     expect((await failed("a@example.com", "wrong-2")).status).toBe(401);
     expect((await failed("a@example.com", "password12345")).status).toBe(200);
-    const state = await env.DB.prepare(
-      "SELECT COUNT(*) AS n FROM rate_limits WHERE key = ?",
-    )
-      .bind(`login:ip:${resetIp}`)
-      .first<{ n: number }>();
-    expect(Number(state?.n ?? 0)).toBe(0);
+    const state = await env.DB
+      .select({ n: count() })
+      .from(rateLimits)
+      .where(eq(rateLimits.key, `login:ip:${resetIp}`));
+    expect(Number(state[0]?.n ?? 0)).toBe(0);
   });
 
   it("rate-limits repeated registration attempts", async () => {
@@ -2074,9 +2074,10 @@ describe("negative MCP cases", () => {
       workout_id: loggedWorkoutId,
     });
     expect(preview.requires_confirmation).toBe(true);
-    await env.DB.prepare("UPDATE pending_actions SET expires_at = ? WHERE id = ?")
-      .bind(Date.now() - 1000, preview.confirm_token)
-      .run();
+    await env.DB
+      .update(pendingActions)
+      .set({ expiresAt: Date.now() - 1000 })
+      .where(eq(pendingActions.id, preview.confirm_token));
     const result = await tool(userAToken, "delete_workout", {
       request_id: "delete-expired-1",
       workout_id: loggedWorkoutId,

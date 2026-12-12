@@ -11,8 +11,9 @@ export function requireRequestId(requestId: unknown): string {
 }
 
 /**
- * Serializes a write tool by (user_id, request_id). D1 has no interactive
- * transactions, so the unique primary key plus ON CONFLICT is our lock: the
+ * Serializes a write tool by (user_id, request_id). The HTTP database drivers
+ * have no interactive transactions, so the unique primary key plus ON CONFLICT
+ * is our lock: the
  * first writer stores the response, later callers replay it with
  * `duplicate: true`.
  */

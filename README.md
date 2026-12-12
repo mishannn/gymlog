@@ -20,7 +20,7 @@ The server is optional. Without it, Gymlog works as a local diary. If you need s
 - **CSV import and export.** Export the full history and import from another app: column mapping, exercise search with previews, and a review step before adding.
 - **Custom exercises.** Add a personal exercise or hide an unwanted one from the dataset.
 - **Demo history.** Settings can enable 8 workouts over 4 weeks so you can explore statistics and charts right away.
-- **Sync and MCP.** OAuth sign-in, a copy of workouts in Cloudflare D1, and access to the same diary from Claude/ChatGPT through MCP.
+- **Sync and MCP.** OAuth sign-in, a copy of workouts in Neon PostgreSQL, and access to the same diary from Claude/ChatGPT through MCP.
 - **Account & security.** A server-rendered `/account` page for the profile, password change and permanent account deletion, linked from Settings when sync is signed in. Password changes revoke OAuth grants; deleting the last active administrator needs an explicit warning confirmation. The server cannot erase the local copy in the browser — use **Settings → Reset**.
 - **Languages, themes and mobile UI.** English and Russian UI. By default the app follows the system language and falls back to English; a manual choice is saved in the browser. Light, dark and system themes; bottom navigation on phones, a sidebar on desktop; large controls made for use at the gym.
 
@@ -139,7 +139,7 @@ npm run build
 
 ### Server
 
-The backend lives in `server/`: Cloudflare Workers, D1, Hono, Drizzle ORM, Better Auth and the MCP SDK. You need Node.js 22+, a Cloudflare account and Wrangler (installed with the dependencies in `server/`).
+The backend lives in `server/`: Cloudflare Workers, Neon PostgreSQL, Hono, Drizzle ORM, Better Auth and the MCP SDK. You need Node.js 22+, a Neon database, a Cloudflare account and Wrangler (installed with the dependencies in `server/`).
 
 Local run:
 
@@ -147,35 +147,39 @@ Local run:
 cd server
 npm install
 cp .dev.vars.example .dev.vars
-# set BETTER_AUTH_SECRET and ADMIN_BOOTSTRAP_TOKEN
-npm exec wrangler d1 migrations apply gymlog --local
+# set auth secrets and both Neon connection strings
+npm run db:migrate
 npm run seed
 npm run dev
 ```
+
+`DATABASE_URL` is the pooled Neon URL used by the Worker; `DATABASE_URL_UNPOOLED` is the direct URL used by migrations and seeding. Tests use in-memory PGlite and need no Neon database.
 
 The Worker starts at `http://localhost:8787`, MCP at `/mcp`, the sync API at `/api`. `.dev.vars.example` also contains local `BETTER_AUTH_URL=http://localhost:8787`, `APP_ORIGIN=http://localhost:5173` and `APP_HOME_URL=http://localhost:5173/`. The MCP and sync resources are derived from `BETTER_AUTH_URL`. The Worker root always serves the API home page with an **Open Gymlog** link; a successful form sign-in without an OAuth query or `next` goes to `/account`. `APP_HOME_URL` is used for links only.
 
 For production:
 
-1. Create a D1 database and set its `database_id` in `server/wrangler.jsonc` (the name `gymlog` and `migrations_dir` are there too).
+1. Create a Neon project and database. Copy the pooled connection string (`-pooler` host) and the direct connection string.
 2. Set `BETTER_AUTH_URL` (the public URL of the Worker), `APP_ORIGIN` (the UI origin) and `APP_HOME_URL` (the public URL of the app, including its path, e.g. `https://mishannn.github.io/gymlog/`) in `server/wrangler.jsonc`. `APP_ORIGIN` is used for CORS and Better Auth trusted origins; `APP_HOME_URL` supplies **Open Gymlog** links. The Worker root always serves the API home page, and form sign-in without OAuth/`next` goes to `/account`.
-3. Store the Worker secrets:
+3. Put both Neon URLs in `server/.dev.vars` and store the runtime secrets:
    ```bash
    cd server
    npx wrangler secret put BETTER_AUTH_SECRET
    npx wrangler secret put ADMIN_BOOTSTRAP_TOKEN
+   npx wrangler secret put DATABASE_URL        # pooled Neon URL
    ```
 4. Apply migrations and deploy:
    ```bash
-   npm run db:migrate:remote
+   npm run db:migrate
    npx wrangler deploy
    ```
-5. Create the first administrator with the bootstrap token, then create OAuth clients. Public registration is handled by the Worker: a new account is created as **pending**, an administrator approves it in the web panel, and only then can the user sign in or obtain an OAuth token. The admin panel is at `<BETTER_AUTH_URL>/admin/panel` (`/admin` redirects there). A client is created with `POST /admin/oauth-clients` using the `clientId`, `name` and `redirectUris` fields; the SPA client is public and uses PKCE. Ready-made clients `gymlog-spa` and `gymlog-agent` live in `server/provision/clients.sql` (the file targets the production database and is applied with `--remote`).
-
+5. Provision OAuth clients and, when needed, the exercise catalog:
    ```bash
-   npx wrangler d1 execute gymlog --remote --file=provision/clients.sql
+   npm run provision:clients
+   npm run seed
    ```
-6. Re-upload the exercise catalog when needed: `npm run seed:remote` or GitHub Actions → "Deploy API to Cloudflare" → `seed=true`.
+6. Create the first administrator with the bootstrap token. Public registration is handled by the Worker: a new account is created as **pending**, an administrator approves it in the web panel, and only then can the user sign in or obtain an OAuth token. The admin panel is at `<BETTER_AUTH_URL>/admin/panel` (`/admin` redirects there). A client is created with `POST /admin/oauth-clients` using the `clientId`, `name` and `redirectUris` fields; the SPA client is public and uses PKCE. Ready-made clients `gymlog-spa` and `gymlog-agent` live in `server/scripts/provision-clients.ts`.
+7. Re-upload the exercise catalog when needed: `npm run seed` or GitHub Actions → "Deploy API to Cloudflare" → `seed=true`.
 
 ### Accounts, admin panel and languages
 
@@ -186,9 +190,9 @@ For production:
 - **Admin panel.** `/admin/panel` is server-rendered and available only to `role=admin`. Sign in at `<BETTER_AUTH_URL>/sign-in?next=/admin/panel`, or open `/admin/panel`, which redirects there. It has a dashboard with counters and the registration queue, user search and statuses (pending/active/rejected/banned/admin), approve/reject, ban/unban and role changes (the last active admin and your own account are protected), permanent deletion behind an exact-email confirmation (self-deletion and the last active admin are refused; the same cleanup as `/account` runs and `user.delete` is audited), workout search by email/date/id, exercise and set details, soft-delete/restore, and an audit log. Sign-out is a CSRF-protected form.
 - **JSON admin API.** `/admin/users`, `/admin/oauth-clients` and `/admin/seed-exercises` remain available. Because they use the Better Auth session cookie, every unsafe request also needs a CSRF token: `GET /admin/csrf` returns `{ "token": ... }` and sets the matching cookie, then send it as `X-CSRF-Token`. Bearer APIs (`/api/sync`, `/mcp`) do not use cookies and keep their existing CORS/token model without CSRF tokens.
 - **Languages.** Sign-in, registration, consent, account and admin pages are available in English and Russian. The SPA passes its current `lang=ru|en` into the OAuth authorize request; the Worker picks an explicit `lang` (query/form), then the saved cookie, then `Accept-Language` (Russian if it wins by quality, otherwise English), and persists the choice in a cookie. `<html lang>` follows the page language.
-- **Protection.** D1-backed rate limiting covers `/sign-in`, `/register`, `/api/auth/sign-in/*`, `/api/auth/sign-up/*`, `/api/auth/oauth2/token`, `/api/auth/spa/refresh`, `/api/auth/spa/exchange`, `/admin/bootstrap` and the password-change/deletion actions on `/account` (by user id and IP): 5 attempts/failures per 15 minutes, 10 per hour and 20 per day per IP (login also by an HMAC of the email), escalating to 15 minutes, 1 hour and 24 hours with `Retry-After`. Successful login clears the keys. SSR and cookie-admin forms use double-submit CSRF, all pages send CSP, frame, nosniff, referrer, permissions, no-store and HTTPS-only HSTS headers, account/admin pages are `noindex`, cookies are HttpOnly/SameSite=Lax/Secure on HTTPS, and admin/registration/account actions are audited without passwords or tokens.
+- **Protection.** Neon-backed rate limiting covers `/sign-in`, `/register`, `/api/auth/sign-in/*`, `/api/auth/sign-up/*`, `/api/auth/oauth2/token`, `/api/auth/spa/refresh`, `/api/auth/spa/exchange`, `/admin/bootstrap` and the password-change/deletion actions on `/account` (by user id and IP): 5 attempts/failures per 15 minutes, 10 per hour and 20 per day per IP (login also by an HMAC of the email), escalating to 15 minutes, 1 hour and 24 hours with `Retry-After`. Successful login clears the keys. SSR and cookie-admin forms use double-submit CSRF, all pages send CSP, frame, nosniff, referrer, permissions, no-store and HTTPS-only HSTS headers, account/admin pages are `noindex`, cookies are HttpOnly/SameSite=Lax/Secure on HTTPS, and admin/registration/account actions are audited without passwords or tokens.
 
-Deployment can be automated. The `.github/workflows/deploy-api.yml` workflow runs on a push to `main` with changes under `server/`, and performs typecheck, tests, D1 migrations, OAuth client provisioning and `wrangler deploy`. It needs the `CLOUDFLARE_API_TOKEN` secret and the `CLOUDFLARE_ACCOUNT_ID` variable.
+Deployment can be automated. The `.github/workflows/deploy-api.yml` workflow runs on a push to `main` with changes under `server/`, and performs typecheck, tests, Neon migrations, OAuth client provisioning and `wrangler deploy`. It needs the `CLOUDFLARE_API_TOKEN`, `DATABASE_URL` and `DATABASE_URL_UNPOOLED` secrets plus the `CLOUDFLARE_ACCOUNT_ID` variable.
 
 The MCP URL of your own server: `<BETTER_AUTH_URL>/mcp`, for example `https://gymlog-api.bxedi.workers.dev/mcp`.
 

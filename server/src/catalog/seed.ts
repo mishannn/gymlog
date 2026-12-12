@@ -1,5 +1,5 @@
 import { and, eq, inArray, sql } from "drizzle-orm";
-import type { GymlogDb } from "../db";
+import { runAtomic, type GymlogDb } from "../db";
 import {
   exerciseAliases,
   exerciseCategories,
@@ -207,76 +207,79 @@ export async function seedDataset(db: GymlogDb, dataset: DatasetExercise[]): Pro
     });
 
     const ids = rows.map((row) => row.id);
-    const statements: unknown[] = [
-      db
-        .delete(exerciseAliases)
-        .where(and(inArray(exerciseAliases.exerciseId, ids), eq(exerciseAliases.source, "dataset"))),
-      db.delete(exerciseSecondaryMuscleGroups).where(inArray(exerciseSecondaryMuscleGroups.exerciseId, ids)),
-    ];
+    // One transaction per 25 exercises. The callback is rebuilt for the
+    // transaction handle because PGlite and Neon bind queries differently.
+    await runAtomic(db, (tx) => {
+      const statements: Array<PromiseLike<unknown>> = [
+        tx
+          .delete(exerciseAliases)
+          .where(and(inArray(exerciseAliases.exerciseId, ids), eq(exerciseAliases.source, "dataset"))),
+        tx
+          .delete(exerciseSecondaryMuscleGroups)
+          .where(inArray(exerciseSecondaryMuscleGroups.exerciseId, ids)),
+      ];
 
-    for (const row of rows) {
-      const { aliasRu, secondaryGroups, ...values } = row;
-      statements.push(
-        db
-          .insert(exercises)
-          .values(values)
-          .onConflictDoUpdate({
-            target: exercises.id,
-            set: {
-              datasetId: sql`excluded.dataset_id`,
-              nameEn: sql`excluded.name_en`,
-              nameRu: sql`excluded.name_ru`,
-              searchText: sql`excluded.search_text`,
-              primaryMuscleGroupId: sql`excluded.primary_muscle_group_id`,
-              equipmentId: sql`excluded.equipment_id`,
-              categoryId: sql`excluded.category_id`,
-              targetId: sql`excluded.target_id`,
-              instructionsRu: sql`excluded.instructions_ru`,
-              mediaUrl: sql`excluded.media_url`,
-              attribution: sql`excluded.attribution`,
-              isCustom: sql`excluded.is_custom`,
-              isActive: sql`excluded.is_active`,
-              updatedAt: sql`excluded.updated_at`,
-            },
-          }),
-      );
-      if (aliasRu) {
-        aliases += 1;
+      for (const row of rows) {
+        const { aliasRu, secondaryGroups, ...values } = row;
         statements.push(
-          db
-            .insert(exerciseAliases)
-            .values({
-              id: `dsa-${row.datasetId}-ru`,
-              exerciseId: row.id,
-              alias: aliasRu,
-              normalizedAlias: normalizeText(aliasRu),
-              locale: "ru",
-              userId: null,
-              source: "dataset",
-            })
-            .onConflictDoNothing(),
+          tx
+            .insert(exercises)
+            .values(values)
+            .onConflictDoUpdate({
+              target: exercises.id,
+              set: {
+                datasetId: sql`excluded.dataset_id`,
+                nameEn: sql`excluded.name_en`,
+                nameRu: sql`excluded.name_ru`,
+                searchText: sql`excluded.search_text`,
+                primaryMuscleGroupId: sql`excluded.primary_muscle_group_id`,
+                equipmentId: sql`excluded.equipment_id`,
+                categoryId: sql`excluded.category_id`,
+                targetId: sql`excluded.target_id`,
+                instructionsRu: sql`excluded.instructions_ru`,
+                mediaUrl: sql`excluded.media_url`,
+                attribution: sql`excluded.attribution`,
+                isCustom: sql`excluded.is_custom`,
+                isActive: sql`excluded.is_active`,
+                updatedAt: sql`excluded.updated_at`,
+              },
+            }),
         );
-      }
-      if (secondaryGroups.length) {
-        secondary += secondaryGroups.length;
-        statements.push(
-          db
-            .insert(exerciseSecondaryMuscleGroups)
-            .values(
-              secondaryGroups.map((groupId, index) => ({
+        if (aliasRu) {
+          aliases += 1;
+          statements.push(
+            tx
+              .insert(exerciseAliases)
+              .values({
+                id: `dsa-${row.datasetId}-ru`,
                 exerciseId: row.id,
-                muscleGroupId: groupId,
-                position: index + 1,
-              })),
-            )
-            .onConflictDoNothing(),
-        );
+                alias: aliasRu,
+                normalizedAlias: normalizeText(aliasRu),
+                locale: "ru",
+                userId: null,
+                source: "dataset",
+              })
+              .onConflictDoNothing(),
+          );
+        }
+        if (secondaryGroups.length) {
+          secondary += secondaryGroups.length;
+          statements.push(
+            tx
+              .insert(exerciseSecondaryMuscleGroups)
+              .values(
+                secondaryGroups.map((groupId, index) => ({
+                  exerciseId: row.id,
+                  muscleGroupId: groupId,
+                  position: index + 1,
+                })),
+              )
+              .onConflictDoNothing(),
+          );
+        }
       }
-    }
-
-    // D1 allows at most 100 bound variables per statement and 100 statements
-    // per batch. A 25-exercise batch stays well inside both limits.
-    await db.batch(statements as never);
+      return statements;
+    });
   }
 
   return { exercises: dataset.length, aliases, secondary, chunks };

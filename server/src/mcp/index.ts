@@ -2,7 +2,7 @@ import { requireMcpAuth } from "@better-auth/mcp";
 import { createInsufficientScopeError } from "better-auth/oauth2";
 import { createMcpHandler, McpServer } from "@modelcontextprotocol/server";
 import { MCP_SCOPES, SCOPES, type GymlogAuth } from "../auth";
-import { mcpResource, type Env } from "../env";
+import { mcpResource, type AppBindings } from "../env";
 import { createDb } from "../db";
 import { registerGymlogTools, type ToolContext } from "./tools";
 
@@ -40,7 +40,7 @@ async function requiredScopeForRequest(request: Request): Promise<string | null>
   return needsRead ? SCOPES.read : null;
 }
 
-export function createMcpRoute(auth: GymlogAuth, env: Env) {
+export function createMcpRoute(auth: GymlogAuth, env: AppBindings["Bindings"]) {
   const handler = createMcpHandler(
     (requestContext) => {
       const authInfo = requestContext.authInfo;
@@ -103,7 +103,7 @@ export function createMcpRoute(auth: GymlogAuth, env: Env) {
 const routes = new WeakMap<GymlogAuth, ReturnType<typeof createMcpRoute>>();
 
 /** The MCP handler is expensive to build; one per auth instance is enough. */
-export function getMcpRoute(auth: GymlogAuth, env: Env) {
+export function getMcpRoute(auth: GymlogAuth, env: AppBindings["Bindings"]) {
   let route = routes.get(auth);
   if (!route) {
     route = createMcpRoute(auth, env);

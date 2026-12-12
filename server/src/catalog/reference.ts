@@ -557,7 +557,7 @@ export function resolveExerciseMuscleGroup(
   }
 
   // The dataset has 28 cardio rows (category `cardio`) for which the SPA
-  // resolver returns undefined. The D1 column is NOT NULL and the app keeps
+  // resolver returns undefined. The database column is NOT NULL and the app keeps
   // exactly 11 groups, so these rows fall back to `core` (whole-body work) and
   // remain searchable; this is the only deliberate deviation from the port.
   return CATEGORY_FALLBACK[category] ?? groupFromName(exercise) ?? "core";

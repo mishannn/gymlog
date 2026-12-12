@@ -1,4 +1,4 @@
-/** Splits rows so a multi-row INSERT stays below D1's 100 bound variables. */
+/** Splits rows so a multi-row INSERT stays below the driver's parameter limit. */
 export function chunk<T>(items: readonly T[], size: number): T[][] {
   const result: T[][] = [];
   for (let index = 0; index < items.length; index += size) {

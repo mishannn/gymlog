@@ -1,18 +1,18 @@
 /**
- * Better Auth tables for D1.
+ * Better Auth tables for PostgreSQL.
  *
- * Mirrors the official Better Auth schema description. The standalone
- * `@better-auth/cli` is not published for Better Auth 1.7.x, so the SQL in
- * `migrations/0001_better_auth.sql` is produced by `scripts/generate-auth.ts`
- * from `getAuthTables()`. This Drizzle file is kept in sync with that output;
- * update both after changing Better Auth plugins.
+ * Mirrors the official Better Auth schema description. Drizzle is the source
+ * of truth: `npm run db:generate` produces the SQL migrations for every table
+ * in `src/db`, including these. Update this file after changing Better Auth
+ * plugins and regenerate the migration.
  */
-import { index, integer, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
+import { boolean, index, integer, jsonb, pgTable, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
 
-const date = (name: string) => integer(name, { mode: "timestamp_ms" });
-const bool = (name: string) => integer(name, { mode: "boolean" });
+const date = (name: string) => timestamp(name, { withTimezone: true, mode: "date" });
+const bool = (name: string) => boolean(name);
+const json = <T>(name: string) => jsonb(name).$type<T>();
 
-export const user = sqliteTable("user", {
+export const user = pgTable("user", {
   id: text("id").primaryKey(),
   name: text("name").notNull(),
   email: text("email").notNull().unique(),
@@ -26,7 +26,7 @@ export const user = sqliteTable("user", {
   banExpires: date("banExpires"),
 });
 
-export const session = sqliteTable(
+export const session = pgTable(
   "session",
   {
     id: text("id").primaryKey(),
@@ -44,7 +44,7 @@ export const session = sqliteTable(
   (table) => [index("session_userId_idx").on(table.userId)],
 );
 
-export const account = sqliteTable(
+export const account = pgTable(
   "account",
   {
     id: text("id").primaryKey(),
@@ -66,7 +66,7 @@ export const account = sqliteTable(
   (table) => [index("account_userId_idx").on(table.userId)],
 );
 
-export const verification = sqliteTable(
+export const verification = pgTable(
   "verification",
   {
     id: text("id").primaryKey(),
@@ -79,7 +79,7 @@ export const verification = sqliteTable(
   (table) => [index("verification_identifier_idx").on(table.identifier)],
 );
 
-export const jwks = sqliteTable("jwks", {
+export const jwks = pgTable("jwks", {
   id: text("id").primaryKey(),
   publicKey: text("publicKey").notNull(),
   privateKey: text("privateKey").notNull(),
@@ -89,7 +89,7 @@ export const jwks = sqliteTable("jwks", {
   crv: text("crv"),
 });
 
-export const oauthClient = sqliteTable(
+export const oauthClient = pgTable(
   "oauthClient",
   {
     id: text("id").primaryKey(),
@@ -100,39 +100,39 @@ export const oauthClient = sqliteTable(
     skipConsent: bool("skipConsent"),
     enableEndSession: bool("enableEndSession"),
     subjectType: text("subjectType"),
-    scopes: text("scopes", { mode: "json" }).$type<string[]>(),
-    clientCredentialsScopes: text("clientCredentialsScopes", { mode: "json" }).$type<string[]>(),
+    scopes: json<string[]>("scopes"),
+    clientCredentialsScopes: json<string[]>("clientCredentialsScopes"),
     userId: text("userId").references(() => user.id, { onDelete: "set null" }),
     createdAt: date("createdAt"),
     updatedAt: date("updatedAt"),
     name: text("name"),
     uri: text("uri"),
     icon: text("icon"),
-    contacts: text("contacts", { mode: "json" }).$type<string[]>(),
+    contacts: json<string[]>("contacts"),
     tos: text("tos"),
     policy: text("policy"),
     softwareId: text("softwareId"),
     softwareVersion: text("softwareVersion"),
     softwareStatement: text("softwareStatement"),
-    redirectUris: text("redirectUris", { mode: "json" }).$type<string[]>().notNull(),
-    postLogoutRedirectUris: text("postLogoutRedirectUris", { mode: "json" }).$type<string[]>(),
+    redirectUris: json<string[]>("redirectUris").notNull(),
+    postLogoutRedirectUris: json<string[]>("postLogoutRedirectUris"),
     backchannelLogoutUri: text("backchannelLogoutUri"),
     backchannelLogoutSessionRequired: bool("backchannelLogoutSessionRequired"),
     tokenEndpointAuthMethod: text("tokenEndpointAuthMethod"),
     applicationType: text("applicationType"),
-    jwks: text("jwks", { mode: "json" }).$type<Record<string, unknown>>(),
+    jwks: json<Record<string, unknown>>("jwks"),
     jwksUri: text("jwksUri"),
-    grantTypes: text("grantTypes", { mode: "json" }).$type<string[]>(),
-    responseTypes: text("responseTypes", { mode: "json" }).$type<string[]>(),
+    grantTypes: json<string[]>("grantTypes"),
+    responseTypes: json<string[]>("responseTypes"),
     requirePKCE: bool("requirePKCE"),
     dpopBoundAccessTokens: bool("dpopBoundAccessTokens"),
     referenceId: text("referenceId"),
-    metadata: text("metadata", { mode: "json" }).$type<Record<string, unknown>>(),
+    metadata: json<Record<string, unknown>>("metadata"),
   },
   (table) => [index("oauthClient_userId_idx").on(table.userId)],
 );
 
-export const oauthResource = sqliteTable("oauthResource", {
+export const oauthResource = pgTable("oauthResource", {
   id: text("id").primaryKey(),
   identifier: text("identifier").notNull().unique(),
   name: text("name").notNull(),
@@ -140,17 +140,17 @@ export const oauthResource = sqliteTable("oauthResource", {
   refreshTokenTtl: integer("refreshTokenTtl"),
   signingAlgorithm: text("signingAlgorithm"),
   signingKeyId: text("signingKeyId"),
-  allowedScopes: text("allowedScopes", { mode: "json" }).$type<string[]>(),
-  customClaims: text("customClaims", { mode: "json" }).$type<Record<string, unknown>>(),
+  allowedScopes: json<string[]>("allowedScopes"),
+  customClaims: json<Record<string, unknown>>("customClaims"),
   dpopBoundAccessTokensRequired: bool("dpopBoundAccessTokensRequired"),
   disabled: bool("disabled").default(false),
   createdAt: date("createdAt"),
   updatedAt: date("updatedAt"),
   policyVersion: integer("policyVersion"),
-  metadata: text("metadata", { mode: "json" }).$type<Record<string, unknown>>(),
+  metadata: json<Record<string, unknown>>("metadata"),
 });
 
-export const oauthClientResource = sqliteTable(
+export const oauthClientResource = pgTable(
   "oauthClientResource",
   {
     id: text("id").primaryKey(),
@@ -160,7 +160,7 @@ export const oauthClientResource = sqliteTable(
     resourceId: text("resourceId")
       .notNull()
       .references(() => oauthResource.identifier, { onDelete: "cascade" }),
-    metadata: text("metadata", { mode: "json" }).$type<Record<string, unknown>>(),
+    metadata: json<Record<string, unknown>>("metadata"),
     createdAt: date("createdAt"),
   },
   (table) => [
@@ -168,7 +168,7 @@ export const oauthClientResource = sqliteTable(
   ],
 );
 
-export const oauthRefreshToken = sqliteTable("oauthRefreshToken", {
+export const oauthRefreshToken = pgTable("oauthRefreshToken", {
   id: text("id").primaryKey(),
   token: text("token").notNull().unique(),
   clientId: text("clientId")
@@ -180,8 +180,8 @@ export const oauthRefreshToken = sqliteTable("oauthRefreshToken", {
     .references(() => user.id, { onDelete: "cascade" }),
   referenceId: text("referenceId"),
   authorizationCodeId: text("authorizationCodeId"),
-  resources: text("resources", { mode: "json" }).$type<string[]>(),
-  requestedUserInfoClaims: text("requestedUserInfoClaims", { mode: "json" }).$type<string[]>(),
+  resources: json<string[]>("resources"),
+  requestedUserInfoClaims: json<string[]>("requestedUserInfoClaims"),
   expiresAt: date("expiresAt"),
   createdAt: date("createdAt"),
   revoked: date("revoked"),
@@ -189,11 +189,11 @@ export const oauthRefreshToken = sqliteTable("oauthRefreshToken", {
   rotationReplayResponse: text("rotationReplayResponse"),
   rotationReplayExpiresAt: date("rotationReplayExpiresAt"),
   authTime: date("authTime"),
-  confirmation: text("confirmation", { mode: "json" }).$type<Record<string, unknown>>(),
-  scopes: text("scopes", { mode: "json" }).$type<string[]>().notNull(),
+  confirmation: json<Record<string, unknown>>("confirmation"),
+  scopes: json<string[]>("scopes").notNull(),
 });
 
-export const oauthAccessToken = sqliteTable("oauthAccessToken", {
+export const oauthAccessToken = pgTable("oauthAccessToken", {
   id: text("id").primaryKey(),
   token: text("token").unique(),
   clientId: text("clientId")
@@ -203,17 +203,17 @@ export const oauthAccessToken = sqliteTable("oauthAccessToken", {
   userId: text("userId").references(() => user.id, { onDelete: "cascade" }),
   referenceId: text("referenceId"),
   authorizationCodeId: text("authorizationCodeId"),
-  resources: text("resources", { mode: "json" }).$type<string[]>(),
-  requestedUserInfoClaims: text("requestedUserInfoClaims", { mode: "json" }).$type<string[]>(),
+  resources: json<string[]>("resources"),
+  requestedUserInfoClaims: json<string[]>("requestedUserInfoClaims"),
   refreshId: text("refreshId").references(() => oauthRefreshToken.id, { onDelete: "set null" }),
   expiresAt: date("expiresAt"),
   createdAt: date("createdAt"),
   revoked: date("revoked"),
-  confirmation: text("confirmation", { mode: "json" }).$type<Record<string, unknown>>(),
-  scopes: text("scopes", { mode: "json" }).$type<string[]>().notNull(),
+  confirmation: json<Record<string, unknown>>("confirmation"),
+  scopes: json<string[]>("scopes").notNull(),
 });
 
-export const oauthConsent = sqliteTable(
+export const oauthConsent = pgTable(
   "oauthConsent",
   {
     id: text("id").primaryKey(),
@@ -222,9 +222,9 @@ export const oauthConsent = sqliteTable(
       .references(() => oauthClient.clientId, { onDelete: "cascade" }),
     userId: text("userId").references(() => user.id, { onDelete: "cascade" }),
     referenceId: text("referenceId"),
-    resources: text("resources", { mode: "json" }).$type<string[]>(),
-    requestedUserInfoClaims: text("requestedUserInfoClaims", { mode: "json" }).$type<string[]>(),
-    scopes: text("scopes", { mode: "json" }).$type<string[]>().notNull(),
+    resources: json<string[]>("resources"),
+    requestedUserInfoClaims: json<string[]>("requestedUserInfoClaims"),
+    scopes: json<string[]>("scopes").notNull(),
     createdAt: date("createdAt"),
     updatedAt: date("updatedAt"),
   },
@@ -234,7 +234,7 @@ export const oauthConsent = sqliteTable(
   ],
 );
 
-export const oauthClientAssertion = sqliteTable("oauthClientAssertion", {
+export const oauthClientAssertion = pgTable("oauthClientAssertion", {
   id: text("id").primaryKey(),
   expiresAt: date("expiresAt").notNull(),
 });

@@ -31,7 +31,7 @@ export async function createApprovedUser(env: Env, input: NewUserInput, reviewer
   });
   const userId = created.user.id;
   const now = Date.now();
-  const db = createDb(env.DB);
+  const db = createDb(env.DB ?? env.DATABASE_URL);
   await db
     .update(user)
     .set({ banned: false, banReason: null, banExpires: null, updatedAt: new Date(now) })
@@ -54,7 +54,7 @@ export async function createApprovedUser(env: Env, input: NewUserInput, reviewer
 
 /** Approve a registration: the approval row is written before the unban. */
 export async function approveUser(env: Env, userId: string, reviewerId: string) {
-  const db = createDb(env.DB);
+  const db = createDb(env.DB ?? env.DATABASE_URL);
   const now = Date.now();
   await db
     .insert(userApproval)
@@ -76,7 +76,7 @@ export async function approveUser(env: Env, userId: string, reviewerId: string) 
 }
 
 export async function rejectUser(env: Env, userId: string, reviewerId: string, note?: string) {
-  const db = createDb(env.DB);
+  const db = createDb(env.DB ?? env.DATABASE_URL);
   const now = Date.now();
   await db
     .insert(userApproval)

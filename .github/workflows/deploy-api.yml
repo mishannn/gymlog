@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
     inputs:
       seed:
-        description: 'Re-upload the exercise catalog to D1'
+        description: 'Re-upload the exercise catalog to Neon'
         type: boolean
         default: false
 
@@ -29,6 +29,9 @@ jobs:
     env:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+      # Pooled URL for the Worker, direct URL for migrations/seeding.
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      DATABASE_URL_UNPOOLED: ${{ secrets.DATABASE_URL_UNPOOLED }}
     steps:
       - uses: actions/checkout@v7
 
@@ -45,15 +48,18 @@ jobs:
       - run: npm test
 
       # Migrations are idempotent: only new files are applied.
-      - name: Apply D1 migrations
-        run: npx wrangler d1 migrations apply gymlog --remote
+      - name: Apply Neon migrations
+        run: npm run db:migrate
 
       - name: Provision OAuth clients
-        run: npx wrangler d1 execute gymlog --remote --file=provision/clients.sql
+        run: npm run provision:clients
 
       - name: Seed catalog
         if: github.event_name == 'workflow_dispatch' && inputs.seed
-        run: npm run seed:remote
+        run: npm run seed
+
+      - name: Configure Worker database secret
+        run: printf '%s' "$DATABASE_URL" | npx wrangler secret put DATABASE_URL
 
       - name: Deploy Worker
         # The Cloudflare API sometimes returns 503 while uploading a version; three attempts.

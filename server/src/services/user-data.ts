@@ -1,3 +1,27 @@
+import { eq, inArray, sql } from "drizzle-orm";
+import { runAtomic } from "../db";
+import {
+  account,
+  oauthAccessToken,
+  oauthConsent,
+  oauthRefreshToken,
+  session,
+  user,
+} from "../db/auth-schema";
+import {
+  adminAudit,
+  exerciseAliases,
+  exerciseSecondaryMuscleGroups,
+  exercises,
+  idempotencyKeys,
+  mcpAudit,
+  pendingActions,
+  sets,
+  userApproval,
+  userProfiles,
+  workoutExercises,
+  workouts,
+} from "../db/schema";
 import type { Env } from "../env";
 
 export type UserDeletionAudit = {
@@ -9,13 +33,13 @@ export type UserDeletionAudit = {
 /**
  * Permanently removes an account and every row that belongs to it.
  *
- * D1 runs a batch in one implicit transaction, so a failure leaves both the
- * account and the audit log untouched. Older audit rows that point at the user
- * or were written by the user lose their identifiers and detail first, so an
- * email from `registration.pending` cannot outlive the account. The new
- * deletion audit row never contains the email, password or any token. The
- * user's local browser copy is outside the Worker's reach and has to be cleared
- * in the app (Settings → Reset).
+ * The whole cleanup runs in one database transaction (`runAtomic`): a failure
+ * leaves both the account and the audit log untouched. Older audit rows that
+ * point at the user or were written by the user lose their identifiers and
+ * detail first, so an email from `registration.pending` cannot outlive the
+ * account. The new deletion audit row never contains the email, password or any
+ * token. The user's local browser copy is outside the Worker's reach and has to
+ * be cleared in the app (Settings → Reset).
  */
 export async function deleteUserData(
   env: Pick<Env, "DB">,
@@ -23,66 +47,55 @@ export async function deleteUserData(
   audit: UserDeletionAudit,
 ) {
   const db = env.DB;
+  if (!db) throw new Error("Database is not configured.");
   const now = Date.now();
-  const statements = [
-    db
-      .prepare(
-        "DELETE FROM sets WHERE workout_id IN (SELECT id FROM workouts WHERE user_id = ?)",
-      )
-      .bind(userId),
-    db
-      .prepare(
-        "DELETE FROM workout_exercises WHERE workout_id IN (SELECT id FROM workouts WHERE user_id = ?)",
-      )
-      .bind(userId),
-    db.prepare("DELETE FROM workouts WHERE user_id = ?").bind(userId),
-    db
-      .prepare(
-        "DELETE FROM exercise_aliases WHERE user_id = ? OR exercise_id IN (SELECT id FROM exercises WHERE owner_id = ?)",
-      )
-      .bind(userId, userId),
-    db
-      .prepare(
-        "DELETE FROM exercise_secondary_muscle_groups WHERE exercise_id IN (SELECT id FROM exercises WHERE owner_id = ?)",
-      )
-      .bind(userId),
-    db.prepare("DELETE FROM exercises WHERE owner_id = ?").bind(userId),
-    db.prepare("DELETE FROM user_profiles WHERE user_id = ?").bind(userId),
-    db.prepare("DELETE FROM idempotency_keys WHERE user_id = ?").bind(userId),
-    db.prepare("DELETE FROM pending_actions WHERE user_id = ?").bind(userId),
-    db.prepare("DELETE FROM mcp_audit WHERE user_id = ?").bind(userId),
-    db.prepare("DELETE FROM user_approval WHERE user_id = ?").bind(userId),
-    db.prepare("DELETE FROM oauthAccessToken WHERE userId = ?").bind(userId),
-    db.prepare("DELETE FROM oauthRefreshToken WHERE userId = ?").bind(userId),
-    db.prepare("DELETE FROM oauthConsent WHERE userId = ?").bind(userId),
-    db.prepare("DELETE FROM session WHERE userId = ?").bind(userId),
-    db.prepare("DELETE FROM account WHERE userId = ?").bind(userId),
-    db
-      .prepare(
-        `UPDATE admin_audit
-         SET actor_user_id = NULL,
-             target_id = NULL,
-             detail_json = NULL,
-             ip_address = NULL
-         WHERE actor_user_id = ? OR (target_type = 'user' AND target_id = ?)`,
-      )
-      .bind(userId, userId),
-    db
-      .prepare(
-        `INSERT INTO admin_audit (
-           id, actor_user_id, action, target_type, target_id,
-           detail_json, ip_address, created_at
-         ) VALUES (?, ?, ?, 'user', ?, NULL, ?, ?)`,
-      )
-      .bind(
-        crypto.randomUUID(),
-        audit.actorUserId,
-        audit.action,
-        userId,
-        audit.ipAddress ?? null,
-        now,
+  const workoutIds = sql`(SELECT ${workouts.id} FROM ${workouts} WHERE ${workouts.userId} = ${userId})`;
+  const exerciseIds = sql`(SELECT ${exercises.id} FROM ${exercises} WHERE ${exercises.ownerId} = ${userId})`;
+
+  await runAtomic(db, (tx) => [
+    tx.delete(sets).where(inArray(sets.workoutId, workoutIds)),
+    tx.delete(workoutExercises).where(inArray(workoutExercises.workoutId, workoutIds)),
+    tx.delete(workouts).where(eq(workouts.userId, userId)),
+    tx
+      .delete(exerciseAliases)
+      .where(
+        sql`${exerciseAliases.userId} = ${userId} OR ${exerciseAliases.exerciseId} IN ${exerciseIds}`,
       ),
-    db.prepare("DELETE FROM user WHERE id = ?").bind(userId),
-  ];
-  await db.batch(statements);
+    tx
+      .delete(exerciseSecondaryMuscleGroups)
+      .where(inArray(exerciseSecondaryMuscleGroups.exerciseId, exerciseIds)),
+    tx.delete(exercises).where(eq(exercises.ownerId, userId)),
+    tx.delete(userProfiles).where(eq(userProfiles.userId, userId)),
+    tx.delete(idempotencyKeys).where(eq(idempotencyKeys.userId, userId)),
+    tx.delete(pendingActions).where(eq(pendingActions.userId, userId)),
+    tx.delete(mcpAudit).where(eq(mcpAudit.userId, userId)),
+    tx.delete(userApproval).where(eq(userApproval.userId, userId)),
+    tx.delete(oauthAccessToken).where(eq(oauthAccessToken.userId, userId)),
+    tx.delete(oauthRefreshToken).where(eq(oauthRefreshToken.userId, userId)),
+    tx.delete(oauthConsent).where(eq(oauthConsent.userId, userId)),
+    tx.delete(session).where(eq(session.userId, userId)),
+    tx.delete(account).where(eq(account.userId, userId)),
+    tx
+      .update(adminAudit)
+      .set({
+        actorUserId: null,
+        targetId: null,
+        detailJson: null,
+        ipAddress: null,
+      })
+      .where(
+        sql`${adminAudit.actorUserId} = ${userId} OR (${adminAudit.targetType} = 'user' AND ${adminAudit.targetId} = ${userId})`,
+      ),
+    tx.insert(adminAudit).values({
+      id: crypto.randomUUID(),
+      actorUserId: audit.actorUserId,
+      action: audit.action,
+      targetType: "user",
+      targetId: userId,
+      detailJson: null,
+      ipAddress: audit.ipAddress ?? null,
+      createdAt: now,
+    }),
+    tx.delete(user).where(eq(user.id, userId)),
+  ]);
 }

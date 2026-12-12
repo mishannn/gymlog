@@ -3,6 +3,7 @@ import { HTTPException } from "hono/http-exception";
 import { ZodError } from "zod";
 import { ApiAuthError } from "./api-auth";
 import { getAuth, MCP_SCOPES } from "./auth";
+import { createDb } from "./db";
 import { apiResource, baseUrl, type AppBindings } from "./env";
 import { ToolError } from "./lib/errors";
 import { jsonError } from "./lib/http";
@@ -20,9 +21,16 @@ const app = new Hono<AppBindings>();
 
 app.use("*", securityHeaders);
 
+// Bind the Drizzle client once per request. The URL is cached by `createDb`,
+// so the Neon fetch wrapper is shared within the isolate.
+app.use("*", async (c, next) => {
+  if (!c.env.DB) c.env.DB = createDb(c.env.DATABASE_URL);
+  await next();
+});
+
 // Durable brute-force protection for Better Auth's own endpoints. SSR forms
 // have their own checks in `routes/pages.tsx` so they can render a localized
-// page, but both share the same D1 keys for sign-in.
+// page, but both share the same database keys for sign-in.
 app.use(
   "/api/auth/sign-in/*",
   authRateLimit("login", { email: true }),
