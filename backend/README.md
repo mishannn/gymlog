@@ -1,8 +1,7 @@
 # Gymlog API (Python)
 
 The Gymlog backend rewritten in Python with FastAPI, SQLAlchemy 2, Alembic and
-PostgreSQL. It provides the same product surface as the previous Cloudflare
-Worker:
+PostgreSQL. It provides:
 
 - approval-first email/password accounts with server-rendered sign-in,
   registration, account and admin pages in English and Russian;
@@ -116,8 +115,7 @@ administrator can also manage clients with `GET/POST /admin/oauth-clients`.
   (5-minute TTL). `undo_last_change` rolls back the latest MCP write.
 
 The SPA reads `/api/sync` and the OAuth endpoints; set its `VITE_API_URL` (or
-the server address in Settings) to the FastAPI Cloud URL. The old
-`https://gymlog-api.bxedi.workers.dev` is not used by this backend.
+the server address in Settings) to the FastAPI Cloud URL.
 
 ## Tests
 
@@ -186,19 +184,13 @@ curl -X POST https://your-app.fastapicloud.dev/mcp \
 The last request returns `401` with `WWW-Authenticate` and the resource metadata
 URL.
 
-## Migrating the previous database
+## Database compatibility
 
-The models intentionally keep the previous table and column names. Pointing
-`DATABASE_URL` at the old Neon database and running `alembic upgrade head`
-creates only the new `oauth_authorization_codes` table (existing tables are
-skipped). Existing users keep working: Better Auth's legacy
-`salt:hex` scrypt hashes are verified and upgraded to Argon2id on the next
-successful sign-in.
-
-Old browser sessions and OAuth refresh/access tokens are not reusable by the
-new implementation; users and MCP/SPA clients sign in once after the switch.
-The old Worker's `/api/auth` endpoints and cookie names are not served by this
-app. The exercise catalog is seeded idempotently by dataset id.
+The models keep the existing table and column names, so Alembic works against a
+database created by the legacy backend. Existing users keep working: Better
+Auth's legacy `salt:hex` scrypt hashes are verified and upgraded to Argon2id on
+the next successful sign-in. The exercise catalog is seeded idempotently by
+dataset id.
 
 ## Operational notes
 
@@ -216,6 +208,3 @@ app. The exercise catalog is seeded idempotently by dataset id.
 - Audit tables never contain passwords, cookies, bootstrap tokens or OAuth
   tokens. Account deletion anonymizes old audit rows and writes a deletion
   record without the email.
-
-The previous TypeScript/Cloudflare implementation remains in `../server/` for
-reference and can be removed once the Python backend is live.

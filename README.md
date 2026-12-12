@@ -8,7 +8,7 @@ Gymlog makes it easy to log strength workouts without extra steps: pick a date, 
 
 The app is for people who bring their phone to the gym and want to see progress per exercise instead of keeping a spreadsheet. A catalog of 1,324 exercises with instructions and GIFs helps you find the right movement quickly; the coach suggests how to distribute training load, and CSV lets you bring over an old history.
 
-The server is optional. Without it, Gymlog works as a local diary. If you need sync between devices or access from Claude/ChatGPT through MCP, add the separate backend — now a Python/FastAPI service deployed on FastAPI Cloud: it stores a copy of the diary and never replaces local data.
+The server is optional. Without it, Gymlog works as a local diary. If you need sync between devices or access from Claude/ChatGPT through MCP, add the separate Python/FastAPI backend deployed on FastAPI Cloud: it stores a copy of the diary and never replaces local data.
 
 ## Features
 
@@ -174,74 +174,26 @@ pytest suite, applies Alembic migrations, provisions OAuth clients and deploys
 with `fastapi deploy`. The `seed` workflow-dispatch input re-uploads the
 catalog.
 
-The Python backend keeps the previous table and column names, accepts legacy
-Better Auth scrypt password hashes and upgrades them on the next sign-in, so
-the existing Neon database can be reused. Old browser sessions and OAuth
-refresh tokens are not reusable; users and MCP/SPA clients sign in once after
-the switch.
-
-#### Previous Cloudflare Worker (legacy)
-
-The previous backend lives in `server/`: Cloudflare Workers, Neon PostgreSQL, Hono, Drizzle ORM, Better Auth and the MCP SDK. It is kept for reference; the Python backend above is the active implementation. You need Node.js 22+, a Neon database, a Cloudflare account and Wrangler (installed with the dependencies in `server/`).
-
-Local run:
-
-```bash
-cd server
-npm install
-cp .dev.vars.example .dev.vars
-# set auth secrets and both Neon connection strings
-npm run db:migrate
-npm run seed
-npm run dev
-```
-
-`DATABASE_URL` is the pooled Neon URL used by the Worker; `DATABASE_URL_UNPOOLED` is the direct URL used by migrations and seeding. Tests use in-memory PGlite and need no Neon database.
-
-The Worker starts at `http://localhost:8787`, MCP at `/mcp`, the sync API at `/api`. `.dev.vars.example` also contains local `BETTER_AUTH_URL=http://localhost:8787`, `APP_ORIGIN=http://localhost:5173` and `APP_HOME_URL=http://localhost:5173/`. The MCP and sync resources are derived from `BETTER_AUTH_URL`. The Worker root always serves the API home page with an **Open Gymlog** link; a successful form sign-in without an OAuth query or `next` goes to `/account`. `APP_HOME_URL` is used for links only.
-
-For production:
-
-1. Create a Neon project and database. Copy the pooled connection string (`-pooler` host) and the direct connection string.
-2. Set `BETTER_AUTH_URL` (the public URL of the Worker), `APP_ORIGIN` (the UI origin) and `APP_HOME_URL` (the public URL of the app, including its path, e.g. `https://mishannn.github.io/gymlog/`) in `server/wrangler.jsonc`. `APP_ORIGIN` is used for CORS and Better Auth trusted origins; `APP_HOME_URL` supplies **Open Gymlog** links. The Worker root always serves the API home page, and form sign-in without OAuth/`next` goes to `/account`.
-3. Put both Neon URLs in `server/.dev.vars` and store the runtime secrets:
-   ```bash
-   cd server
-   npx wrangler secret put BETTER_AUTH_SECRET
-   npx wrangler secret put ADMIN_BOOTSTRAP_TOKEN
-   npx wrangler secret put DATABASE_URL        # pooled Neon URL
-   ```
-4. Apply migrations and deploy:
-   ```bash
-   npm run db:migrate
-   npx wrangler deploy
-   ```
-5. Provision OAuth clients and, when needed, the exercise catalog:
-   ```bash
-   npm run provision:clients
-   npm run seed
-   ```
-6. Create the first administrator with the bootstrap token. Public registration is handled by the Worker: a new account is created as **pending**, an administrator approves it in the web panel, and only then can the user sign in or obtain an OAuth token. The admin panel is at `<BETTER_AUTH_URL>/admin/panel` (`/admin` redirects there). A client is created with `POST /admin/oauth-clients` using the `clientId`, `name` and `redirectUris` fields; the SPA client is public and uses PKCE. Ready-made clients `gymlog-spa` and `gymlog-agent` live in `server/scripts/provision-clients.ts`.
-7. Re-upload the exercise catalog when needed: `npm run seed` or GitHub Actions → "Deploy API to Cloudflare" → `seed=true`.
+The Python backend keeps the existing table and column names and accepts
+legacy Better Auth scrypt password hashes, upgrading them to Argon2id on the
+next successful sign-in.
 
 ### Accounts, admin panel and languages
 
 - **Where to sign in.** Open the app at https://mishannn.github.io/gymlog/ and use **Settings → Sync → Sign in**. The app runs its own OAuth 2.1 + PKCE flow and stores bearer tokens; this is what enables sync. Opening the API host `https://gymlog-api.fastapicloud.dev/` serves the API home page with an **Open Gymlog** link; it no longer redirects to the app.
-- **Register and manage the account.** Registration also happens in the app's OAuth flow, but the pending account can be reviewed in the Worker panel. `<BETTER_AUTH_URL>/sign-in` and `<BETTER_AUTH_URL>/register` remain available for the admin panel and MCP/OAuth clients. Registration needs an email, a name, a password of at least 8 characters and confirmation. The result is always generic for an existing address, so registration does not reveal whether an account exists. The new account is in the pending queue and cannot sign in — including through a direct `POST /api/auth/sign-in/email` — until an administrator approves it.
-- **Worker form sign-in.** After a successful form login the Worker continues an OAuth query (`/api/auth/oauth2/authorize`) when one is present; otherwise it follows a safe local `next` (for example `/admin/panel`); otherwise it redirects to `/account`. `GET /sign-in` does the same for an existing cookie session when there is no OAuth query or `next`. The cookie session this creates covers `/account`, server-rendered pages and the admin panel, but it is separate from the SPA's bearer session: signing in on the API host does not by itself sign the app in or start sync.
-- **Account page.** `/account` is a server-rendered, `noindex` page in the app's visual style with English/Russian and a language switch. Without a cookie session it redirects to `/sign-in?next=%2Faccount&lang=...`. It shows email, name, role, registration date and approval status, and allows changing the password (current + new + confirmation, CSRF, same-origin, rate limits by user/IP). A change calls Better Auth `change-password` with a sensitive session and `revokeOtherSessions: true`, keeps the new session cookie, then revokes all OAuth access/refresh tokens and consents so the SPA and MCP clients reauthorize. Account deletion requires the current password and typing the email; the last active administrator must additionally confirm a warning that nobody will be left to approve registrations. The Worker signs out, atomically deletes workouts, sets, workout exercises, custom exercises, aliases, profile, idempotency keys, pending actions, MCP audit, approval, sessions, accounts, OAuth tokens and consents, and the user row, then redirects to `/sign-in?deleted=1&lang=...`. The server cannot delete the local copy in the browser: the danger zone and the sign-in message say to clear it in the app under **Settings → Reset**. The SPA exposes this page from **Settings → Account & security** whenever sync is configured: signed-in users see their email and **Manage account**, while signed-out users are prompted to sign in and the link redirects through `/sign-in?next=/account`. Admin navigation also links **My account**. There is no SPA `/account` route.
+- **Register and manage the account.** Registration also happens in the app's OAuth flow, but the pending account can be reviewed in the admin panel. `<BETTER_AUTH_URL>/sign-in` and `<BETTER_AUTH_URL>/register` remain available for the admin panel and MCP/OAuth clients. Registration needs an email, a name, a password of at least 8 characters and confirmation. The result is always generic for an existing address, so registration does not reveal whether an account exists. The new account is in the pending queue and cannot sign in — including through a direct `POST /api/auth/sign-in/email` — until an administrator approves it.
+- **Form sign-in.** After a successful form login the server continues an OAuth query (`/api/auth/oauth2/authorize`) when one is present; otherwise it follows a safe local `next` (for example `/admin/panel`); otherwise it redirects to `/account`. `GET /sign-in` does the same for an existing cookie session when there is no OAuth query or `next`. The cookie session this creates covers `/account`, server-rendered pages and the admin panel, but it is separate from the SPA's bearer session: signing in on the API host does not by itself sign the app in or start sync.
+- **Account page.** `/account` is a server-rendered, `noindex` page in the app's visual style with English/Russian and a language switch. Without a cookie session it redirects to `/sign-in?next=%2Faccount&lang=...`. It shows email, name, role, registration date and approval status, and allows changing the password (current + new + confirmation, CSRF, same-origin, rate limits by user/IP). A change verifies the current password, stores the new hash, rotates the session cookie and revokes all OAuth access/refresh tokens and consents so the SPA and MCP clients reauthorize. Account deletion requires the current password and typing the email; the last active administrator must additionally confirm a warning that nobody will be left to approve registrations. The server signs out, atomically deletes workouts, sets, workout exercises, custom exercises, aliases, profile, idempotency keys, pending actions, MCP audit, approval, sessions, accounts, OAuth tokens and consents, and the user row, then redirects to `/sign-in?deleted=1&lang=...`. The server cannot delete the local copy in the browser: the danger zone and the sign-in message say to clear it in the app under **Settings → Reset**. The SPA exposes this page from **Settings → Account & security** whenever sync is configured: signed-in users see their email and **Manage account**, while signed-out users are prompted to sign in and the link redirects through `/sign-in?next=/account`. Admin navigation also links **My account**. There is no SPA `/account` route.
 - **Admin panel.** `/admin/panel` is server-rendered and available only to `role=admin`. Sign in at `<BETTER_AUTH_URL>/sign-in?next=/admin/panel`, or open `/admin/panel`, which redirects there. It has a dashboard with counters and the registration queue, user search and statuses (pending/active/rejected/banned/admin), approve/reject, ban/unban and role changes (the last active admin and your own account are protected), permanent deletion behind an exact-email confirmation (self-deletion and the last active admin are refused; the same cleanup as `/account` runs and `user.delete` is audited), workout search by email/date/id, exercise and set details, soft-delete/restore, and an audit log. Sign-out is a CSRF-protected form.
-- **JSON admin API.** `/admin/users`, `/admin/oauth-clients` and `/admin/seed-exercises` remain available. Because they use the Better Auth session cookie, every unsafe request also needs a CSRF token: `GET /admin/csrf` returns `{ "token": ... }` and sets the matching cookie, then send it as `X-CSRF-Token`. Bearer APIs (`/api/sync`, `/mcp`) do not use cookies and keep their existing CORS/token model without CSRF tokens.
-- **Languages.** Sign-in, registration, consent, account and admin pages are available in English and Russian. The SPA passes its current `lang=ru|en` into the OAuth authorize request; the Worker picks an explicit `lang` (query/form), then the saved cookie, then `Accept-Language` (Russian if it wins by quality, otherwise English), and persists the choice in a cookie. `<html lang>` follows the page language.
+- **JSON admin API.** `/admin/users`, `/admin/oauth-clients` and `/admin/seed-exercises` remain available. Because they use the session cookie, every unsafe request also needs a CSRF token: `GET /admin/csrf` returns `{ "token": ... }` and sets the matching cookie, then send it as `X-CSRF-Token`. Bearer APIs (`/api/sync`, `/mcp`) do not use cookies and keep their existing CORS/token model without CSRF tokens.
+- **Languages.** Sign-in, registration, consent, account and admin pages are available in English and Russian. The SPA passes its current `lang=ru|en` into the OAuth authorize request; the server picks an explicit `lang` (query/form), then the saved cookie, then `Accept-Language` (Russian if it wins by quality, otherwise English), and persists the choice in a cookie. `<html lang>` follows the page language.
 - **Protection.** Neon-backed rate limiting covers `/sign-in`, `/register`, `/api/auth/sign-in/*`, `/api/auth/sign-up/*`, `/api/auth/oauth2/token`, `/api/auth/spa/refresh`, `/api/auth/spa/exchange`, `/admin/bootstrap` and the password-change/deletion actions on `/account` (by user id and IP): 5 attempts/failures per 15 minutes, 10 per hour and 20 per day per IP (login also by an HMAC of the email), escalating to 15 minutes, 1 hour and 24 hours with `Retry-After`. Successful login clears the keys. SSR and cookie-admin forms use double-submit CSRF, all pages send CSP, frame, nosniff, referrer, permissions, no-store and HTTPS-only HSTS headers, account/admin pages are `noindex`, cookies are HttpOnly/SameSite=Lax/Secure on HTTPS, and admin/registration/account actions are audited without passwords or tokens.
-
-Deployment can be automated. The `.github/workflows/deploy-api.yml` workflow runs on a push to `main` with changes under `server/`, and performs typecheck, tests, Neon migrations, OAuth client provisioning and `wrangler deploy`. It needs the `CLOUDFLARE_API_TOKEN`, `DATABASE_URL` and `DATABASE_URL_UNPOOLED` secrets plus the `CLOUDFLARE_ACCOUNT_ID` variable.
 
 The MCP URL of your own server: `<BETTER_AUTH_URL>/mcp`, for example `https://gymlog-api.fastapicloud.dev/mcp`.
 
 ### Connecting the UI to your server
 
-1. Deploy the API and note the Worker's public URL.
+1. Deploy the API and note its public URL.
 2. Create an OAuth client with your UI's callback. For this app in production that is `https://<your-domain>/gymlog/oauth/callback`, locally `http://localhost:5173/oauth/callback`; if the UI is served from the root, the path is `/oauth/callback`. The client is public, uses Authorization Code + PKCE, with the `gymlog:read` and `gymlog:write` scopes (plus `offline_access` for a refresh token).
 3. Build the UI with `VITE_API_URL` and `VITE_OAUTH_CLIENT_ID`, or enter the server address in the settings of an already built app — the latter needs no rebuild and changes only the API address.
 4. Open settings, save the address, reload the page and sign in.

@@ -1,8 +1,0 @@
-node_modules/
-.wrangler/
-.dev.vars
-.tmp/
-dist/
-coverage/
-
-.prod-secrets.env
