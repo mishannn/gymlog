@@ -34,11 +34,18 @@ def _connect_args(url: str) -> dict:
 
 
 def _make_engine(url: str) -> AsyncEngine:
-    engine = create_async_engine(
-        url,
-        pool_pre_ping=True,
-        connect_args=_connect_args(url),
-    )
+    options: dict = {"connect_args": _connect_args(url)}
+    if url.startswith("postgresql"):
+        # A pre-ping costs one extra round trip on every request; Neon's pooler
+        # and pool_recycle keep connections healthy without it.
+        options.update(
+            pool_pre_ping=False,
+            pool_recycle=240,
+            pool_size=5,
+            max_overflow=5,
+            pool_use_lifo=True,
+        )
+    engine = create_async_engine(url, **options)
     if url.startswith("sqlite"):
         @event.listens_for(engine.sync_engine, "connect")
         def _sqlite_foreign_keys(dbapi_connection, _record):  # pragma: no cover - driver hook

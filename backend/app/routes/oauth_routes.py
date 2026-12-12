@@ -158,16 +158,15 @@ async def sign_in_email(request: Request, session: AsyncSession = Depends(get_se
         response.headers["Retry-After"] = str(limited["retry_after"])
         return response
 
-    from ..services.accounts import get_auth_account, get_user_by_email, verify_password
+    from ..services.accounts import get_login_record, verify_password
 
-    user = await get_user_by_email(session, email)
-    account = await get_auth_account(session, user.id) if user else None
+    user, account, approval = await get_login_record(session, email)
     valid, needs_rehash = verify_password(password, account.password if account else None)
     if (
         user is None
         or not valid
         or user.banned
-        or not await user_may_sign_in(session, user)
+        or approval not in (None, "approved")
     ):
         await record_rate_limit_hit(session, keys)
         await session.commit()

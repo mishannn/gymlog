@@ -703,31 +703,21 @@ async def admin_dashboard(request: Request, session: AsyncSession = Depends(get_
     admin, error = await _admin_page_user(request, session, locale)
     if error:
         return error
-    users_count = int(
-        (await session.execute(select(func.count()).select_from(User))).scalar_one() or 0
-    )
-    pending_count = int(
-        (
-            await session.execute(
+    # One statement for all counters: every extra query is another round trip
+    # to the database, and the dashboard is the slowest admin page.
+    counts = (
+        await session.execute(
+            select(
+                select(func.count()).select_from(User).scalar_subquery(),
                 select(func.count())
                 .select_from(User)
                 .outerjoin(UserApproval, UserApproval.user_id == User.id)
                 .where(_pending_condition())
-            )
-        ).scalar_one()
-        or 0
-    )
-    active_count = int(
-        (
-            await session.execute(
-                select(func.count()).select_from(User).where(User.banned.is_(False))
-            )
-        ).scalar_one()
-        or 0
-    )
-    banned_count = int(
-        (
-            await session.execute(
+                .scalar_subquery(),
+                select(func.count())
+                .select_from(User)
+                .where(User.banned.is_(False))
+                .scalar_subquery(),
                 select(func.count())
                 .select_from(User)
                 .outerjoin(UserApproval, UserApproval.user_id == User.id)
@@ -736,31 +726,28 @@ async def admin_dashboard(request: Request, session: AsyncSession = Depends(get_
                     or_(UserApproval.status.is_(None), UserApproval.status == "approved"),
                     User.ban_reason != PENDING_APPROVAL_REASON,
                 )
-            )
-        ).scalar_one()
-        or 0
-    )
-    admins_count = int(
-        (
-            await session.execute(
+                .scalar_subquery(),
                 select(func.count())
                 .select_from(User)
                 .where(User.role.like("%admin%"), User.banned.is_(False))
+                .scalar_subquery(),
+                select(func.count()).select_from(Workout).scalar_subquery(),
+                select(func.count())
+                .select_from(Workout)
+                .where(Workout.deleted_at.is_not(None))
+                .scalar_subquery(),
             )
-        ).scalar_one()
-        or 0
-    )
-    workouts_count = int(
-        (await session.execute(select(func.count()).select_from(Workout))).scalar_one() or 0
-    )
-    deleted_count = int(
-        (
-            await session.execute(
-                select(func.count()).select_from(Workout).where(Workout.deleted_at.is_not(None))
-            )
-        ).scalar_one()
-        or 0
-    )
+        )
+    ).one()
+    (
+        users_count,
+        pending_count,
+        active_count,
+        banned_count,
+        admins_count,
+        workouts_count,
+        deleted_count,
+    ) = (int(value or 0) for value in counts)
     pending = await _user_rows(session, _pending_condition(), 10)
     audit = await _audit_rows(session, limit=10)
     stats = [
@@ -797,11 +784,32 @@ async def admin_users_panel(request: Request, session: AsyncSession = Depends(ge
     where = None
     if q:
         where = or_(User.email.ilike(f"%{q}%"), User.name.ilike(f"%{q}%"))
-    rows = await _user_rows(session, where, MAX_SCAN)
+    active_admins_sq = (
+        select(func.count())
+        .select_from(User)
+        .where(User.role.like("%admin%"), User.banned.is_(False))
+        .scalar_subquery()
+    )
+    statement = (
+        select(
+            User,
+            UserApproval.status,
+            UserApproval.requested_at,
+            UserApproval.reviewed_at,
+            active_admins_sq,
+        )
+        .outerjoin(UserApproval, UserApproval.user_id == User.id)
+        .order_by(User.created_at.desc())
+        .limit(MAX_SCAN)
+    )
+    if where is not None:
+        statement = statement.where(where)
+    result = (await session.execute(statement)).all()
+    rows = [_user_view(row[0], row[1], row[2], row[3]) for row in result]
     if status:
         rows = [row for row in rows if row["state"] == status]
     paged = _page_slice(rows, _page_number(request.query_params.get("page")))
-    active_admins = await count_active_admins(session)
+    active_admins = int(result[0][4]) if result else await count_active_admins(session)
     for row in paged["items"]:
         is_self = row["id"] == admin.user.id
         last_admin = row["state"] == "admin" and active_admins <= 1

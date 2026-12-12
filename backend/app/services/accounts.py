@@ -9,7 +9,8 @@ from typing import Any
 
 from fastapi import Request
 from pwdlib import PasswordHash
-from sqlalchemy import delete, func, select
+from pwdlib.hashers.argon2 import Argon2Hasher
+from sqlalchemy import and_, delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..approval import PENDING_APPROVAL_REASON, REJECTED_APPROVAL_REASON
@@ -26,7 +27,12 @@ from ..models import (
 )
 from ..security import client_ip, sha256_hex
 
-_password_hash = PasswordHash.recommended()
+# OWASP's minimal Argon2id configuration. FastAPI Cloud's Nano instances have
+# 0.1 CPU, so the library defaults (64 MiB, t=3, p=4) make sign-in take seconds.
+# Existing hashes with stronger parameters still verify and are rehashed.
+_password_hash = PasswordHash(
+    (Argon2Hasher(memory_cost=19456, time_cost=2, parallelism=1),)
+)
 
 
 def hash_password(password: str) -> str:
@@ -81,6 +87,30 @@ async def get_user_by_email(session: AsyncSession, email: str) -> User | None:
 
 async def get_user(session: AsyncSession, user_id: str) -> User | None:
     return await session.get(User, user_id)
+
+
+async def get_login_record(
+    session: AsyncSession, email: str
+) -> tuple[User | None, AuthAccount | None, str | None]:
+    """Load everything sign-in needs in one round trip."""
+    row = (
+        await session.execute(
+            select(User, AuthAccount, UserApproval.status)
+            .outerjoin(
+                AuthAccount,
+                and_(
+                    AuthAccount.user_id == User.id,
+                    AuthAccount.provider_id == "credential",
+                ),
+            )
+            .outerjoin(UserApproval, UserApproval.user_id == User.id)
+            .where(func.lower(User.email) == email.strip().lower())
+            .limit(1)
+        )
+    ).first()
+    if row is None:
+        return None, None, None
+    return row[0], row[1], row[2]
 
 
 async def get_auth_account(session: AsyncSession, user_id: str) -> AuthAccount | None:
@@ -319,11 +349,24 @@ async def delete_session(session: AsyncSession, raw_token: str | None) -> None:
 
 
 async def get_session_user(session: AsyncSession, raw_token: str | None) -> tuple[AuthSession, User] | None:
-    auth_session = await get_session(session, raw_token)
-    if auth_session is None:
+    if not raw_token:
         return None
-    user = await session.get(User, auth_session.user_id)
-    if user is None:
+    row = (
+        await session.execute(
+            select(AuthSession, User)
+            .join(User, User.id == AuthSession.user_id)
+            .where(AuthSession.token == sha256_hex(raw_token))
+            .limit(1)
+        )
+    ).first()
+    if row is None:
+        return None
+    auth_session, user = row
+    expires = auth_session.expires_at
+    if expires.tzinfo is None:
+        expires = expires.replace(tzinfo=UTC)
+    if expires <= now_utc():
+        await session.delete(auth_session)
         return None
     return auth_session, user
 
