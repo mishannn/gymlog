@@ -11,12 +11,12 @@ from pathlib import Path
 
 import pytest
 
-os.environ.setdefault("DATABASE_URL", "sqlite+aiosqlite:////tmp/opencode/gymlog-pytest.db")
-os.environ.setdefault("BETTER_AUTH_URL", "https://example.com")
-os.environ.setdefault("APP_ORIGIN", "https://mishannn.github.io")
-os.environ.setdefault("APP_HOME_URL", "https://mishannn.github.io/gymlog/")
-os.environ.setdefault("BETTER_AUTH_SECRET", "test-secret-at-least-32-characters-long")
-os.environ.setdefault("ADMIN_BOOTSTRAP_TOKEN", "test-bootstrap-token")
+os.environ["DATABASE_URL"] = "sqlite+aiosqlite:////tmp/opencode/gymlog-pytest.db"
+os.environ["BETTER_AUTH_URL"] = "https://example.com"
+os.environ["APP_ORIGIN"] = "https://mishannn.github.io"
+os.environ["APP_HOME_URL"] = "https://mishannn.github.io/gymlog/"
+os.environ["BETTER_AUTH_SECRET"] = "test-secret-at-least-32-characters-long"
+os.environ["ADMIN_BOOTSTRAP_TOKEN"] = "test-bootstrap-token"
 
 from fastapi.testclient import TestClient
 

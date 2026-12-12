@@ -27,8 +27,6 @@ jobs:
       run:
         working-directory: backend
     env:
-      # Direct Neon connection for DDL and seeding.
-      DATABASE_URL: ${{ secrets.DATABASE_URL_UNPOOLED }}
       BETTER_AUTH_URL: https://gymlog-api.fastapicloud.dev
       FASTAPI_CLOUD_TOKEN: ${{ secrets.FASTAPI_CLOUD_TOKEN }}
       FASTAPI_CLOUD_APP_ID: ${{ secrets.FASTAPI_CLOUD_APP_ID }}
@@ -46,13 +44,19 @@ jobs:
         run: uv run pytest -q
 
       - name: Apply database migrations
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL_UNPOOLED }}
         run: uv run alembic upgrade head
 
       - name: Provision OAuth clients and resources
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL_UNPOOLED }}
         run: uv run python scripts/provision_clients.py
 
       - name: Seed exercise catalog
         if: github.event_name == 'workflow_dispatch' && inputs.seed
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL_UNPOOLED }}
         run: uv run python scripts/seed.py
 
       - name: Deploy
