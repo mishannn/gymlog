@@ -1,0 +1,24 @@
+{% extends "auth.html" %}
+{% from "macros.html" import notice, submit with context %}
+{% block panel %}
+<p class="eyebrow">Gymlog OAuth</p>
+<h1>{{ t(locale, 'consent.heading') }}</h1>
+<p class="lede">{{ t(locale, 'consent.request', {'client': client_name}) }}</p>
+{% if error %}{{ notice(error, 'error') }}{% endif %}
+<p class="meta">{{ t(locale, 'consent.user', {'email': email}) }}</p>
+<p class="meta consent-client">{{ t(locale, 'consent.clientId', {'id': client_id}) }}</p>
+<ul class="scopes">
+  {% for scope in scopes %}
+  <li><span class="scope-pair"><span>{{ scope_label(locale, scope) }}</span><code>{{ scope }}</code></span></li>
+  {% endfor %}
+</ul>
+<form class="consent-form" method="post" action="/consent">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <input type="hidden" name="lang" value="{{ locale }}">
+  <input type="hidden" name="oauth_query" value="{{ oauth_query }}">
+  <div class="button-row">
+    {{ submit(t(locale, 'consent.allow'), name='decision', value='allow') }}
+    {{ submit(t(locale, 'consent.deny'), 'secondary', name='decision', value='deny') }}
+  </div>
+</form>
+{% endblock %}

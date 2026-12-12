@@ -1,0 +1,44 @@
+{% extends "auth.html" %}
+{% from "macros.html" import notice, submit with context %}
+{% block panel %}
+<p class="eyebrow">Gymlog</p>
+<h1>{{ t(locale, 'register.heading') }}</h1>
+<p class="lede">{{ t(locale, 'register.description') }}</p>
+{% if error %}{{ notice(error, 'error') }}{% endif %}
+<form class="form-grid" method="post" action="/register">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <input type="hidden" name="lang" value="{{ locale }}">
+  <input type="hidden" name="oauth_query" value="{{ oauth_query or '' }}">
+  <input type="hidden" name="next" value="{{ next_path or '' }}">
+  <div class="hp" aria-hidden="true">
+    <label for="website">Website</label>
+    <input id="website" name="website" type="text" tabindex="-1" autocomplete="off">
+  </div>
+  <div class="field">
+    <label for="name">{{ t(locale, 'register.name') }}</label>
+    <input id="name" name="name" type="text" autocomplete="name" maxlength="100" value="{{ form_name or '' }}" required>
+  </div>
+  <div class="field">
+    <label for="email">{{ t(locale, 'register.email') }}</label>
+    <input id="email" name="email" type="email" autocomplete="username" inputmode="email" value="{{ form_email or '' }}" required>
+  </div>
+  <div class="field">
+    <label for="password">{{ t(locale, 'register.password') }}</label>
+    <input id="password" name="password" type="password" autocomplete="new-password" minlength="8" maxlength="200" required>
+    <span class="hint">{{ t(locale, 'register.passwordTooShort') }}</span>
+  </div>
+  <div class="field">
+    <label for="password_confirm">{{ t(locale, 'register.passwordConfirm') }}</label>
+    <input id="password_confirm" name="password_confirm" type="password" autocomplete="new-password" minlength="8" maxlength="200" required>
+  </div>
+  {{ submit(t(locale, 'register.submit')) }}
+</form>
+<div class="link-row">
+  <div class="link-row-primary"><a href="{{ sign_in_href }}">{{ t(locale, 'register.haveAccount') }}</a></div>
+  <div class="link-row-secondary">
+    {% if home_url %}<a href="{{ home_url }}">{{ t(locale, 'common.openApp') }}</a>{% endif %}
+    <a href="{{ locale_href(current_path, 'en' if locale == 'ru' else 'ru') }}">{{ 'English' if locale == 'ru' else 'Русский' }}</a>
+  </div>
+</div>
+<p class="fineprint">{{ t(locale, 'register.approvalNote') }}</p>
+{% endblock %}

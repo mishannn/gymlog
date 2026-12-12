@@ -1,0 +1,14 @@
+<!doctype html>
+<html lang="{{ locale }}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  {% if noindex %}<meta name="robots" content="{{ t(locale, 'admin.robots') }}">{% endif %}
+  <title>{{ title }} · Gymlog</title>
+  <style>{{ styles|safe }}</style>
+</head>
+<body>
+{% block body %}{% endblock %}
+</body>
+</html>

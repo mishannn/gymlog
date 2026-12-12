@@ -1,0 +1,12 @@
+{% extends "auth.html" %}
+{% from "macros.html" import notice with context %}
+{% block panel %}
+<p class="eyebrow">Gymlog</p>
+<h1>{{ t(locale, 'register.successTitle') }}</h1>
+{{ notice(t(locale, 'register.successMessage')) }}
+<p class="lede">{{ t(locale, 'register.approvalNote') }}</p>
+<a class="button" href="{{ sign_in_href }}">{{ t(locale, 'register.successSignIn') }}</a>
+<div class="link-row">
+  <div class="link-row-primary"><a href="/">{{ t(locale, 'message.home') }}</a></div>
+</div>
+{% endblock %}

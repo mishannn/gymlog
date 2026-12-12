@@ -1,0 +1,11 @@
+{% extends "auth.html" %}
+{% block panel %}
+<p class="eyebrow">Gymlog API</p>
+<h1>{{ t(locale, 'home.description') }}</h1>
+<p class="lede">MCP: <code>/mcp</code> · Sync: <code>/api/sync</code> · Auth: <code>/api/auth</code></p>
+<div class="button-row">
+  {% if home_url %}<a class="button" href="{{ home_url }}">{{ t(locale, 'common.openApp') }}</a>{% endif %}
+  <a class="button{% if home_url %} secondary{% endif %}" href="/sign-in">{{ t(locale, 'signIn.submit') }}</a>
+  <a class="button secondary" href="/health">/health</a>
+</div>
+{% endblock %}

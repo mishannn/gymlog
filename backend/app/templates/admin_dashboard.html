@@ -1,0 +1,77 @@
+{% extends "console.html" %}
+{% from "macros.html" import badge, submit, post_hidden, notice with context %}
+{% block content %}
+<header class="page-head">
+  <div class="page-head-main">
+    <h1 class="page-title">{{ t(locale, 'admin.dashboard.heading') }}</h1>
+    <p class="page-subtitle">{{ t(locale, 'admin.dashboard.subtitle') }}</p>
+  </div>
+</header>
+{% if page_notice %}{{ notice(page_notice, notice_tone) }}{% endif %}
+<div class="stat-grid">
+  {% for item in stats %}
+  <article class="stat{% if item.tone %} tone-{{ item.tone }}{% endif %}">
+    <span class="stat-label">{{ item.label }}</span>
+    <strong class="stat-value{% if item.tone %} {{ item.tone }}{% endif %}">{{ item.value }}</strong>
+  </article>
+  {% endfor %}
+</div>
+<section class="card">
+  <header class="card-head">
+    <div class="card-head-text">
+      <h2>{{ t(locale, 'admin.dashboard.queue') }}</h2>
+      <p class="meta">{{ t(locale, 'signIn.pendingNotice') }}</p>
+    </div>
+    <div class="card-actions"><a class="button secondary small" href="/admin/panel/users?status=pending">{{ t(locale, 'admin.dashboard.openUsers') }}</a></div>
+  </header>
+  {% if pending %}
+  <div class="queue-list">
+    {% for user in pending %}
+    <article class="queue-item">
+      <div class="queue-main">
+        <div class="user-cell">
+          <span class="avatar" aria-hidden="true">{{ user.initials }}</span>
+          <span class="user-cell-text"><strong>{{ user.name }}</strong><span class="sub" title="{{ user.email }}">{{ user.email }}</span></span>
+        </div>
+        <span class="queue-when">{{ t(locale, 'common.created') }}: {{ format_when(locale, user.requested_at or user.created_at) }}</span>
+      </div>
+      <div class="queue-actions">
+        <div class="row-actions">
+          <form method="post" action="/admin/panel/users/{{ user.id }}/approve" class="inline-form">
+            {{ post_hidden() }}
+            {{ submit(t(locale, 'admin.users.approve'), size='small') }}
+          </form>
+          <form method="post" action="/admin/panel/users/{{ user.id }}/reject" class="inline-form">
+            {{ post_hidden() }}
+            {{ submit(t(locale, 'admin.users.reject'), 'secondary', 'small') }}
+          </form>
+        </div>
+      </div>
+    </article>
+    {% endfor %}
+  </div>
+  {% else %}
+  <div class="empty" role="status">{{ t(locale, 'admin.dashboard.noPending') }}</div>
+  {% endif %}
+</section>
+<section class="card">
+  <header class="card-head">
+    <div class="card-head-text"><h2>{{ t(locale, 'admin.dashboard.recentAudit') }}</h2></div>
+    <div class="card-actions"><a class="button secondary small" href="/admin/panel/audit">{{ t(locale, 'admin.nav.audit') }}</a></div>
+  </header>
+  {% if audit %}
+  <div class="audit-feed compact">
+    {% for row in audit %}
+    <article class="audit-item">
+      <span class="audit-dot" aria-hidden="true"></span>
+      <div class="audit-body">
+        <div class="audit-line"><strong>{{ row.actor_email or t(locale, 'admin.audit.system') }}</strong> {{ badge(row.action) }}<time class="audit-time">{{ format_when(locale, row.created_at) }}</time></div>
+        <div class="audit-target"><span class="muted">{{ row.target_type }}</span><code>{{ row.target_id or '—' }}</code></div>
+        {% if row.detail %}<p class="audit-detail">{{ row.detail }}</p>{% endif %}
+      </div>
+    </article>
+    {% endfor %}
+  </div>
+  {% else %}<div class="empty compact" role="status">{{ t(locale, 'admin.dashboard.noAudit') }}</div>{% endif %}
+</section>
+{% endblock %}

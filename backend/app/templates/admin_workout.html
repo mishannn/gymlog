@@ -1,0 +1,72 @@
+{% extends "console.html" %}
+{% from "macros.html" import badge, submit, post_hidden, notice with context %}
+{% block content %}
+<header class="page-head">
+  <div class="page-head-main">
+    <a class="back-link" href="/admin/panel/workouts">{{ t(locale, 'admin.workout.back') }}</a>
+    <h1 class="page-title">{{ t(locale, 'admin.workout.heading') }}</h1>
+    <p class="page-subtitle">{{ format_day(locale, workout.date) }}</p>
+  </div>
+</header>
+{% if page_notice %}{{ notice(page_notice, notice_tone) }}{% endif %}
+<div class="split">
+  <div>
+    <section class="card">
+      <header class="card-head">
+        <div class="card-head-text"><h2>{{ t(locale, 'admin.workout.exercises') }}</h2></div>
+        <div class="card-actions">{{ badge(t(locale, 'admin.workouts.deleted' if workout.deleted_at else 'admin.workouts.active'), 'deleted' if workout.deleted_at else 'approved', true) }}</div>
+      </header>
+      {% if exercises %}
+        {% for exercise in exercises %}
+        <article class="exercise-card">
+          <header class="exercise-head">
+            <div class="exercise-title"><h3>{{ exercise.name_ru if locale == 'ru' else exercise.name }}</h3><p class="meta">{{ exercise.name }} · <code>{{ exercise.exercise_id }}</code></p></div>
+            {{ badge(exercise.sets|length) }}
+          </header>
+          {% if exercise.sets %}
+          <div class="set-table">
+            <div class="set-row set-head"><span>#</span><span>{{ t(locale, 'admin.workout.weight') }}</span><span>{{ t(locale, 'admin.workout.reps') }}</span><span></span></div>
+            {% for set in exercise.sets %}
+            <div class="set-row{% if set.deleted_at %} deleted{% endif %}">
+              <span class="num set-position">{{ set.position }}</span>
+              <span class="num">{{ format_weight(locale, set.weight) }} kg</span>
+              <span class="num">{{ set.reps }}</span>
+              <span class="set-state">{% if set.deleted_at %}{{ badge(t(locale, 'admin.workout.setDeleted'), 'deleted') }}{% endif %}</span>
+            </div>
+            {% endfor %}
+          </div>
+          {% else %}<p class="meta">{{ t(locale, 'admin.workout.noSets') }}</p>{% endif %}
+        </article>
+        {% endfor %}
+      {% else %}<div class="empty" role="status">{{ t(locale, 'admin.workout.noExercises') }}</div>{% endif %}
+    </section>
+    <section class="card">
+      <header class="card-head"><div class="card-head-text"><h2>{{ t(locale, 'admin.workout.audit') }}</h2></div></header>
+      {% if audit %}
+      <div class="audit-feed compact">
+        {% for row in audit %}
+        <article class="audit-item"><span class="audit-dot" aria-hidden="true"></span><div class="audit-body"><div class="audit-line"><strong>{{ row.actor_email or t(locale, 'admin.audit.system') }}</strong> {{ badge(row.action) }}<time class="audit-time">{{ format_when(locale, row.created_at) }}</time></div><div class="audit-target"><span class="muted">{{ row.target_type }}</span><code>{{ row.target_id or '—' }}</code></div>{% if row.detail %}<p class="audit-detail">{{ row.detail }}</p>{% endif %}</div></article>
+        {% endfor %}
+      </div>
+      {% else %}<div class="empty compact" role="status">{{ t(locale, 'admin.workout.noAudit') }}</div>{% endif %}
+    </section>
+  </div>
+  <section class="card workout-summary">
+    <header class="card-head"><div class="card-head-text"><h2>{{ t(locale, 'admin.workouts.workout') }}</h2></div></header>
+    <dl class="kv">
+      <dt>ID</dt><dd class="mono"><code>{{ workout.id }}</code></dd>
+      <dt>{{ t(locale, 'admin.workout.owner') }}</dt><dd><div>{{ workout.user_name }}</div><div class="sub">{{ workout.user_email }}</div></dd>
+      <dt>{{ t(locale, 'common.date') }}</dt><dd><time datetime="{{ workout.date }}">{{ format_day(locale, workout.date) }}</time></dd>
+      <dt>{{ t(locale, 'admin.workouts.note') }}</dt><dd>{{ workout.note or '—' }}</dd>
+      <dt>{{ t(locale, 'common.status') }}</dt><dd>{{ badge(t(locale, 'admin.workouts.deleted' if workout.deleted_at else 'admin.workouts.active'), 'deleted' if workout.deleted_at else 'approved', true) }}</dd>
+      {% if workout.deleted_at %}<dt>{{ t(locale, 'admin.workout.deletedAt') }}</dt><dd>{{ format_when(locale, workout.deleted_at) }}</dd>{% endif %}
+      <dt>{{ t(locale, 'common.created') }}</dt><dd>{{ format_when(locale, workout.created_at) }}</dd>
+    </dl>
+    <p class="meta workout-hint">{{ t(locale, 'admin.workout.restoreHint' if workout.deleted_at else 'admin.workout.deleteHint') }}</p>
+    <form class="workout-action-form" method="post" action="/admin/panel/workouts/{{ workout.id }}/{{ 'restore' if workout.deleted_at else 'delete' }}">
+      {{ post_hidden() }}
+      {{ submit(t(locale, 'admin.workouts.restore') if workout.deleted_at else t(locale, 'admin.workouts.delete'), '' if workout.deleted_at else 'danger') }}
+    </form>
+  </section>
+</div>
+{% endblock %}

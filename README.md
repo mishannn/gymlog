@@ -8,7 +8,7 @@ Gymlog makes it easy to log strength workouts without extra steps: pick a date, 
 
 The app is for people who bring their phone to the gym and want to see progress per exercise instead of keeping a spreadsheet. A catalog of 1,324 exercises with instructions and GIFs helps you find the right movement quickly; the coach suggests how to distribute training load, and CSV lets you bring over an old history.
 
-The server is optional. Without it, Gymlog works as a local diary. If you need sync between devices or access from Claude/ChatGPT through MCP, add the separate backend on Cloudflare Workers: it stores a copy of the diary and never replaces local data.
+The server is optional. Without it, Gymlog works as a local diary. If you need sync between devices or access from Claude/ChatGPT through MCP, add the separate backend — now a Python/FastAPI service deployed on FastAPI Cloud: it stores a copy of the diary and never replaces local data.
 
 ## Features
 
@@ -59,14 +59,14 @@ The MCP server gives Claude, ChatGPT and other MCP clients access to the same di
 
 ### Connecting
 
-1. **MCP server URL:** `https://gymlog-api.bxedi.workers.dev/mcp`.
+1. **MCP server URL:** `https://gymlog-api.fastapicloud.dev/mcp`.
 2. **Sign-in.** OAuth 2.1, Authorization Code + PKCE. The `gymlog:read` and `gymlog:write` scopes are required; `offline_access` issues a refresh token so you do not have to sign in again when the access token expires. An access token lives for 1 hour. New accounts can register in the browser and become usable after administrator approval.
 3. **Claude Code:**
    ```bash
-   claude mcp add --transport http gymlog https://gymlog-api.bxedi.workers.dev/mcp
+   claude mcp add --transport http gymlog https://gymlog-api.fastapicloud.dev/mcp
    ```
    After adding it, sign in through the link the client provides.
-4. **Claude.ai and ChatGPT.** Dynamic client registration is not available. If the connector supports CIMD, entering the URL is enough. Clients with a fixed callback need a `client_id`: an admin creates one through `POST /admin/oauth-clients` (see [server/README.md](server/README.md#accounts-approval-and-administrator-panel)), after which the URL and `client_id` are entered in the connector settings.
+4. **Claude.ai and ChatGPT.** Dynamic client registration is not available. If the connector supports CIMD, entering the URL is enough. Clients with a fixed callback need a `client_id`: an admin creates one through `POST /admin/oauth-clients` (see [backend/README.md](backend/README.md)), after which the URL and `client_id` are entered in the connector settings.
 
 ### Tools
 
@@ -130,7 +130,7 @@ Build variables:
 Example build with sync enabled:
 
 ```bash
-VITE_API_URL=https://gymlog-api.bxedi.workers.dev \
+VITE_API_URL=https://gymlog-api.fastapicloud.dev \
 VITE_OAUTH_CLIENT_ID=gymlog-spa \
 npm run build
 ```
@@ -139,7 +139,44 @@ npm run build
 
 ### Server
 
-The backend lives in `server/`: Cloudflare Workers, Neon PostgreSQL, Hono, Drizzle ORM, Better Auth and the MCP SDK. You need Node.js 22+, a Neon database, a Cloudflare account and Wrangler (installed with the dependencies in `server/`).
+The active backend is `backend/`: FastAPI, SQLAlchemy 2, Alembic, PostgreSQL and
+the official Python MCP SDK, deployed on FastAPI Cloud. See
+[backend/README.md](backend/README.md) for setup, environment variables,
+migrations, seeding, OAuth clients, tests and deployment. The short version:
+
+```bash
+cd backend
+uv sync
+cp .env.example .env          # DATABASE_URL, BETTER_AUTH_URL, secrets
+uv run alembic upgrade head
+uv run python scripts/seed.py
+uv run fastapi dev
+```
+
+```bash
+cd backend
+uv run fastapi login
+uv run fastapi deploy
+```
+
+`BETTER_AUTH_URL` can be omitted on FastAPI Cloud (it uses
+`FASTAPI_PUBLIC_URL`). Set `APP_ORIGIN`, `APP_HOME_URL`, `BETTER_AUTH_SECRET`
+and `ADMIN_BOOTSTRAP_TOKEN`; connect Neon in the FastAPI Cloud dashboard (it
+sets `DATABASE_URL`) or set the URL yourself. After the first deploy, run
+`alembic upgrade head`, `scripts/seed.py` and `scripts/provision_clients.py`
+against the production database, then bootstrap the first administrator with
+`POST /admin/bootstrap`. The UI points at this server through `VITE_API_URL`
+or **Settings → Sync → Server address**.
+
+The Python backend keeps the previous table and column names, accepts legacy
+Better Auth scrypt password hashes and upgrades them on the next sign-in, so
+the existing Neon database can be reused. Old browser sessions and OAuth
+refresh tokens are not reusable; users and MCP/SPA clients sign in once after
+the switch.
+
+#### Previous Cloudflare Worker (legacy)
+
+The previous backend lives in `server/`: Cloudflare Workers, Neon PostgreSQL, Hono, Drizzle ORM, Better Auth and the MCP SDK. It is kept for reference; the Python backend above is the active implementation. You need Node.js 22+, a Neon database, a Cloudflare account and Wrangler (installed with the dependencies in `server/`).
 
 Local run:
 
@@ -183,7 +220,7 @@ For production:
 
 ### Accounts, admin panel and languages
 
-- **Where to sign in.** Open the app at https://mishannn.github.io/gymlog/ and use **Settings → Sync → Sign in**. The app runs its own OAuth 2.1 + PKCE flow and stores bearer tokens; this is what enables sync. Opening the API host `https://gymlog-api.bxedi.workers.dev/` serves the API home page with an **Open Gymlog** link; it no longer redirects to the app.
+- **Where to sign in.** Open the app at https://mishannn.github.io/gymlog/ and use **Settings → Sync → Sign in**. The app runs its own OAuth 2.1 + PKCE flow and stores bearer tokens; this is what enables sync. Opening the API host `https://gymlog-api.fastapicloud.dev/` serves the API home page with an **Open Gymlog** link; it no longer redirects to the app.
 - **Register and manage the account.** Registration also happens in the app's OAuth flow, but the pending account can be reviewed in the Worker panel. `<BETTER_AUTH_URL>/sign-in` and `<BETTER_AUTH_URL>/register` remain available for the admin panel and MCP/OAuth clients. Registration needs an email, a name, a password of at least 8 characters and confirmation. The result is always generic for an existing address, so registration does not reveal whether an account exists. The new account is in the pending queue and cannot sign in — including through a direct `POST /api/auth/sign-in/email` — until an administrator approves it.
 - **Worker form sign-in.** After a successful form login the Worker continues an OAuth query (`/api/auth/oauth2/authorize`) when one is present; otherwise it follows a safe local `next` (for example `/admin/panel`); otherwise it redirects to `/account`. `GET /sign-in` does the same for an existing cookie session when there is no OAuth query or `next`. The cookie session this creates covers `/account`, server-rendered pages and the admin panel, but it is separate from the SPA's bearer session: signing in on the API host does not by itself sign the app in or start sync.
 - **Account page.** `/account` is a server-rendered, `noindex` page in the app's visual style with English/Russian and a language switch. Without a cookie session it redirects to `/sign-in?next=%2Faccount&lang=...`. It shows email, name, role, registration date and approval status, and allows changing the password (current + new + confirmation, CSRF, same-origin, rate limits by user/IP). A change calls Better Auth `change-password` with a sensitive session and `revokeOtherSessions: true`, keeps the new session cookie, then revokes all OAuth access/refresh tokens and consents so the SPA and MCP clients reauthorize. Account deletion requires the current password and typing the email; the last active administrator must additionally confirm a warning that nobody will be left to approve registrations. The Worker signs out, atomically deletes workouts, sets, workout exercises, custom exercises, aliases, profile, idempotency keys, pending actions, MCP audit, approval, sessions, accounts, OAuth tokens and consents, and the user row, then redirects to `/sign-in?deleted=1&lang=...`. The server cannot delete the local copy in the browser: the danger zone and the sign-in message say to clear it in the app under **Settings → Reset**. The SPA exposes this page from **Settings → Account & security** whenever sync is configured: signed-in users see their email and **Manage account**, while signed-out users are prompted to sign in and the link redirects through `/sign-in?next=/account`. Admin navigation also links **My account**. There is no SPA `/account` route.
@@ -194,7 +231,7 @@ For production:
 
 Deployment can be automated. The `.github/workflows/deploy-api.yml` workflow runs on a push to `main` with changes under `server/`, and performs typecheck, tests, Neon migrations, OAuth client provisioning and `wrangler deploy`. It needs the `CLOUDFLARE_API_TOKEN`, `DATABASE_URL` and `DATABASE_URL_UNPOOLED` secrets plus the `CLOUDFLARE_ACCOUNT_ID` variable.
 
-The MCP URL of your own server: `<BETTER_AUTH_URL>/mcp`, for example `https://gymlog-api.bxedi.workers.dev/mcp`.
+The MCP URL of your own server: `<BETTER_AUTH_URL>/mcp`, for example `https://gymlog-api.fastapicloud.dev/mcp`.
 
 ### Connecting the UI to your server
 

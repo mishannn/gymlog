@@ -1,0 +1,63 @@
+{% extends "console.html" %}
+{% from "macros.html" import badge, submit, post_hidden, notice with context %}
+{% block content %}
+<header class="page-head">
+  <div class="page-head-main">
+    <h1 class="page-title">{{ t(locale, 'admin.workouts.heading') }}</h1>
+    <p class="page-subtitle">{{ t(locale, 'admin.workouts.subtitle') }}</p>
+  </div>
+</header>
+{% if page_notice %}{{ notice(page_notice, notice_tone) }}{% endif %}
+<section class="card">
+  <form class="filter-form" method="get" action="/admin/panel/workouts">
+    <input type="hidden" name="lang" value="{{ locale }}">
+    <div class="filter-fields">
+      <div class="field"><label for="email">{{ t(locale, 'admin.workouts.emailFilter') }}</label><input id="email" name="email" type="search" value="{{ filters.email }}" placeholder="user@example.com"></div>
+      <div class="field"><label for="date">{{ t(locale, 'admin.workouts.dateFilter') }}</label><input id="date" name="date" type="date" value="{{ filters.date }}"></div>
+      <div class="field"><label for="wid">{{ t(locale, 'admin.workouts.idFilter') }}</label><input id="wid" name="id" type="search" value="{{ filters.id }}"></div>
+      <div class="field"><label for="wstatus">{{ t(locale, 'admin.workouts.statusFilter') }}</label>
+        <select id="wstatus" name="status">
+          <option value="">{{ t(locale, 'common.all') }}</option>
+          <option value="active"{% if filters.status == 'active' %} selected{% endif %}>{{ t(locale, 'admin.workouts.active') }}</option>
+          <option value="deleted"{% if filters.status == 'deleted' %} selected{% endif %}>{{ t(locale, 'admin.workouts.deleted') }}</option>
+        </select>
+      </div>
+    </div>
+    <div class="filter-actions">
+      <button class="button" type="submit">{{ t(locale, 'common.filter') }}</button>
+      <a class="button secondary" href="/admin/panel/workouts">{{ t(locale, 'common.reset') }}</a>
+    </div>
+  </form>
+  {% if workouts %}
+  <div class="table-box">
+    <table class="workouts-table">
+      <thead><tr><th>{{ t(locale, 'admin.workouts.workout') }}</th><th>{{ t(locale, 'admin.workouts.user') }}</th><th>{{ t(locale, 'admin.workouts.note') }}</th><th>{{ t(locale, 'common.status') }}</th><th>{{ t(locale, 'common.actions') }}</th></tr></thead>
+      <tbody>
+      {% for workout in workouts %}
+        <tr>
+          <td><a class="table-link" href="/admin/panel/workouts/{{ workout.id }}"><time datetime="{{ workout.date }}">{{ format_day(locale, workout.date) }}</time></a><div class="sub mono"><code>{{ workout.id }}</code></div></td>
+          <td><div class="user-cell small"><span class="avatar" aria-hidden="true">{{ workout.initials }}</span><span class="user-cell-text"><strong>{{ workout.user_name }}</strong><span class="sub" title="{{ workout.user_email }}">{{ workout.user_email }}</span></span></div></td>
+          <td class="note-cell">{{ workout.note or '—' }}</td>
+          <td>{{ badge(t(locale, 'admin.workouts.deleted' if workout.deleted_at else 'admin.workouts.active'), 'deleted' if workout.deleted_at else 'approved', true) }}</td>
+          <td><div class="row-actions">
+            <a class="button secondary small" href="/admin/panel/workouts/{{ workout.id }}">{{ t(locale, 'admin.workouts.open') }}</a>
+            <form method="post" action="/admin/panel/workouts/{{ workout.id }}/{{ 'restore' if workout.deleted_at else 'delete' }}" class="inline-form">
+              {{ post_hidden() }}
+              {{ submit(t(locale, 'admin.workouts.restore') if workout.deleted_at else t(locale, 'admin.workouts.delete'), '' if workout.deleted_at else 'danger', 'small') }}
+            </form>
+          </div></td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <nav class="pagination" aria-label="{{ t(locale, 'common.page', {'page': page, 'pages': pages}) }}">
+    <span class="pagination-info">{{ t(locale, 'common.page', {'page': page, 'pages': pages}) }} · {{ total }}</span>
+    <div class="pagination-actions">
+      <a class="button secondary small{% if page <= 1 %} is-disabled{% endif %}" href="{{ page_href(max(1, page - 1)) }}">{{ t(locale, 'common.previous') }}</a>
+      <a class="button secondary small{% if page >= pages %} is-disabled{% endif %}" href="{{ page_href(min(pages, page + 1)) }}">{{ t(locale, 'common.next') }}</a>
+    </div>
+  </nav>
+  {% else %}<div class="empty" role="status">{{ t(locale, 'admin.workouts.empty') }}</div>{% endif %}
+</section>
+{% endblock %}

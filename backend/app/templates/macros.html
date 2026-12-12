@@ -1,0 +1,26 @@
+{% macro brand_icon(klass) -%}
+<span class="{{ klass }}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.5 6.5v11M17.5 6.5v11M3.5 9v6M20.5 9v6M6.5 12h11"/></svg></span>
+{%- endmacro %}
+{% macro brand() -%}
+<a class="brand" href="/">{{ brand_icon("brand-mark") }}<span>gymlog<span class="brand-dot">.</span></span></a>
+{%- endmacro %}
+{% macro locale_switch(href_en=None, href_ru=None) -%}
+<nav class="lang-switch" aria-label="{{ t(locale, 'language.label') }}">
+  <a href="{{ href_en or locale_href(current_path or '/', 'en') }}"{% if locale == 'en' %} aria-current="true"{% endif %} lang="en">EN</a>
+  <a href="{{ href_ru or locale_href(current_path or '/', 'ru') }}"{% if locale == 'ru' %} aria-current="true"{% endif %} lang="ru">RU</a>
+</nav>
+{%- endmacro %}
+{% macro notice(message, tone='success') -%}
+{% set cls = 'error' if tone == 'error' else ('notice' if tone == 'warning' else 'success') %}
+<div class="{{ cls }}" role="{{ 'alert' if tone == 'error' else 'status' }}">{{ message }}</div>
+{%- endmacro %}
+{% macro badge(text, tone='', dot=false) -%}
+<span class="badge{% if tone and tone != 'neutral' %} {{ tone }}{% endif %}{% if dot %} badge-status{% endif %}">{{ text }}</span>
+{%- endmacro %}
+{% macro submit(text, variant='', size='', name=None, value=None, disabled=false) -%}
+<button class="button{% if variant %} {{ variant }}{% endif %}{% if size %} {{ size }}{% endif %}" type="submit"{% if name %} name="{{ name }}"{% endif %}{% if value is not none %} value="{{ value }}"{% endif %}{% if disabled %} disabled{% endif %}>{{ text }}</button>
+{%- endmacro %}
+{% macro post_hidden() -%}
+<input type="hidden" name="csrf" value="{{ csrf }}">
+<input type="hidden" name="lang" value="{{ locale }}">
+{%- endmacro %}

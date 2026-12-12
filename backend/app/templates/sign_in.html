@@ -1,0 +1,32 @@
+{% extends "auth.html" %}
+{% from "macros.html" import notice, submit with context %}
+{% block panel %}
+<p class="eyebrow">Gymlog</p>
+<h1>{{ t(locale, 'signIn.heading') }}</h1>
+<p class="lede">{{ t(locale, 'signIn.description') }}</p>
+{% if deleted %}{{ notice(t(locale, 'signIn.deleted'), 'warning') }}{% endif %}
+{% if error %}{{ notice(error, 'error') }}{% endif %}
+<form class="form-grid" method="post" action="/sign-in">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <input type="hidden" name="lang" value="{{ locale }}">
+  <input type="hidden" name="oauth_query" value="{{ oauth_query or '' }}">
+  <input type="hidden" name="next" value="{{ next_path or '' }}">
+  <div class="field">
+    <label for="email">{{ t(locale, 'signIn.email') }}</label>
+    <input id="email" name="email" type="email" autocomplete="username" inputmode="email" required>
+  </div>
+  <div class="field">
+    <label for="password">{{ t(locale, 'signIn.password') }}</label>
+    <input id="password" name="password" type="password" autocomplete="current-password" required>
+  </div>
+  {{ submit(t(locale, 'signIn.submit')) }}
+</form>
+<div class="link-row">
+  <div class="link-row-primary"><a href="{{ register_href }}">{{ t(locale, 'signIn.createAccount') }}</a></div>
+  <div class="link-row-secondary">
+    {% if home_url %}<a href="{{ home_url }}">{{ t(locale, 'common.openApp') }}</a>{% endif %}
+    <a href="{{ locale_href(current_path, 'en' if locale == 'ru' else 'ru') }}">{{ 'English' if locale == 'ru' else 'Русский' }}</a>
+  </div>
+</div>
+<p class="fineprint">{{ t(locale, 'signIn.pendingNotice') }} {{ t(locale, 'signIn.mcpHint') }}</p>
+{% endblock %}

@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% from "macros.html" import brand, locale_switch, submit with context %}
+{% block body %}
+<div class="admin-shell">
+  <header class="admin-topbar">
+    <div class="admin-topbar-inner">
+      {{ brand() }}
+      <nav class="admin-nav" aria-label="{{ nav_label }}">
+        {% for item in nav %}
+        <a href="{{ item.href }}"{% if item.current %} aria-current="page"{% endif %}>{{ item.label }}</a>
+        {% endfor %}
+      </nav>
+      <div class="admin-account">
+        <span class="meta">{{ email }}</span>
+        {{ locale_switch() }}
+        <form method="post" action="/sign-out" class="sign-out-form">
+          <input type="hidden" name="csrf" value="{{ csrf }}">
+          <input type="hidden" name="lang" value="{{ locale }}">
+          {{ submit(t(locale, 'common.signOut'), 'secondary', 'small') }}
+        </form>
+      </div>
+    </div>
+  </header>
+  <main class="admin-main">
+    {% block content %}{% endblock %}
+  </main>
+  <footer class="admin-footer">{{ footer }}</footer>
+</div>
+{% endblock %}

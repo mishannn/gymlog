@@ -1,0 +1,26 @@
+{% extends "console.html" %}
+{% from "macros.html" import badge with context %}
+{% block content %}
+<header class="page-head">
+  <div class="page-head-main">
+    <h1 class="page-title">{{ t(locale, 'admin.audit.heading') }}</h1>
+    <p class="page-subtitle">{{ t(locale, 'admin.audit.subtitle') }}</p>
+  </div>
+</header>
+<section class="card">
+  {% if rows %}
+  <div class="audit-feed">
+    {% for row in rows %}
+    <article class="audit-item">
+      <span class="audit-dot" aria-hidden="true"></span>
+      <div class="audit-body">
+        <div class="audit-line"><strong>{{ row.actor_email or t(locale, 'admin.audit.system') }}</strong> {{ badge(row.action) }}<time class="audit-time">{{ format_when(locale, row.created_at) }}</time></div>
+        <div class="audit-target"><span class="muted">{{ row.target_type }}</span><code>{{ row.target_id or '—' }}</code></div>
+        {% if row.detail %}<p class="audit-detail">{{ row.detail }}</p>{% endif %}
+      </div>
+    </article>
+    {% endfor %}
+  </div>
+  {% else %}<div class="empty" role="status">{{ t(locale, 'admin.audit.empty') }}</div>{% endif %}
+</section>
+{% endblock %}

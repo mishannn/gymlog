@@ -1,0 +1,117 @@
+{% extends "console.html" %}
+{% from "macros.html" import badge, submit, post_hidden, notice with context %}
+{% block content %}
+<header class="page-head">
+  <div class="page-head-main">
+    <h1 class="page-title">{{ t(locale, 'admin.users.heading') }}</h1>
+    <p class="page-subtitle">{{ t(locale, 'admin.users.subtitle') }}</p>
+  </div>
+</header>
+{% if page_notice %}{{ notice(page_notice, notice_tone) }}{% endif %}
+<section class="card">
+  <form class="filter-form" method="get" action="/admin/panel/users">
+    <input type="hidden" name="lang" value="{{ locale }}">
+    <div class="filter-fields">
+      <div class="field">
+        <label for="q">{{ t(locale, 'common.search') }}</label>
+        <input id="q" name="q" type="search" value="{{ q }}" placeholder="{{ t(locale, 'admin.users.searchPlaceholder') }}">
+      </div>
+      <div class="field">
+        <label for="status">{{ t(locale, 'admin.users.statusFilter') }}</label>
+        <select id="status" name="status">
+          <option value="">{{ t(locale, 'common.all') }}</option>
+          {% for value in ['pending', 'approved', 'rejected', 'banned', 'admin'] %}
+          <option value="{{ value }}"{% if status == value %} selected{% endif %}>{{ t(locale, 'admin.users.status.' + value) }}</option>
+          {% endfor %}
+        </select>
+      </div>
+    </div>
+    <div class="filter-actions">
+      <button class="button" type="submit">{{ t(locale, 'common.filter') }}</button>
+      <a class="button secondary" href="/admin/panel/users">{{ t(locale, 'common.reset') }}</a>
+    </div>
+  </form>
+  {% if users %}
+  <div class="table-box">
+    <table class="users-table">
+      <thead><tr><th>{{ t(locale, 'admin.users.user') }}</th><th>{{ t(locale, 'common.role') }}</th><th>{{ t(locale, 'common.status') }}</th><th>{{ t(locale, 'common.created') }}</th><th>{{ t(locale, 'admin.users.actions') }}</th></tr></thead>
+      <tbody>
+      {% for user in users %}
+        <tr>
+          <td><div class="user-cell"><span class="avatar" aria-hidden="true">{{ user.initials }}</span><span class="user-cell-text"><strong>{{ user.name }}</strong><span class="sub" title="{{ user.email }}">{{ user.email }}</span></span></div></td>
+          <td class="nowrap"><span class="role-pill{% if user.state == 'admin' %} admin{% endif %}">{{ user.role or 'user' }}</span></td>
+          <td>
+            {{ badge(t(locale, 'admin.users.status.' + user.state), user.state, true) }}
+            {% if user.state == 'banned' and user.ban_reason %}<div class="sub ban-reason">{{ user.ban_reason }}</div>{% endif %}
+          </td>
+          <td class="nowrap meta">{{ format_date(locale, user.created_at) if user.created_at else '—' }}</td>
+          <td>
+            <div class="row-actions">
+            {% if user.is_self %}
+              <span class="muted">{{ t(locale, 'admin.users.self') }}</span>
+            {% elif user.last_admin %}
+              <span class="muted">{{ t(locale, 'admin.users.lastAdmin') }}</span>
+            {% else %}
+              {% if user.can_approve %}
+              <form method="post" action="/admin/panel/users/{{ user.id }}/approve" class="inline-form">{{ post_hidden() }}{{ submit(t(locale, 'admin.users.approve'), size='small') }}</form>
+              {% endif %}
+              {% if user.can_reject %}
+              <form method="post" action="/admin/panel/users/{{ user.id }}/reject" class="inline-form">{{ post_hidden() }}{{ submit(t(locale, 'admin.users.reject'), 'secondary', 'small') }}</form>
+              {% endif %}
+              {% if user.can_unban %}
+              <form method="post" action="/admin/panel/users/{{ user.id }}/unban" class="inline-form">{{ post_hidden() }}{{ submit(t(locale, 'admin.users.unban'), size='small') }}</form>
+              {% endif %}
+              {% if user.can_manage or user.show_delete %}
+              <details class="row-menu">
+                <summary class="button secondary small">{{ t(locale, 'admin.users.manage') }}</summary>
+                <div class="row-menu-panel">
+                  {% if user.can_manage %}
+                  <div class="menu-section">
+                    <span class="menu-label">{{ t(locale, 'admin.users.access') }}</span>
+                    <form method="post" action="/admin/panel/users/{{ user.id }}/role" class="menu-form">
+                      {{ post_hidden() }}
+                      <input type="hidden" name="role" value="{{ 'user' if user.state == 'admin' else 'admin' }}">
+                      {{ submit(t(locale, 'admin.users.makeUser') if user.state == 'admin' else t(locale, 'admin.users.makeAdmin'), 'secondary', 'small') }}
+                    </form>
+                    <form method="post" action="/admin/panel/users/{{ user.id }}/ban" class="menu-form">
+                      {{ post_hidden() }}
+                      <input name="ban_reason" type="text" maxlength="200" placeholder="{{ t(locale, 'admin.users.banReasonPlaceholder') }}" aria-label="{{ t(locale, 'admin.users.banReason') }}">
+                      {{ submit(t(locale, 'admin.users.ban'), 'danger', 'small') }}
+                    </form>
+                  </div>
+                  {% endif %}
+                  <details class="danger-block">
+                    <summary class="button danger small">{{ t(locale, 'admin.users.deletePermanently') }}</summary>
+                    <form class="form-grid danger-form" method="post" action="/admin/panel/users/{{ user.id }}/delete">
+                      {{ post_hidden() }}
+                      <p class="meta">{{ t(locale, 'admin.users.deleteHint') }}</p>
+                      <div class="field">
+                        <label for="delete-email-{{ user.id }}">{{ t(locale, 'admin.users.deleteConfirmLabel', {'email': user.email}) }}</label>
+                        <input id="delete-email-{{ user.id }}" name="confirm_email" type="email" autocomplete="off" inputmode="email" placeholder="{{ user.email }}" required>
+                      </div>
+                      {{ submit(t(locale, 'admin.users.deleteSubmit'), 'danger', 'small') }}
+                    </form>
+                  </details>
+                </div>
+              </details>
+              {% endif %}
+            {% endif %}
+            </div>
+          </td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <nav class="pagination" aria-label="{{ t(locale, 'common.page', {'page': page, 'pages': pages}) }}">
+    <span class="pagination-info">{{ t(locale, 'common.page', {'page': page, 'pages': pages}) }} · {{ total }}</span>
+    <div class="pagination-actions">
+      <a class="button secondary small{% if page <= 1 %} is-disabled{% endif %}" href="{{ page_href(max(1, page - 1)) }}">{{ t(locale, 'common.previous') }}</a>
+      <a class="button secondary small{% if page >= pages %} is-disabled{% endif %}" href="{{ page_href(min(pages, page + 1)) }}">{{ t(locale, 'common.next') }}</a>
+    </div>
+  </nav>
+  {% else %}
+  <div class="empty" role="status">{{ t(locale, 'admin.users.empty') }}</div>
+  {% endif %}
+</section>
+{% endblock %}
