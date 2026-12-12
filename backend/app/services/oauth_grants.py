@@ -11,6 +11,7 @@ from ..models import User
 from .accounts import user_may_sign_in
 from .oauth import (
     consume_authorization_code,
+    create_id_token,
     create_access_token,
     create_refresh_token,
     find_refresh_token,
@@ -58,6 +59,10 @@ async def grant_authorization_code(
         "expires_in": settings.access_token_ttl_seconds,
         "scope": " ".join(scopes),
     }
+    if "openid" in scopes:
+        payload["id_token"] = await create_id_token(
+            session, user=user, client_id=client_id, settings=settings
+        )
     if "offline_access" in scopes:
         refresh, _row = await create_refresh_token(
             session,

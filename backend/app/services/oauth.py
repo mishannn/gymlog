@@ -207,6 +207,69 @@ async def create_access_token(
     return token
 
 
+async def create_id_token(
+    session: AsyncSession,
+    *,
+    user: User,
+    client_id: str,
+    settings: Settings | None = None,
+) -> str:
+    settings = settings or get_settings()
+    key_row = await get_or_create_jwk(session)
+    now = int(time.time())
+    claims = {
+        "iss": issuer(settings),
+        "sub": user.id,
+        "aud": client_id,
+        "iat": now,
+        "exp": now + settings.access_token_ttl_seconds,
+        "email": user.email,
+        "email_verified": bool(user.email_verified),
+        "name": user.name,
+    }
+    return jwt.encode(
+        claims,
+        key_row.private_key,
+        algorithm="RS256",
+        headers={"kid": key_row.id},
+    )
+
+
+async def verify_userinfo_token(
+    session: AsyncSession, token: str, settings: Settings | None = None
+) -> dict[str, Any]:
+    settings = settings or get_settings()
+    key_row = await get_or_create_jwk(session)
+    try:
+        claims = jwt.decode(
+            token,
+            key_row.public_key,
+            algorithms=["RS256"],
+            issuer=[issuer(settings), settings.base_url],
+            options={"verify_aud": False, "require": ["exp", "sub", "iss", "jti"]},
+        )
+    except jwt.InvalidTokenError as error:
+        raise ApiAuthError(401, "Invalid access token.", 'Bearer error="invalid_token"') from error
+    row = await session.get(OauthAccessToken, str(claims.get("jti") or ""))
+    if row is None or row.revoked is not None:
+        raise ApiAuthError(401, "Access token has been revoked.", 'Bearer error="invalid_token"')
+    if row.expires_at and row.expires_at.replace(
+        tzinfo=UTC if row.expires_at.tzinfo is None else row.expires_at.tzinfo
+    ) < datetime.now(UTC):
+        raise ApiAuthError(401, "Access token has expired.", 'Bearer error="invalid_token"')
+    user = await session.get(User, str(claims.get("sub")))
+    if user is None or user.banned:
+        raise ApiAuthError(401, "Access token owner is not available.", 'Bearer error="invalid_token"')
+    if await approval_status(session, user.id) not in (None, "approved"):
+        raise ApiAuthError(401, "Account is not approved.", 'Bearer error="invalid_token"')
+    return {
+        "sub": user.id,
+        "email": user.email,
+        "email_verified": bool(user.email_verified),
+        "name": user.name,
+    }
+
+
 async def create_refresh_token(
     session: AsyncSession,
     *,
@@ -552,6 +615,8 @@ def authorization_metadata(settings: Settings) -> dict[str, Any]:
         "authorization_endpoint": f"{base}/api/auth/oauth2/authorize",
         "token_endpoint": f"{base}/api/auth/oauth2/token",
         "jwks_uri": f"{base}/api/auth/jwks",
+        "userinfo_endpoint": f"{base}/api/auth/oauth2/userinfo",
+        "revocation_endpoint": f"{base}/api/auth/oauth2/revoke",
         "response_types_supported": ["code"],
         "grant_types_supported": ["authorization_code", "refresh_token"],
         "code_challenge_methods_supported": ["S256"],

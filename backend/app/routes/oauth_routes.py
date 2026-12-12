@@ -27,6 +27,7 @@ from ..services.accounts import get_session_user, user_may_sign_in
 from ..services.oauth import (
     OAUTH_SCOPES,
     authorization_metadata,
+    find_refresh_token,
     get_client,
     get_or_create_jwk,
     has_consent,
@@ -37,6 +38,7 @@ from ..services.oauth import (
     resolve_client,
     save_consent,
     validate_scopes,
+    verify_userinfo_token,
 )
 from ..services.rate_limit import (
     check_rate_limit,
@@ -254,6 +256,53 @@ async def change_password(request: Request, session: AsyncSession = Depends(get_
     return response
 
 
+@router.get("/api/auth/oauth2/userinfo")
+async def userinfo(request: Request, session: AsyncSession = Depends(get_session)):
+    header = request.headers.get("authorization") or ""
+    if not header.lower().startswith("bearer "):
+        response = json_error(401, "UNAUTHORIZED", "Bearer access token required.")
+        response.headers["WWW-Authenticate"] = "Bearer"
+        return response
+    try:
+        info = await verify_userinfo_token(session, header[7:].strip())
+    except Exception as error:
+        from ..errors import ApiAuthError
+
+        if isinstance(error, ApiAuthError):
+            response = json_error(401, "UNAUTHORIZED", error.message)
+            if error.challenge:
+                response.headers["WWW-Authenticate"] = error.challenge
+            return response
+        raise
+    await session.commit()
+    return info
+
+
+@router.post("/api/auth/oauth2/revoke")
+async def revoke_token(request: Request, session: AsyncSession = Depends(get_session)):
+    form = await request.form()
+    raw = str(form.get("token") or "")
+    if raw:
+        from ..models import OauthAccessToken
+
+        try:
+            claims = json.loads(
+                __import__("base64").urlsafe_b64decode(
+                    raw.split(".")[1] + "=" * (-len(raw.split(".")[1]) % 4)
+                )
+            )
+            jti = str(claims.get("jti") or "")
+            row = await session.get(OauthAccessToken, jti)
+            if row is not None:
+                row.revoked = datetime.now(UTC)
+        except Exception:
+            refresh = await find_refresh_token(session, raw)
+            if refresh is not None:
+                refresh.revoked = datetime.now(UTC)
+    await session.commit()
+    return Response(status_code=200)
+
+
 @router.get("/api/auth/oauth2/authorize")
 async def authorize(request: Request, session: AsyncSession = Depends(get_session)):
     settings = get_settings()
@@ -308,11 +357,20 @@ async def authorize(request: Request, session: AsyncSession = Depends(get_sessio
 
     found = await optional_user(session, request)
     if found is None or not await user_may_sign_in(session, found.user):
+        if params.get("prompt") == "none":
+            await session.commit()
+            return RedirectResponse(
+                _oauth_error_redirect(
+                    redirect_uri, "login_required", "Sign-in is required.", state
+                ),
+                status_code=302,
+            )
         query = _query_without_sig(request.url.query, ("sig",))
         await session.commit()
         return RedirectResponse(f"/sign-in?{query}", status_code=302)
 
-    if params.get("prompt") != "consent" and not client.skip_consent:
+    consent = True
+    if not client.skip_consent:
         consent = await has_consent(
             session,
             user_id=found.user.id,
@@ -320,17 +378,22 @@ async def authorize(request: Request, session: AsyncSession = Depends(get_sessio
             scopes=scopes,
             resources=resources,
         )
-        if not consent:
-            query = _query_without_sig(request.url.query, ("sig",))
-            signed = with_signed_query(query, settings.better_auth_secret)
-            await session.commit()
-            return RedirectResponse(f"/consent?{signed}", status_code=302)
-    if params.get("prompt") == "none":
+    if not consent and params.get("prompt") == "none":
         await session.commit()
         return RedirectResponse(
             _oauth_error_redirect(redirect_uri, "consent_required", "Consent is required.", state),
             status_code=302,
         )
+    if not consent and params.get("prompt") != "consent":
+        query = _query_without_sig(request.url.query, ("sig",))
+        signed = with_signed_query(query, settings.better_auth_secret)
+        await session.commit()
+        return RedirectResponse(f"/consent?{signed}", status_code=302)
+    if not consent and params.get("prompt") == "consent":
+        query = _query_without_sig(request.url.query, ("sig",))
+        signed = with_signed_query(query, settings.better_auth_secret)
+        await session.commit()
+        return RedirectResponse(f"/consent?{signed}", status_code=302)
 
     code, _row = await issue_authorization_code(
         session,

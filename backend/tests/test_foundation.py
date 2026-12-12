@@ -196,9 +196,15 @@ def test_sign_in_page_and_next(client, user_a):
 
 
 def test_oauth_authorization_and_audience(client, user_a):
-    cookie, token = user_a
+    cookie, _token = user_a
+    token = oauth_token(
+        client,
+        cookie,
+        scope="openid profile email gymlog:read gymlog:write offline_access",
+    )
     assert token["access_token"].count(".") == 2
     assert token["refresh_token"]
+    assert token["id_token"].count(".") == 2
     state = client.get("/api/sync", headers={"authorization": f"Bearer {token['access_token']}"})
     assert state.status_code == 200
     assert state.json() == {"workouts": [], "customExercises": [], "syncedAt": state.json()["syncedAt"]}
@@ -208,6 +214,13 @@ def test_oauth_authorization_and_audience(client, user_a):
         "/api/sync", headers={"authorization": f"Bearer {mcp_token['access_token']}"}
     )
     assert wrong_audience.status_code == 401
+
+    userinfo = client.get(
+        "/api/auth/oauth2/userinfo",
+        headers={"authorization": f"Bearer {token['access_token']}"},
+    )
+    assert userinfo.status_code == 200
+    assert userinfo.json()["email"] == "a@example.com"
 
     refresh = client.post(
         "/api/auth/spa/refresh",
