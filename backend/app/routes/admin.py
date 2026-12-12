@@ -123,7 +123,12 @@ async def _admin_json_user(request: Request, session: AsyncSession):
     return found
 
 
-def _user_view(row: User, approval: str | None) -> dict:
+def _user_view(
+    row: User,
+    approval: str | None,
+    requested_at: int | None = None,
+    reviewed_at: int | None = None,
+) -> dict:
     state = user_state(
         role=row.role,
         banned=row.banned,
@@ -139,13 +144,21 @@ def _user_view(row: User, approval: str | None) -> dict:
         "ban_reason": row.ban_reason,
         "created_at": row.created_at,
         "state": state,
+        "approval_status": approval,
+        "requested_at": requested_at,
+        "reviewed_at": reviewed_at,
         "initials": initials(row.name, row.email),
     }
 
 
 async def _user_rows(session: AsyncSession, where=None, limit: int | None = None):
     statement = (
-        select(User, UserApproval.status)
+        select(
+            User,
+            UserApproval.status,
+            UserApproval.requested_at,
+            UserApproval.reviewed_at,
+        )
         .outerjoin(UserApproval, UserApproval.user_id == User.id)
         .order_by(User.created_at.desc())
     )
@@ -154,7 +167,8 @@ async def _user_rows(session: AsyncSession, where=None, limit: int | None = None
     if limit:
         statement = statement.limit(limit)
     return [
-        _user_view(row[0], row[1]) for row in (await session.execute(statement)).all()
+        _user_view(row[0], row[1], row[2], row[3])
+        for row in (await session.execute(statement)).all()
     ]
 
 
@@ -377,7 +391,7 @@ async def admin_users_json(request: Request, session: AsyncSession = Depends(get
                 "role": row["role"] or "user",
                 "banned": bool(row["banned"]),
                 "banReason": row["ban_reason"],
-                "approvalStatus": row["state"],
+                "approvalStatus": row.get("approval_status") or row["state"],
                 "createdAt": int(row["created_at"].timestamp() * 1000)
                 if row["created_at"]
                 else None,
