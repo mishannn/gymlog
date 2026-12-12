@@ -61,7 +61,7 @@ async def main(base: str | None = None) -> None:
             if row is None:
                 session.add(
                     OauthResource(
-                        id=f"res_{identifier.rsplit('/', 1)[-1]}",
+                        id=str(uuid.uuid4()),
                         identifier=identifier,
                         name=name,
                         access_token_ttl=3600,

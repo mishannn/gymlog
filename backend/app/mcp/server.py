@@ -98,7 +98,7 @@ class MCPAccessMiddleware:
             except ValueError:
                 pass
 
-        if required == SCOPES["write"]:
+        if required:
             settings = get_settings()
             header = dict(scope.get("headers") or []).get(b"authorization", b"").decode()
             token = header[7:].strip() if header.lower().startswith("bearer ") else ""
@@ -110,7 +110,7 @@ class MCPAccessMiddleware:
                             session,
                             token,
                             audience=settings.mcp_resource,
-                            required_scopes=[SCOPES["write"]],
+                            required_scopes=[required],
                             settings=settings,
                         )
                     except ApiAuthError as error:
@@ -124,7 +124,7 @@ class MCPAccessMiddleware:
                                 headers={
                                     "WWW-Authenticate": (
                                         'Bearer error="insufficient_scope", '
-                                        'scope="gymlog:write", '
+                                        f'scope="{required}", '
                                         f'resource_metadata="{settings.base_url}/.well-known/oauth-protected-resource/mcp"'
                                     )
                                 },

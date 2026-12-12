@@ -5,7 +5,7 @@ import time
 import uuid
 from typing import Any
 
-from sqlalchemy import delete, desc, select
+from sqlalchemy import delete, desc, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..errors import ToolError
@@ -193,7 +193,11 @@ async def undo_last_change(session: AsyncSession, user_id: str) -> dict[str, Any
     row = (
         await session.execute(
             select(McpAudit)
-            .where(McpAudit.user_id == user_id, McpAudit.tool != "undo_last_change")
+            .where(
+                McpAudit.user_id == user_id,
+                McpAudit.tool != "undo_last_change",
+                or_(McpAudit.result_summary.is_(None), McpAudit.result_summary != "undone"),
+            )
             .order_by(desc(McpAudit.created_at))
             .limit(1)
         )

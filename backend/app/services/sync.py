@@ -54,6 +54,12 @@ MUSCLE_GROUPS_FALLBACK = {
 }
 
 
+def js_number_string(value: int | float) -> str:
+    if isinstance(value, float) and value.is_integer():
+        return str(int(value))
+    return str(value)
+
+
 def deterministic_id(*parts: str) -> str:
     digest = hashlib.sha256("\0".join(parts).encode("utf-8")).digest()[:16]
     data = bytearray(digest)
@@ -636,7 +642,9 @@ async def sync_all(
                     "id": entry_id,
                     "workout_id": workout_id,
                     "exercise_id": exercise_id,
-                    "position": item.get("position") or next_entry_position,
+                    "position": item["position"]
+                    if item.get("position") is not None
+                    else next_entry_position,
                     "created_at": now,
                     "updated_at": now,
                 }
@@ -686,7 +694,9 @@ async def sync_all(
                     ) >= (existing_set.updated_at or 0)
                     if can_apply:
                         existing_set.position = (
-                            set_value.get("position") or existing_set.position
+                            set_value["position"]
+                            if set_value.get("position") is not None
+                            else existing_set.position
                         )
                         existing_set.weight_kg = set_value["weight"]
                         existing_set.reps = set_value["reps"]
@@ -701,8 +711,8 @@ async def sync_all(
                                 user_id,
                                 workout_id,
                                 set_value["id"],
-                                str(set_value["weight"]),
-                                str(set_value["reps"]),
+                                js_number_string(set_value["weight"]),
+                                js_number_string(set_value["reps"]),
                             ),
                             "workout_id": workout_id,
                             "exercise_id": exercise_id,
@@ -721,7 +731,9 @@ async def sync_all(
                         "id": set_value["id"],
                         "workout_id": workout_id,
                         "exercise_id": exercise_id,
-                        "position": set_value.get("position") or next_position,
+                        "position": set_value["position"]
+                        if set_value.get("position") is not None
+                        else next_position,
                         "weight_kg": set_value["weight"],
                         "reps": set_value["reps"],
                         "created_at": set_value.get("createdAt") or now,

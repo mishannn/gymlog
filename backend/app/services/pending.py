@@ -4,7 +4,7 @@ import json
 import time
 import uuid
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..errors import ToolError
@@ -49,6 +49,12 @@ async def consume_confirm_token(
         raise ToolError("CONFIRM_INVALID", "The confirmation token has already been used.")
     if row.expires_at < int(time.time() * 1000):
         raise ToolError("CONFIRM_EXPIRED", "The confirmation token has expired (TTL 5 minutes).")
-    row.consumed_at = int(time.time() * 1000)
-    await session.flush()
+    consumed = await session.execute(
+        update(PendingAction)
+        .where(PendingAction.id == token, PendingAction.consumed_at.is_(None))
+        .values(consumed_at=int(time.time() * 1000))
+        .returning(PendingAction.id)
+    )
+    if consumed.first() is None:
+        raise ToolError("CONFIRM_INVALID", "The confirmation token has already been used.")
     return json.loads(row.payload_json)
