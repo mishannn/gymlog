@@ -79,7 +79,7 @@ for local development.
 | Variable | Purpose |
 | --- | --- |
 | `DATABASE_URL` | PostgreSQL URL or SQLite URL. `postgres://` is normalized to `postgresql://`; `sqlite+aiosqlite:///...` is accepted. |
-| `BETTER_AUTH_URL` | Public API origin, used for OAuth issuer/resource URLs. Falls back to `FASTAPI_PUBLIC_URL` and then `http://localhost:8000`. |
+| `BETTER_AUTH_URL` | Public API origin, used for OAuth issuer/resource URLs. Falls back to `http://localhost:8000`. |
 | `APP_ORIGIN` | SPA origin allowed by CORS and Origin checks, default `http://localhost:5173`. |
 | `APP_HOME_URL` | Public SPA URL used by “Open Gymlog” links; falls back to `APP_ORIGIN`. |
 | `BETTER_AUTH_SECRET` | HMAC secret for CSRF-adjacent identifiers and signed consent queries; at least 32 random characters. |

@@ -22,8 +22,8 @@ import (
 
 const (
 	testBase     = "https://example.com"
-	testAppHome  = "https://mishannn.github.io/gymlog/"
-	testRedirect = "https://mishannn.github.io/gymlog/oauth/callback"
+	testAppHome  = "https://gymlog.solamen.dev/"
+	testRedirect = "https://gymlog.solamen.dev/oauth/callback"
 )
 
 var (
@@ -72,7 +72,7 @@ var fixtureDataset = []ExerciseData{
 func TestMain(m *testing.M) {
 	os.Setenv("DATABASE_URL", "sqlite+aiosqlite:///"+testDBPath)
 	os.Setenv("BETTER_AUTH_URL", testBase)
-	os.Setenv("APP_ORIGIN", "https://mishannn.github.io")
+	os.Setenv("APP_ORIGIN", "https://gymlog.solamen.dev")
 	os.Setenv("APP_HOME_URL", testAppHome)
 	os.Setenv("BETTER_AUTH_SECRET", "test-secret-at-least-32-characters-long")
 	os.Setenv("ADMIN_BOOTSTRAP_TOKEN", "test-bootstrap-token")
@@ -390,9 +390,9 @@ func TestHealthDiscoveryAndHardening(t *testing.T) {
 		t.Fatalf("as metadata: %d %s", resp.StatusCode, raw)
 	}
 	resp, _ = doRequest(t, "OPTIONS", "/api/sync", "", map[string]string{
-		"origin": "https://mishannn.github.io", "access-control-request-method": "POST",
+		"origin": "https://gymlog.solamen.dev", "access-control-request-method": "POST",
 	})
-	if resp.StatusCode != 204 || resp.Header.Get("Access-Control-Allow-Origin") != "https://mishannn.github.io" {
+	if resp.StatusCode != 204 || resp.Header.Get("Access-Control-Allow-Origin") != "https://gymlog.solamen.dev" {
 		t.Fatalf("cors preflight: %d %v", resp.StatusCode, resp.Header)
 	}
 	resp, _ = doRequest(t, "GET", "/api/sync", "", nil)
@@ -404,7 +404,7 @@ func TestHealthDiscoveryAndHardening(t *testing.T) {
 		t.Fatalf("mcp unauth: %d %s hdr=%s", resp.StatusCode, raw, resp.Header.Get("WWW-Authenticate"))
 	}
 	resp, raw = doRequest(t, "GET", "/", "", nil)
-	if resp.StatusCode != 200 || !strings.Contains(raw, "Gymlog API") || !strings.Contains(raw, `href="https://mishannn.github.io/gymlog/"`) {
+	if resp.StatusCode != 200 || !strings.Contains(raw, "Gymlog API") || !strings.Contains(raw, `href="https://gymlog.solamen.dev/"`) {
 		t.Fatalf("home: %d %s", resp.StatusCode, raw)
 	}
 	if !strings.Contains(resp.Header.Get("Content-Security-Policy"), "frame-ancestors 'none'") || resp.Header.Get("X-Frame-Options") != "DENY" {

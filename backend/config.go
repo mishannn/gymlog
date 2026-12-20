@@ -87,9 +87,6 @@ func getSettings() *Settings {
 			RefreshTokenTTLSeconds:  envInt("REFRESH_TOKEN_TTL_SECONDS", 30*24*60*60),
 			MaxSyncPayloadBytes:     envInt("MAX_SYNC_PAYLOAD_BYTES", 8*1024*1024),
 		}
-		if s.BetterAuthURL == "" {
-			s.BetterAuthURL = strings.TrimSpace(os.Getenv("FASTAPI_PUBLIC_URL"))
-		}
 		settingsVal = s
 	})
 	return settingsVal
