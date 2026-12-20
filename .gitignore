@@ -10,11 +10,9 @@ dist-ssr
 # Personal workout exports
 gymlog-import-*.csv
 
-# Python artifacts
-.venv/
-__pycache__/
-*.py[cod]
-*.egg-info/
-.pytest_cache/
-.ruff_cache/
-.nicegui/
+# Local databases and Go build artifacts
+backend/*.db
+backend/*.sqlite3
+backend/gymlog
+backend/gymlog-api
+backend/*.test

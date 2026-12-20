@@ -1,0 +1,27 @@
+{{define "console_shell"}}
+<div class="admin-shell">
+  <header class="admin-topbar">
+    <div class="admin-topbar-inner">
+      {{brand}}
+      <nav class="admin-nav" aria-label="{{.nav_label}}">
+        {{range .nav}}
+        <a href="{{.href}}"{{if .current}} aria-current="page"{{end}}>{{.label}}</a>
+        {{end}}
+      </nav>
+      <div class="admin-account">
+        <span class="meta">{{.email}}</span>
+        {{localeSwitch .locale .current_path .locale_hrefs}}
+        <form method="post" action="/sign-out" class="sign-out-form">
+          <input type="hidden" name="csrf" value="{{.csrf}}">
+          <input type="hidden" name="lang" value="{{.locale}}">
+          {{button (t .locale "common.signOut") "secondary" "small" "" "" false}}
+        </form>
+      </div>
+    </div>
+  </header>
+  <main class="admin-main">
+    {{template "content" .}}
+  </main>
+  <footer class="admin-footer">{{.footer}}</footer>
+</div>
+{{end}}

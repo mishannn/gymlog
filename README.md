@@ -8,7 +8,7 @@ Gymlog makes it easy to log strength workouts without extra steps: pick a date, 
 
 The app is for people who bring their phone to the gym and want to see progress per exercise instead of keeping a spreadsheet. A catalog of 1,324 exercises with instructions and GIFs helps you find the right movement quickly; the coach suggests how to distribute training load, and CSV lets you bring over an old history.
 
-The server is optional. Without it, Gymlog works as a local diary. If you need sync between devices or access from Claude/ChatGPT through MCP, add the separate Python/FastAPI backend deployed on FastAPI Cloud: it stores a copy of the diary and never replaces local data.
+The server is optional. Without it, Gymlog works as a local diary. If you need sync between devices or access from Claude/ChatGPT through MCP, add the separate Go backend in `backend/`: it stores a copy of the diary in PostgreSQL or SQLite and never replaces local data.
 
 ## Features
 
@@ -130,7 +130,7 @@ Build variables:
 Example build with sync enabled:
 
 ```bash
-VITE_API_URL=https://gymlog-api.fastapicloud.dev \
+VITE_API_URL=https://your-api.example.com \
 VITE_OAUTH_CLIENT_ID=gymlog-spa \
 npm run build
 ```
@@ -139,44 +139,36 @@ npm run build
 
 ### Server
 
-The active backend is `backend/`: FastAPI, SQLAlchemy 2, Alembic, PostgreSQL and
-the official Python MCP SDK, deployed on FastAPI Cloud. See
-[backend/README.md](backend/README.md) for setup, environment variables,
-migrations, seeding, OAuth clients, tests and deployment. The short version:
+The active backend is `backend/`: a Go server using chi, GORM with
+PostgreSQL/SQLite, `golang-jwt`, Argon2id and embedded templates/assets. See
+[backend/README.md](backend/README.md) for setup, environment variables, CLI
+commands, seeding, OAuth clients, tests and deployment. The short version
+requires Go 1.24+:
 
 ```bash
 cd backend
-uv sync
 cp .env.example .env          # DATABASE_URL, BETTER_AUTH_URL, secrets
-uv run alembic upgrade head
-uv run python scripts/seed.py
-uv run fastapi dev
+go run . migrate
+go run . seed
+go run . provision-clients
+go run . serve
 ```
 
-```bash
-cd backend
-uv run fastapi login
-uv run fastapi deploy
-```
+Set `BETTER_AUTH_URL`, `APP_ORIGIN`, `APP_HOME_URL`, `BETTER_AUTH_SECRET`,
+`ADMIN_BOOTSTRAP_TOKEN` and `DATABASE_URL` (PostgreSQL is recommended for
+production; SQLite works locally). After the first deployment, run the schema,
+seed and provision commands against the production database, then bootstrap
+the first administrator with `POST /admin/bootstrap`. The UI points at this
+server through `VITE_API_URL` or **Settings → Sync → Server address**.
 
-`BETTER_AUTH_URL` can be omitted on FastAPI Cloud (it uses
-`FASTAPI_PUBLIC_URL`). Set `APP_ORIGIN`, `APP_HOME_URL`, `BETTER_AUTH_SECRET`
-and `ADMIN_BOOTSTRAP_TOKEN`; connect Neon in the FastAPI Cloud dashboard (it
-sets `DATABASE_URL`) or set the URL yourself. After the first deploy, run
-`alembic upgrade head`, `scripts/seed.py` and `scripts/provision_clients.py`
-against the production database, then bootstrap the first administrator with
-`POST /admin/bootstrap`. The UI points at this server through `VITE_API_URL`
-or **Settings → Sync → Server address**.
+`backend/Dockerfile` builds a small non-root runtime image. Pushes that change
+`backend/` run `.github/workflows/deploy-api.yml`: it runs the Go test suite and
+`go vet`, then builds and pushes the image to GitHub Container Registry as
+`ghcr.io/<owner>/<repo>` with `latest` and commit SHA tags.
 
-Pushes that change `backend/` run
-`.github/workflows/deploy-api-python.yml`: it installs dependencies, runs the
-pytest suite, applies Alembic migrations, provisions OAuth clients and deploys
-with `fastapi deploy`. The `seed` workflow-dispatch input re-uploads the
-catalog.
-
-The Python backend keeps the existing table and column names and accepts
-legacy Better Auth scrypt password hashes, upgrading them to Argon2id on the
-next successful sign-in.
+The backend keeps the existing table and column names and accepts legacy
+Better Auth scrypt password hashes, upgrading them to Argon2id on the next
+successful sign-in.
 
 ### Accounts, admin panel and languages
 

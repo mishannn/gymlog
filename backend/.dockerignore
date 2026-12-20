@@ -1,0 +1,8 @@
+*.md
+*.db
+*.sqlite3
+.env
+.venv/
+.git/
+Dockerfile
+.dockerignore

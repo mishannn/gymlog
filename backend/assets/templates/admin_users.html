@@ -1,0 +1,116 @@
+{{define "body"}}{{template "console_shell" .}}{{end}}
+{{define "content"}}
+<header class="page-head">
+  <div class="page-head-main">
+    <h1 class="page-title">{{t .locale "admin.users.heading"}}</h1>
+    <p class="page-subtitle">{{t .locale "admin.users.subtitle"}}</p>
+  </div>
+</header>
+{{if .page_notice}}{{notice .page_notice .notice_tone}}{{end}}
+<section class="card">
+  <form class="filter-form" method="get" action="/admin/panel/users">
+    <input type="hidden" name="lang" value="{{.locale}}">
+    <div class="filter-fields">
+      <div class="field">
+        <label for="q">{{t .locale "common.search"}}</label>
+        <input id="q" name="q" type="search" value="{{.q}}" placeholder="{{t .locale "admin.users.searchPlaceholder"}}">
+      </div>
+      <div class="field">
+        <label for="status">{{t .locale "admin.users.statusFilter"}}</label>
+        <select id="status" name="status">
+          <option value="">{{t .locale "common.all"}}</option>
+          {{range .status_options}}
+          <option value="{{.}}"{{if eq $.status .}} selected{{end}}>{{t $.locale (printf "admin.users.status.%s" .)}}</option>
+          {{end}}
+        </select>
+      </div>
+    </div>
+    <div class="filter-actions">
+      <button class="button" type="submit">{{t .locale "common.filter"}}</button>
+      <a class="button secondary" href="/admin/panel/users">{{t .locale "common.reset"}}</a>
+    </div>
+  </form>
+  {{if .users}}
+  <div class="table-box">
+    <table class="users-table">
+      <thead><tr><th>{{t .locale "admin.users.user"}}</th><th>{{t .locale "common.role"}}</th><th>{{t .locale "common.status"}}</th><th>{{t .locale "common.created"}}</th><th>{{t .locale "admin.users.actions"}}</th></tr></thead>
+      <tbody>
+      {{range .users}}
+        <tr>
+          <td><div class="user-cell"><span class="avatar" aria-hidden="true">{{.initials}}</span><span class="user-cell-text"><strong>{{.name}}</strong><span class="sub" title="{{.email}}">{{.email}}</span></span></div></td>
+          <td class="nowrap"><span class="role-pill{{if eq .state "admin"}} admin{{end}}">{{if .role}}{{.role}}{{else}}user{{end}}</span></td>
+          <td>
+            {{badge (t $.locale (printf "admin.users.status.%s" .state)) .state true}}
+            {{if and (eq .state "banned") .ban_reason}}<div class="sub ban-reason">{{.ban_reason}}</div>{{end}}
+          </td>
+          <td class="nowrap meta">{{if .created_at}}{{formatDate $.locale .created_at}}{{else}}—{{end}}</td>
+          <td>
+            <div class="row-actions">
+            {{if .is_self}}
+              <span class="muted">{{t $.locale "admin.users.self"}}</span>
+            {{else if .last_admin}}
+              <span class="muted">{{t $.locale "admin.users.lastAdmin"}}</span>
+            {{else}}
+              {{if .can_approve}}
+              <form method="post" action="/admin/panel/users/{{.id}}/approve" class="inline-form">{{postHidden $.csrf $.locale}}{{button (t $.locale "admin.users.approve") "" "small" "" "" false}}</form>
+              {{end}}
+              {{if .can_reject}}
+              <form method="post" action="/admin/panel/users/{{.id}}/reject" class="inline-form">{{postHidden $.csrf $.locale}}{{button (t $.locale "admin.users.reject") "secondary" "small" "" "" false}}</form>
+              {{end}}
+              {{if .can_unban}}
+              <form method="post" action="/admin/panel/users/{{.id}}/unban" class="inline-form">{{postHidden $.csrf $.locale}}{{button (t $.locale "admin.users.unban") "" "small" "" "" false}}</form>
+              {{end}}
+              {{if or .can_manage .show_delete}}
+              <details class="row-menu">
+                <summary class="button secondary small">{{t $.locale "admin.users.manage"}}</summary>
+                <div class="row-menu-panel">
+                  {{if .can_manage}}
+                  <div class="menu-section">
+                    <span class="menu-label">{{t $.locale "admin.users.access"}}</span>
+                    <form method="post" action="/admin/panel/users/{{.id}}/role" class="menu-form">
+                      {{postHidden $.csrf $.locale}}
+                      <input type="hidden" name="role" value="{{if eq .state "admin"}}user{{else}}admin{{end}}">
+                      {{if eq .state "admin"}}{{button (t $.locale "admin.users.makeUser") "secondary" "small" "" "" false}}{{else}}{{button (t $.locale "admin.users.makeAdmin") "secondary" "small" "" "" false}}{{end}}
+                    </form>
+                    <form method="post" action="/admin/panel/users/{{.id}}/ban" class="menu-form">
+                      {{postHidden $.csrf $.locale}}
+                      <input name="ban_reason" type="text" maxlength="200" placeholder="{{t $.locale "admin.users.banReasonPlaceholder"}}" aria-label="{{t $.locale "admin.users.banReason"}}">
+                      {{button (t $.locale "admin.users.ban") "danger" "small" "" "" false}}
+                    </form>
+                  </div>
+                  {{end}}
+                  <details class="danger-block">
+                    <summary class="button danger small">{{t $.locale "admin.users.deletePermanently"}}</summary>
+                    <form class="form-grid danger-form" method="post" action="/admin/panel/users/{{.id}}/delete">
+                      {{postHidden $.csrf $.locale}}
+                      <p class="meta">{{t $.locale "admin.users.deleteHint"}}</p>
+                      <div class="field">
+                        <label for="delete-email-{{.id}}">{{t $.locale "admin.users.deleteConfirmLabel" (dict "email" .email)}}</label>
+                        <input id="delete-email-{{.id}}" name="confirm_email" type="email" autocomplete="off" inputmode="email" placeholder="{{.email}}" required>
+                      </div>
+                      {{button (t $.locale "admin.users.deleteSubmit") "danger" "small" "" "" false}}
+                    </form>
+                  </details>
+                </div>
+              </details>
+              {{end}}
+            {{end}}
+            </div>
+          </td>
+        </tr>
+      {{end}}
+      </tbody>
+    </table>
+  </div>
+  <nav class="pagination" aria-label="{{t .locale "common.page" (dict "page" .page "pages" .pages)}}">
+    <span class="pagination-info">{{t .locale "common.page" (dict "page" .page "pages" .pages)}} · {{.total}}</span>
+    <div class="pagination-actions">
+      <a class="button secondary small{{if le .page 1}} is-disabled{{end}}" href="{{pageHref "/admin/panel/users" .page_params (max 1 (sub .page 1))}}">{{t .locale "common.previous"}}</a>
+      <a class="button secondary small{{if ge .page .pages}} is-disabled{{end}}" href="{{pageHref "/admin/panel/users" .page_params (min .pages (add .page 1))}}">{{t .locale "common.next"}}</a>
+    </div>
+  </nav>
+  {{else}}
+  <div class="empty" role="status">{{t .locale "admin.users.empty"}}</div>
+  {{end}}
+</section>
+{{end}}

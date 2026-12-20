@@ -1,0 +1,71 @@
+{{define "body"}}{{template "console_shell" .}}{{end}}
+{{define "content"}}
+<header class="page-head">
+  <div class="page-head-main">
+    <a class="back-link" href="/admin/panel/workouts">{{t .locale "admin.workout.back"}}</a>
+    <h1 class="page-title">{{t .locale "admin.workout.heading"}}</h1>
+    <p class="page-subtitle">{{formatDay .locale .workout.date}}</p>
+  </div>
+</header>
+{{if .page_notice}}{{notice .page_notice .notice_tone}}{{end}}
+<div class="split">
+  <div>
+    <section class="card">
+      <header class="card-head">
+        <div class="card-head-text"><h2>{{t .locale "admin.workout.exercises"}}</h2></div>
+        <div class="card-actions">{{if .workout.deleted_at}}{{badge (t .locale "admin.workouts.deleted") "deleted" true}}{{else}}{{badge (t .locale "admin.workouts.active") "approved" true}}{{end}}</div>
+      </header>
+      {{if .exercises}}
+        {{range .exercises}}
+        <article class="exercise-card">
+          <header class="exercise-head">
+            <div class="exercise-title"><h3>{{if eq $.locale "ru"}}{{.name_ru}}{{else}}{{.name}}{{end}}</h3><p class="meta">{{.name}} · <code>{{.exercise_id}}</code></p></div>
+            {{badge (len .sets) "" false}}
+          </header>
+          {{if .sets}}
+          <div class="set-table">
+            <div class="set-row set-head"><span>#</span><span>{{t $.locale "admin.workout.weight"}}</span><span>{{t $.locale "admin.workout.reps"}}</span><span></span></div>
+            {{range .sets}}
+            <div class="set-row{{if .deleted_at}} deleted{{end}}">
+              <span class="num set-position">{{.position}}</span>
+              <span class="num">{{formatWeight $.locale .weight}} kg</span>
+              <span class="num">{{.reps}}</span>
+              <span class="set-state">{{if .deleted_at}}{{badge (t $.locale "admin.workout.setDeleted") "deleted" false}}{{end}}</span>
+            </div>
+            {{end}}
+          </div>
+          {{else}}<p class="meta">{{t $.locale "admin.workout.noSets"}}</p>{{end}}
+        </article>
+        {{end}}
+      {{else}}<div class="empty" role="status">{{t .locale "admin.workout.noExercises"}}</div>{{end}}
+    </section>
+    <section class="card">
+      <header class="card-head"><div class="card-head-text"><h2>{{t .locale "admin.workout.audit"}}</h2></div></header>
+      {{if .audit}}
+      <div class="audit-feed compact">
+        {{range .audit}}
+        <article class="audit-item"><span class="audit-dot" aria-hidden="true"></span><div class="audit-body"><div class="audit-line"><strong>{{if .actor_email}}{{.actor_email}}{{else}}{{t $.locale "admin.audit.system"}}{{end}}</strong> {{badge .action}}<time class="audit-time">{{formatWhen $.locale .created_at}}</time></div><div class="audit-target"><span class="muted">{{.target_type}}</span><code>{{if .target_id}}{{.target_id}}{{else}}—{{end}}</code></div>{{if .detail}}<p class="audit-detail">{{.detail}}</p>{{end}}</div></article>
+        {{end}}
+      </div>
+      {{else}}<div class="empty compact" role="status">{{t .locale "admin.workout.noAudit"}}</div>{{end}}
+    </section>
+  </div>
+  <section class="card workout-summary">
+    <header class="card-head"><div class="card-head-text"><h2>{{t .locale "admin.workouts.workout"}}</h2></div></header>
+    <dl class="kv">
+      <dt>ID</dt><dd class="mono"><code>{{.workout.id}}</code></dd>
+      <dt>{{t .locale "admin.workout.owner"}}</dt><dd><div>{{.workout.user_name}}</div><div class="sub">{{.workout.user_email}}</div></dd>
+      <dt>{{t .locale "common.date"}}</dt><dd><time datetime="{{.workout.date}}">{{formatDay .locale .workout.date}}</time></dd>
+      <dt>{{t .locale "admin.workouts.note"}}</dt><dd>{{if .workout.note}}{{.workout.note}}{{else}}—{{end}}</dd>
+      <dt>{{t .locale "common.status"}}</dt><dd>{{if .workout.deleted_at}}{{badge (t .locale "admin.workouts.deleted") "deleted" true}}{{else}}{{badge (t .locale "admin.workouts.active") "approved" true}}{{end}}</dd>
+      {{if .workout.deleted_at}}<dt>{{t .locale "admin.workout.deletedAt"}}</dt><dd>{{formatWhen .locale .workout.deleted_at}}</dd>{{end}}
+      <dt>{{t .locale "common.created"}}</dt><dd>{{formatWhen .locale .workout.created_at}}</dd>
+    </dl>
+    <p class="meta workout-hint">{{if .workout.deleted_at}}{{t .locale "admin.workout.restoreHint"}}{{else}}{{t .locale "admin.workout.deleteHint"}}{{end}}</p>
+    <form class="workout-action-form" method="post" action="/admin/panel/workouts/{{.workout.id}}/{{if .workout.deleted_at}}restore{{else}}delete{{end}}">
+      {{postHidden .csrf .locale}}
+      {{if .workout.deleted_at}}{{button (t .locale "admin.workouts.restore") "" "" "" "" false}}{{else}}{{button (t .locale "admin.workouts.delete") "danger" "" "" "" false}}{{end}}
+    </form>
+  </section>
+</div>
+{{end}}

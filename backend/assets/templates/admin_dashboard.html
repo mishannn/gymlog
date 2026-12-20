@@ -1,0 +1,76 @@
+{{define "body"}}{{template "console_shell" .}}{{end}}
+{{define "content"}}
+<header class="page-head">
+  <div class="page-head-main">
+    <h1 class="page-title">{{t .locale "admin.dashboard.heading"}}</h1>
+    <p class="page-subtitle">{{t .locale "admin.dashboard.subtitle"}}</p>
+  </div>
+</header>
+{{if .page_notice}}{{notice .page_notice .notice_tone}}{{end}}
+<div class="stat-grid">
+  {{range .stats}}
+  <article class="stat{{if .tone}} tone-{{.tone}}{{end}}">
+    <span class="stat-label">{{.label}}</span>
+    <strong class="stat-value{{if .tone}} {{.tone}}{{end}}">{{.value}}</strong>
+  </article>
+  {{end}}
+</div>
+<section class="card">
+  <header class="card-head">
+    <div class="card-head-text">
+      <h2>{{t .locale "admin.dashboard.queue"}}</h2>
+      <p class="meta">{{t .locale "signIn.pendingNotice"}}</p>
+    </div>
+    <div class="card-actions"><a class="button secondary small" href="/admin/panel/users?status=pending">{{t .locale "admin.dashboard.openUsers"}}</a></div>
+  </header>
+  {{if .pending}}
+  <div class="queue-list">
+    {{range .pending}}
+    <article class="queue-item">
+      <div class="queue-main">
+        <div class="user-cell">
+          <span class="avatar" aria-hidden="true">{{.initials}}</span>
+          <span class="user-cell-text"><strong>{{.name}}</strong><span class="sub" title="{{.email}}">{{.email}}</span></span>
+        </div>
+        <span class="queue-when">{{t $.locale "common.created"}}: {{formatWhen $.locale (or .requested_at .created_at)}}</span>
+      </div>
+      <div class="queue-actions">
+        <div class="row-actions">
+          <form method="post" action="/admin/panel/users/{{.id}}/approve" class="inline-form">
+            {{postHidden $.csrf $.locale}}
+            {{button (t $.locale "admin.users.approve") "" "small" "" "" false}}
+          </form>
+          <form method="post" action="/admin/panel/users/{{.id}}/reject" class="inline-form">
+            {{postHidden $.csrf $.locale}}
+            {{button (t $.locale "admin.users.reject") "secondary" "small" "" "" false}}
+          </form>
+        </div>
+      </div>
+    </article>
+    {{end}}
+  </div>
+  {{else}}
+  <div class="empty" role="status">{{t .locale "admin.dashboard.noPending"}}</div>
+  {{end}}
+</section>
+<section class="card">
+  <header class="card-head">
+    <div class="card-head-text"><h2>{{t .locale "admin.dashboard.recentAudit"}}</h2></div>
+    <div class="card-actions"><a class="button secondary small" href="/admin/panel/audit">{{t .locale "admin.nav.audit"}}</a></div>
+  </header>
+  {{if .audit}}
+  <div class="audit-feed compact">
+    {{range .audit}}
+    <article class="audit-item">
+      <span class="audit-dot" aria-hidden="true"></span>
+      <div class="audit-body">
+        <div class="audit-line"><strong>{{if .actor_email}}{{.actor_email}}{{else}}{{t $.locale "admin.audit.system"}}{{end}}</strong> {{badge .action}}<time class="audit-time">{{formatWhen $.locale .created_at}}</time></div>
+        <div class="audit-target"><span class="muted">{{.target_type}}</span><code>{{if .target_id}}{{.target_id}}{{else}}—{{end}}</code></div>
+        {{if .detail}}<p class="audit-detail">{{.detail}}</p>{{end}}
+      </div>
+    </article>
+    {{end}}
+  </div>
+  {{else}}<div class="empty compact" role="status">{{t .locale "admin.dashboard.noAudit"}}</div>{{end}}
+</section>
+{{end}}
