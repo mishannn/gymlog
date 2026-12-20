@@ -88,7 +88,7 @@ export const OAUTH_CLIENT_ID =
 
 export const OAUTH_SCOPES = 'gymlog:read gymlog:write offline_access';
 
-/** OAuth callback path for the current base URL (`/oauth/callback` at the root). */
+/** `/gymlog/oauth/callback` in production, `/oauth/callback` in dev. */
 export const CALLBACK_PATH = `${import.meta.env.BASE_URL.replace(/\/+$/, '')}/oauth/callback`;
 
 export const API_RESOURCE = SYNC_CONFIGURED ? `${API_URL}/api` : '';

@@ -1,6 +1,6 @@
 # Gymlog
 
-AI-native workout diary: log exercises, sets, weight and reps, track history, records and progress, and let Claude or ChatGPT work with the same data through the built-in MCP server. **App:** https://gymlog.solamen.dev/
+AI-native workout diary: log exercises, sets, weight and reps, track history, records and progress, and let Claude or ChatGPT work with the same data through the built-in MCP server. **App:** https://mishannn.github.io/gymlog/
 
 ## Product overview
 
@@ -59,11 +59,11 @@ The MCP server gives Claude, ChatGPT and other MCP clients access to the same di
 
 ### Connecting
 
-1. **MCP server URL:** `https://gymlog-api.fastapicloud.dev/mcp`.
+1. **MCP server URL:** `https://gymlog.solamen.dev/mcp`.
 2. **Sign-in.** OAuth 2.1, Authorization Code + PKCE. The `gymlog:read` and `gymlog:write` scopes are required; `offline_access` issues a refresh token so you do not have to sign in again when the access token expires. An access token lives for 1 hour. New accounts can register in the browser and become usable after administrator approval.
 3. **Claude Code:**
    ```bash
-   claude mcp add --transport http gymlog https://gymlog-api.fastapicloud.dev/mcp
+   claude mcp add --transport http gymlog https://gymlog.solamen.dev/mcp
    ```
    After adding it, sign in through the link the client provides.
 4. **Claude.ai and ChatGPT.** Dynamic client registration is not available. If the connector supports CIMD, entering the URL is enough. Clients with a fixed callback need a `client_id`: an admin creates one through `POST /admin/oauth-clients` (see [backend/README.md](backend/README.md)), after which the URL and `client_id` are entered in the connector settings.
@@ -117,7 +117,7 @@ npm run build
 npm run preview
 ```
 
-`npm run build` runs type checking and builds `dist/`. The production build uses the domain root base path, so `npm run preview` opens at `http://localhost:4173/`. For static hosting, upload the contents of `dist/` and configure an SPA fallback to `index.html`; on GitHub Pages the build copies `index.html` to `404.html` and publishes the `CNAME` file for `gymlog.solamen.dev`.
+`npm run build` runs type checking and builds `dist/`. The production build uses the `/gymlog/` base path (that is how GitHub Pages serves it), so `npm run preview` opens at `http://localhost:4173/gymlog/`. If you serve the app from a domain root, change `base` in `vite.config.ts`. For static hosting, upload the contents of `dist/` and configure an SPA fallback to `index.html`; on GitHub Pages the build copies `index.html` to `404.html`.
 
 Build variables:
 
@@ -172,7 +172,7 @@ successful sign-in.
 
 ### Accounts, admin panel and languages
 
-- **Where to sign in.** Open the app at https://gymlog.solamen.dev/ and use **Settings → Sync → Sign in**. The app runs its own OAuth 2.1 + PKCE flow and stores bearer tokens; this is what enables sync. Opening the API host `https://gymlog-api.fastapicloud.dev/` serves the API home page with an **Open Gymlog** link; it no longer redirects to the app.
+- **Where to sign in.** Open the app at https://mishannn.github.io/gymlog/ and use **Settings → Sync → Sign in**. The app runs its own OAuth 2.1 + PKCE flow and stores bearer tokens; this is what enables sync. Opening the API host `https://gymlog.solamen.dev/` serves the API home page with an **Open Gymlog** link; it no longer redirects to the app.
 - **Register and manage the account.** Registration also happens in the app's OAuth flow, but the pending account can be reviewed in the admin panel. `<BETTER_AUTH_URL>/sign-in` and `<BETTER_AUTH_URL>/register` remain available for the admin panel and MCP/OAuth clients. Registration needs an email, a name, a password of at least 8 characters and confirmation. The result is always generic for an existing address, so registration does not reveal whether an account exists. The new account is in the pending queue and cannot sign in — including through a direct `POST /api/auth/sign-in/email` — until an administrator approves it.
 - **Form sign-in.** After a successful form login the server continues an OAuth query (`/api/auth/oauth2/authorize`) when one is present; otherwise it follows a safe local `next` (for example `/admin/panel`); otherwise it redirects to `/account`. `GET /sign-in` does the same for an existing cookie session when there is no OAuth query or `next`. The cookie session this creates covers `/account`, server-rendered pages and the admin panel, but it is separate from the SPA's bearer session: signing in on the API host does not by itself sign the app in or start sync.
 - **Account page.** `/account` is a server-rendered, `noindex` page in the app's visual style with English/Russian and a language switch. Without a cookie session it redirects to `/sign-in?next=%2Faccount&lang=...`. It shows email, name, role, registration date and approval status, and allows changing the password (current + new + confirmation, CSRF, same-origin, rate limits by user/IP). A change verifies the current password, stores the new hash, rotates the session cookie and revokes all OAuth access/refresh tokens and consents so the SPA and MCP clients reauthorize. Account deletion requires the current password and typing the email; the last active administrator must additionally confirm a warning that nobody will be left to approve registrations. The server signs out, atomically deletes workouts, sets, workout exercises, custom exercises, aliases, profile, idempotency keys, pending actions, MCP audit, approval, sessions, accounts, OAuth tokens and consents, and the user row, then redirects to `/sign-in?deleted=1&lang=...`. The server cannot delete the local copy in the browser: the danger zone and the sign-in message say to clear it in the app under **Settings → Reset**. The SPA exposes this page from **Settings → Account & security** whenever sync is configured: signed-in users see their email and **Manage account**, while signed-out users are prompted to sign in and the link redirects through `/sign-in?next=/account`. Admin navigation also links **My account**. There is no SPA `/account` route.
@@ -181,12 +181,12 @@ successful sign-in.
 - **Languages.** Sign-in, registration, consent, account and admin pages are available in English and Russian. The SPA passes its current `lang=ru|en` into the OAuth authorize request; the server picks an explicit `lang` (query/form), then the saved cookie, then `Accept-Language` (Russian if it wins by quality, otherwise English), and persists the choice in a cookie. `<html lang>` follows the page language.
 - **Protection.** Neon-backed rate limiting covers `/sign-in`, `/register`, `/api/auth/sign-in/*`, `/api/auth/sign-up/*`, `/api/auth/oauth2/token`, `/api/auth/spa/refresh`, `/api/auth/spa/exchange`, `/admin/bootstrap` and the password-change/deletion actions on `/account` (by user id and IP): 5 attempts/failures per 15 minutes, 10 per hour and 20 per day per IP (login also by an HMAC of the email), escalating to 15 minutes, 1 hour and 24 hours with `Retry-After`. Successful login clears the keys. SSR and cookie-admin forms use double-submit CSRF, all pages send CSP, frame, nosniff, referrer, permissions, no-store and HTTPS-only HSTS headers, account/admin pages are `noindex`, cookies are HttpOnly/SameSite=Lax/Secure on HTTPS, and admin/registration/account actions are audited without passwords or tokens.
 
-The MCP URL of your own server: `<BETTER_AUTH_URL>/mcp`, for example `https://gymlog-api.fastapicloud.dev/mcp`.
+The MCP URL of your own server: `<BETTER_AUTH_URL>/mcp`, for example `https://gymlog.solamen.dev/mcp`.
 
 ### Connecting the UI to your server
 
 1. Deploy the API and note its public URL.
-2. Create an OAuth client with your UI's callback. For this app in production that is `https://gymlog.solamen.dev/oauth/callback`, locally `http://localhost:5173/oauth/callback`. The client is public, uses Authorization Code + PKCE, with the `gymlog:read` and `gymlog:write` scopes (plus `offline_access` for a refresh token).
+2. Create an OAuth client with your UI's callback. For this app in production that is `https://mishannn.github.io/gymlog/oauth/callback`, locally `http://localhost:5173/oauth/callback`. The client is public, uses Authorization Code + PKCE, with the `gymlog:read` and `gymlog:write` scopes (plus `offline_access` for a refresh token).
 3. Build the UI with `VITE_API_URL` and `VITE_OAUTH_CLIENT_ID`, or enter the server address in the settings of an already built app — the latter needs no rebuild and changes only the API address.
 4. Open settings, save the address, reload the page and sign in.
 

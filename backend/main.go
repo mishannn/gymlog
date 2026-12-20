@@ -232,7 +232,7 @@ func provisionClients(db *gorm.DB, base string) error {
 		{
 			"client_gymlog_spa", "gymlog-spa", "Gymlog SPA",
 			[]string{
-				"https://gymlog.solamen.dev/oauth/callback",
+				"https://mishannn.github.io/gymlog/oauth/callback",
 				"http://localhost:5173/oauth/callback",
 			},
 		},

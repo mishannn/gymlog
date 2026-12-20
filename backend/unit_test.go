@@ -142,7 +142,7 @@ func TestUnitSafeNextAndAppHome(t *testing.T) {
 	if got := safeNext(nil, "/"); got != "/" {
 		t.Errorf("nil next: %q", got)
 	}
-	if got := (&Settings{AppHomeURL: "https://gymlog.solamen.dev/"}).AppHome(); got != "https://gymlog.solamen.dev/" {
+	if got := (&Settings{AppHomeURL: "https://mishannn.github.io/gymlog/"}).AppHome(); got != "https://mishannn.github.io/gymlog/" {
 		t.Errorf("app home: %q", got)
 	}
 	if got := (&Settings{AppHomeURL: "  ", AppOrigin: "http://localhost:5173"}).AppHome(); got != "http://localhost:5173" {
