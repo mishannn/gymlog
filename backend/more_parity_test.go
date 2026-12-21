@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/url"
@@ -310,9 +311,10 @@ func TestAdminOAuthClientsAndSeedExercises(t *testing.T) {
 		}
 	}
 	// Clean up seeded exercise rows.
-	DB.Where("exercise_id = ?", exerciseID).Delete(&ExerciseAlias{})
-	DB.Where("exercise_id = ?", exerciseID).Delete(&ExerciseSecondaryMuscleGroup{})
-	DB.Where("id = ?", exerciseID).Delete(&Exercise{})
+	ctx := context.Background()
+	_, _ = DB.Store().ExecContext(ctx, "DELETE FROM exercise_aliases WHERE exercise_id = $1", exerciseID)
+	_, _ = DB.Store().ExecContext(ctx, "DELETE FROM exercise_secondary_muscle_groups WHERE exercise_id = $1", exerciseID)
+	_, _ = DB.Store().ExecContext(ctx, "DELETE FROM exercises WHERE id = $1", exerciseID)
 }
 
 func TestSessionAPIAndRegisterEdgeCases(t *testing.T) {

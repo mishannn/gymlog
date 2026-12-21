@@ -13,38 +13,94 @@ The Gymlog backend written in Go. It provides:
 - durable rate limits, CSRF, security headers, audit logging and complete
   account deletion.
 
-The service uses chi for routing, GORM with PostgreSQL or pure-Go SQLite,
-`golang-jwt` RS256 access/ID tokens, Argon2id password hashes and embedded
-HTML templates and assets. The HTTP API, database tables, columns and indexes
-match the previous backend.
+## Stack
 
-## Layout
+The backend is built with widely used Go libraries instead of hand-written
+plumbing:
+
+- [chi](https://github.com/go-chi/chi) for routing;
+- [sqlc](https://sqlc.dev/) for type-safe SQL generated from `*.sql` query
+  files and a checked-in schema (no ORM, no reflection);
+- `database/sql` with [pgx/v5](https://github.com/jackc/pgx) for PostgreSQL
+  and pure-Go [modernc.org/sqlite](https://gitlab.com/cznic/sqlite) for SQLite;
+- [goose](https://github.com/pressly/goose) for embedded, versioned migrations
+  for both dialects;
+- [Squirrel](https://github.com/Masterminds/squirrel) for the few genuinely
+  dynamic filters (exercise search and admin workout search);
+- `golang-jwt` RS256 access/ID tokens, Argon2id password hashes and embedded
+  HTML templates/assets.
+
+SQLC generates one package (`internal/database/sqlc`) that works against both
+PostgreSQL and SQLite: query files use numbered `$N` placeholders, which both
+drivers accept, and the canonical PostgreSQL schema drives type generation.
+The few bulk `IN (...)` lookups that sqlc cannot generate statically live in
+`internal/database/batch.go`; all regular reads and writes go through
+generated sqlc methods.
+
+## Architecture
 
 ```
-main.go             HTTP router, middleware, CLI commands and OAuth provisioning
-config.go           environment configuration
-db.go               database connection and SQLite/PostgreSQL schema
-models.go           GORM models for every table
-accounts.go         users, sessions, approvals and password hashing
-security.go         cookies, CSRF, HMAC identifiers, signed OAuth queries
-i18n.go             English/Russian copy (228 keys)
-templating.go       HTML template rendering, formatting and helpers
-oauth*.go           OAuth/JWT, token grants, discovery and consent
-pages_routes.go     home, sign-in, registration, sign-out and consent pages
-spa_routes.go       SPA token exchange and refresh
-account_routes.go   account page, password change and account deletion
-admin_routes.go     admin JSON API and server-rendered admin panel
-sync*.go            /api/sync merge, tombstones and ownership rules
-exercises.go        catalog facets, search, exercise cards and custom exercises
-workouts.go         workouts, history, summaries, sets and profile
-mcp.go              /mcp Streamable HTTP JSON-RPC server and tools
-audit.go            MCP audit snapshots and undo
-pending.go          one-time delete confirmation tokens
-idempotency.go      request_id idempotency for MCP writes
-rate_limit.go       durable database-backed rate limits
-assets/             embedded templates, styles, i18n and exercise catalog
-*_test.go           integration and unit test suite on SQLite
+main.go                      tiny entrypoint: calls internal/app.Main
+internal/
+  app/                       CLI (serve, migrate, seed, provision-clients, version),
+                             server lifecycle and graceful shutdown
+  config/                    environment configuration and URL normalization
+  database/                  connection pool, Store/InTx, batch helpers
+    migrations/postgres/     goose migrations (canonical schema for sqlc)
+    migrations/sqlite/       goose migrations for SQLite
+    queries/*.sql            sqlc query sources
+    sqlc/                    generated typed queries and models
+  services/                  service aggregate (Set) and transaction binding
+  accounts/                  users, credential accounts, sessions, approvals, deletion
+  oauth/                     JWK/JWT, grants, clients, consent, CIMD, metadata
+  exercises/                 catalog search, resolution, custom exercises, seeding, sync merge
+  workouts/                  workouts, sets, history, week summaries, profile, snapshots
+  syncsvc/                   /api/sync merge, tombstones and ownership rules
+  audit/                     MCP audit snapshots/undo and admin audit feed
+  idempotency/               request_id idempotency and one-time confirm tokens
+  ratelimit/                 durable database-backed rate limits
+  admin/                     admin queries: user views, stats, workout search, OAuth clients
+  mcpserver/                 MCP Streamable HTTP JSON-RPC server and 19 tools
+  httpapi/                   chi router, middleware and HTTP/SSR handlers
+  httpx/                     JSON/response/form helpers
+  apperr/                    domain errors with stable codes and HTTP mapping
+  security/                  passwords, tokens, cookies, CSRF, HMAC query signing
+  catalog/                   embedded catalog definitions and text normalization
+  web/                       i18n, template helpers and Renderer
+  assets/                    embedded templates, styles, i18n and exercise catalog
+*_test.go                    end-to-end HTTP + unit test suite
 ```
+
+### Services, transactions and minimal boilerplate
+
+Every domain service is a small struct over `*database.Store`, which embeds
+the generated `*sqlc.Queries` and the active `DBTX` (pool or transaction):
+
+```go
+type Service struct { Store *database.Store }
+func (s *Service) GetUserByID(ctx context.Context, id string) (*sqlc.User, error) {
+    user, err := s.Store.GetUserByID(ctx, id)
+    ...
+}
+```
+
+`internal/services.Set` is the single wiring point. `Set.WithStore(store)`
+returns a complete set of services bound to a transaction, so a handler or MCP
+write can write:
+
+```go
+err := s.Services.InTx(ctx, func(tx *services.Set) error {
+    user, err := tx.Accounts.CreateUser(ctx, ...)
+    if err != nil { return err }
+    return audit.RecordAdminAudit(ctx, tx.Store, ...)
+})
+```
+
+That gives one transaction helper, one error model and one place to add a new
+service, instead of repeating connection/transaction boilerplate in each
+feature. Errors are `*apperr.ToolError` (stable machine codes for MCP/JSON),
+`*apperr.AuthError` (Bearer challenges) or `*apperr.HTTPError` (explicit HTTP
+status); HTTP handlers map them in one place.
 
 ## Local setup
 
@@ -53,11 +109,18 @@ Requires Go 1.24+.
 ```bash
 cd backend
 cp .env.example .env          # set DATABASE_URL and secrets
+go install github.com/sqlc-dev/sqlc/cmd/sqlc@v1.29.0
 go run . migrate
 go run . seed
 go run . provision-clients
 go run . serve
 ```
+
+A `Makefile` wraps the common commands: `make generate`, `make test`,
+`make vet`, `make migrate`, `make seed`, `make provision-clients`, `make run`.
+After editing files in `internal/database/queries/` or a migration, run
+`make generate` (or `sqlc generate`) and commit the regenerated
+`internal/database/sqlc/` package.
 
 The server listens on `0.0.0.0:8000` by default (`HOST` and `PORT` override
 it). The API home is `/`, health is `/health`. PostgreSQL is recommended for
@@ -68,7 +131,7 @@ for local development.
 
 | Command | Purpose |
 | --- | --- |
-| `migrate` (or `schema`) | Create or update the database schema idempotently. |
+| `migrate` (or `schema`) | Apply embedded goose migrations idempotently. |
 | `seed` (or `seed-catalog`) | Seed the embedded 1,324-exercise catalog; pass a JSON path to import another file. |
 | `provision-clients [base-url]` | Idempotently create the `gymlog-spa` and `gymlog-agent` OAuth clients and resources. |
 | `serve` | Run the HTTP server (default command). |
@@ -173,7 +236,7 @@ docker run --rm -p 8000:8000 \
 Pushes that change `backend/` run `.github/workflows/deploy-api.yml`: it runs
 the Go tests and vet, builds the image and pushes it to GitHub Container
 Registry as `ghcr.io/<owner>/<repo>` (tagged `latest` and `sha-<commit>`).
-The container runs `serve` by default, which ensures the schema exists. After
+The container runs `serve` by default, which applies embedded migrations. After
 the first deployment, run the one-time initialization against the production
 database:
 
@@ -198,11 +261,11 @@ URL.
 
 ## Database compatibility
 
-The schema keeps the existing table and column names, so the Go backend can run
-against a database created by the legacy backend. Existing users keep working:
-Better Auth's legacy `salt:hex` scrypt hashes are verified and upgraded to
-Argon2id on the next successful sign-in. The exercise catalog is seeded
-idempotently by dataset id.
+Migrations keep the existing table and column names and are idempotent, so the
+Go backend can run against a database created by the legacy backend. Existing
+users keep working: Better Auth's legacy `salt:hex` scrypt hashes are verified
+and upgraded to Argon2id on the next successful sign-in. The exercise catalog is
+seeded idempotently by dataset id.
 
 ## Operational notes
 

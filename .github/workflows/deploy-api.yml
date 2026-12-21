@@ -36,6 +36,14 @@ jobs:
       - name: Vet
         run: go vet ./...
 
+      - name: Install sqlc
+        run: go install github.com/sqlc-dev/sqlc/cmd/sqlc@v1.29.0
+
+      - name: Check generated SQL code
+        run: |
+          sqlc generate
+          git diff --exit-code -- internal/database/sqlc
+
   build-and-push:
     needs: test
     runs-on: ubuntu-latest

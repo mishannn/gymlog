@@ -139,11 +139,13 @@ npm run build
 
 ### Server
 
-The active backend is `backend/`: a Go server using chi, GORM with
-PostgreSQL/SQLite, `golang-jwt`, Argon2id and embedded templates/assets. See
-[backend/README.md](backend/README.md) for setup, environment variables, CLI
-commands, seeding, OAuth clients, tests and deployment. The short version
-requires Go 1.24+:
+The active backend is `backend/`: a Go server with a layered `internal/`
+structure using chi, sqlc + `database/sql` (PostgreSQL via pgx, pure-Go
+SQLite), goose migrations, Squirrel for dynamic filters, `golang-jwt`,
+Argon2id and embedded templates/assets. See
+[backend/README.md](backend/README.md) for the architecture, SQLC workflow,
+setup, environment variables, CLI commands, seeding, OAuth clients, tests and
+deployment. The short version requires Go 1.24+:
 
 ```bash
 cd backend
@@ -153,6 +155,10 @@ go run . seed
 go run . provision-clients
 go run . serve
 ```
+
+After changing SQL queries or migrations, regenerate the typed data layer
+with `sqlc generate` (`make generate`; install
+`go install github.com/sqlc-dev/sqlc/cmd/sqlc@v1.29.0` once).
 
 Set `BETTER_AUTH_URL`, `APP_ORIGIN`, `APP_HOME_URL`, `BETTER_AUTH_SECRET`,
 `ADMIN_BOOTSTRAP_TOKEN` and `DATABASE_URL` (PostgreSQL is recommended for
@@ -166,9 +172,9 @@ server through `VITE_API_URL` or **Settings → Sync → Server address**.
 `go vet`, then builds and pushes the image to GitHub Container Registry as
 `ghcr.io/<owner>/<repo>` with `latest` and commit SHA tags.
 
-The backend keeps the existing table and column names and accepts legacy
-Better Auth scrypt password hashes, upgrading them to Argon2id on the next
-successful sign-in.
+The backend keeps the existing table and column names (embedded goose
+migrations are idempotent) and accepts legacy Better Auth scrypt password
+hashes, upgrading them to Argon2id on the next successful sign-in.
 
 ### Accounts, admin panel and languages
 

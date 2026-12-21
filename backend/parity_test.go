@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -719,20 +720,26 @@ func TestAccountDeleteScrubsDataAndAudit(t *testing.T) {
 		t.Fatal("user still exists")
 	}
 	var workoutCount, setCount, exerciseCount, sessionCount int64
-	DB.Model(&Workout{}).Where("user_id = ?", asString(user["id"])).Count(&workoutCount)
-	DB.Model(&SetEntry{}).Where("workout_id = ?", wid).Count(&setCount)
-	DB.Model(&Exercise{}).Where("owner_id = ?", asString(user["id"])).Count(&exerciseCount)
-	DB.Model(&AuthSession{}).Where("\"userId\" = ?", asString(user["id"])).Count(&sessionCount)
+	ctx := context.Background()
+	uid := asString(user["id"])
+	_ = DB.Store().QueryRowContext(ctx, "SELECT COUNT(*) FROM workouts WHERE user_id = $1", uid).Scan(&workoutCount)
+	_ = DB.Store().QueryRowContext(ctx, "SELECT COUNT(*) FROM sets WHERE workout_id = $1", wid).Scan(&setCount)
+	_ = DB.Store().QueryRowContext(ctx, "SELECT COUNT(*) FROM exercises WHERE owner_id = $1", uid).Scan(&exerciseCount)
+	_ = DB.Store().QueryRowContext(ctx, "SELECT COUNT(*) FROM session WHERE \"userId\" = $1", uid).Scan(&sessionCount)
 	if workoutCount != 0 || setCount != 0 || exerciseCount != 0 || sessionCount != 0 {
 		t.Fatalf("leftover rows: workouts=%d sets=%d exercises=%d sessions=%d", workoutCount, setCount, exerciseCount, sessionCount)
 	}
-	var audits []AdminAudit
-	DB.Find(&audits)
-	for _, a := range audits {
-		serialized := a.Action
-		if a.DetailJSON != nil {
-			serialized += " " + *a.DetailJSON
+	rows, err := DB.Store().QueryContext(ctx, "SELECT action, COALESCE(detail_json, '') FROM admin_audit")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var action, detail string
+		if err := rows.Scan(&action, &detail); err != nil {
+			t.Fatal(err)
 		}
+		serialized := action + " " + detail
 		if strings.Contains(serialized, email) {
 			t.Fatalf("audit leaked email: %s", serialized)
 		}

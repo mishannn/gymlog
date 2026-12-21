@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
@@ -15,9 +16,19 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
-	"sync"
 	"testing"
 	"time"
+
+	"gymlog/internal/accounts"
+	"gymlog/internal/catalog"
+	"gymlog/internal/config"
+	"gymlog/internal/database"
+	"gymlog/internal/database/sqlc"
+	"gymlog/internal/exercises"
+	"gymlog/internal/httpapi"
+	"gymlog/internal/jsonutil"
+	"gymlog/internal/oauth"
+	"gymlog/internal/services"
 )
 
 const (
@@ -36,7 +47,7 @@ var (
 	}
 )
 
-var fixtureDataset = []ExerciseData{
+var fixtureDataset = []catalog.ExerciseData{
 	{
 		ID: "0001", Name: "3/4 sit-up", NameRu: "Скручивания 3/4", Category: "waist",
 		Equipment: "body weight", Target: "abs", MuscleGroup: "hip flexors",
@@ -77,53 +88,53 @@ func TestMain(m *testing.M) {
 	os.Setenv("BETTER_AUTH_SECRET", "test-secret-at-least-32-characters-long")
 	os.Setenv("ADMIN_BOOTSTRAP_TOKEN", "test-bootstrap-token")
 	_ = os.Remove(testDBPath)
-	// Ensure fresh settings/db state for the test binary.
-	settingsOnce = sync.Once{}
-	settingsVal = nil
-	DB = nil
-	DB = initDB()
-	if err := ensureSchema(DB); err != nil {
+	settings := config.Load()
+	db, err := database.Open(settings)
+	if err != nil {
+		fmt.Println("open db error:", err)
+		os.Exit(1)
+	}
+	DB = db
+	ctx := context.Background()
+	if err := database.Migrate(ctx, db); err != nil {
 		fmt.Println("schema error:", err)
 		os.Exit(1)
 	}
-	if err := seedReference(DB, nil); err != nil {
-		fmt.Println("seed reference error:", err)
+	err = db.InTx(ctx, func(store *database.Store) error {
+		ex := exercises.New(store)
+		if err := ex.SeedReference(ctx, nil); err != nil {
+			return err
+		}
+		_, err := ex.SeedDataset(ctx, fixtureDataset)
+		return err
+	})
+	if err != nil {
+		fmt.Println("seed error:", err)
 		os.Exit(1)
 	}
-	if _, err := seedDataset(DB, fixtureDataset); err != nil {
-		fmt.Println("seed dataset error:", err)
+	svcs := services.New(db, settings)
+	if err := svcs.OAuth.EnsureResources(ctx); err != nil {
+		fmt.Println("create resource error:", err)
 		os.Exit(1)
 	}
 	now := time.Now().UTC()
 	disabled, skip, pkce := false, false, true
 	authMethod, appType := "none", "web"
 	name := "Gymlog SPA"
-	spa := OauthClient{
-		ID: "client_gymlog_spa", ClientID: "gymlog-spa", Name: &name,
-		RedirectURIs: []string{testRedirect}, Scopes: append([]string{}, oauthScopes...),
+	redirectJSON := jsonutil.Marshal([]string{testRedirect})
+	scopesJSON := jsonutil.Marshal(oauth.OAuthScopes)
+	grantJSON := jsonutil.Marshal([]string{"authorization_code", "refresh_token"})
+	responseJSON := jsonutil.Marshal([]string{"code"})
+	spa := sqlc.InsertOAuthClientParams{
+		ID: "client_gymlog_spa", ClientId: "gymlog-spa", Name: &name,
+		RedirectUris: redirectJSON, Scopes: &scopesJSON,
 		TokenEndpointAuthMethod: &authMethod, ApplicationType: &appType,
-		GrantTypes:    []string{"authorization_code", "refresh_token"},
-		ResponseTypes: []string{"code"}, RequirePKCE: &pkce,
+		GrantTypes: &grantJSON, ResponseTypes: &responseJSON, RequirePKCE: &pkce,
 		Disabled: &disabled, SkipConsent: &skip, CreatedAt: &now, UpdatedAt: &now,
 	}
-	if err := DB.Create(&spa).Error; err != nil {
+	if err := db.Store().InsertOAuthClient(ctx, spa); err != nil {
 		fmt.Println("create client error:", err)
 		os.Exit(1)
-	}
-	for _, item := range []struct{ id, name string }{
-		{testBase + "/mcp", "Gymlog MCP"}, {testBase + "/api", "Gymlog sync API"},
-	} {
-		ttlA, ttlR, policy := 3600, 30*24*3600, 1
-		res := OauthResource{
-			ID: item.id, Identifier: item.id, Name: item.name,
-			AccessTokenTTL: &ttlA, RefreshTokenTTL: &ttlR,
-			AllowedScopes: append([]string{}, mcpScopes...), Disabled: &disabled,
-			PolicyVersion: &policy, CreatedAt: &now, UpdatedAt: &now,
-		}
-		if err := DB.Create(&res).Error; err != nil {
-			fmt.Println("create resource error:", err)
-			os.Exit(1)
-		}
 	}
 	for _, u := range []struct{ email, name, role string }{
 		{"admin@example.com", "Admin", "admin"},
@@ -135,7 +146,8 @@ func TestMain(m *testing.M) {
 			os.Exit(1)
 		}
 	}
-	testServer = httptest.NewServer(buildRouter())
+	_ = accounts.New
+	testServer = httptest.NewServer(httpapi.New(svcs).Router())
 	code := m.Run()
 	testServer.Close()
 	_ = os.Remove(testDBPath)
@@ -760,7 +772,7 @@ func TestMCPNegativeAndDeleteUndo(t *testing.T) {
 	}
 	// expire pending action directly
 	tokenStr := asString(preview["confirm_token"])
-	DB.Model(&PendingAction{}).Where("id = ?", tokenStr).Update("expires_at", 1)
+	_, _ = DB.Store().ExecContext(context.Background(), "UPDATE pending_actions SET expires_at = $1 WHERE id = $2", int64(1), tokenStr)
 	expired := tool(t, tokenA, "delete_workout", map[string]any{
 		"request_id": "delete-expired-1", "workout_id": wid2, "confirm_token": tokenStr,
 	})
