@@ -384,11 +384,11 @@ func (s *Server) handleAuthorize(w http.ResponseWriter, r *http.Request) error {
 		return nil
 	}
 	if q.Get("response_type") != "code" {
-		httpx.Redirect302(w, oauth.OAuthErrorRedirect(redirectURI, "invalid_request", "response_type must be code.", state))
+		httpx.Redirect302(w, s.Services.OAuth.OAuthErrorRedirect(redirectURI, "invalid_request", "response_type must be code.", state))
 		return nil
 	}
 	if q.Get("code_challenge") == "" || defaultStr(q.Get("code_challenge_method"), "S256") != "S256" {
-		httpx.Redirect302(w, oauth.OAuthErrorRedirect(redirectURI, "invalid_request", "PKCE with S256 is required.", state))
+		httpx.Redirect302(w, s.Services.OAuth.OAuthErrorRedirect(redirectURI, "invalid_request", "PKCE with S256 is required.", state))
 		return nil
 	}
 	scopes := scopeList(q.Get("scope"))
@@ -400,16 +400,16 @@ func (s *Server) handleAuthorize(w http.ResponseWriter, r *http.Request) error {
 	}
 	scopes, err = oauth.ValidateScopes(client, scopes)
 	if err != nil {
-		httpx.Redirect302(w, oauth.OAuthErrorRedirect(redirectURI, "invalid_request", err.Error(), state))
+		httpx.Redirect302(w, s.Services.OAuth.OAuthErrorRedirect(redirectURI, "invalid_request", err.Error(), state))
 		return nil
 	}
 	resources, err := s.Services.OAuth.RequestedResources(q.Get("resource"))
 	if err != nil {
-		httpx.Redirect302(w, oauth.OAuthErrorRedirect(redirectURI, "invalid_request", err.Error(), state))
+		httpx.Redirect302(w, s.Services.OAuth.OAuthErrorRedirect(redirectURI, "invalid_request", err.Error(), state))
 		return nil
 	}
 	if len(resources) == 0 || (resources[0] != settings.MCPResource() && resources[0] != settings.APIResource()) {
-		httpx.Redirect302(w, oauth.OAuthErrorRedirect(redirectURI, "invalid_request", "Unknown resource.", state))
+		httpx.Redirect302(w, s.Services.OAuth.OAuthErrorRedirect(redirectURI, "invalid_request", "Unknown resource.", state))
 		return nil
 	}
 	sess, user, err := s.optionalUser(r)
@@ -425,7 +425,7 @@ func (s *Server) handleAuthorize(w http.ResponseWriter, r *http.Request) error {
 	}
 	if sess == nil || user == nil || !signable {
 		if q.Get("prompt") == "none" {
-			httpx.Redirect302(w, oauth.OAuthErrorRedirect(redirectURI, "login_required", "Sign-in is required.", state))
+			httpx.Redirect302(w, s.Services.OAuth.OAuthErrorRedirect(redirectURI, "login_required", "Sign-in is required.", state))
 			return nil
 		}
 		query := queryWithoutSigPreserve(r.URL.RawQuery, "sig")
@@ -434,13 +434,17 @@ func (s *Server) handleAuthorize(w http.ResponseWriter, r *http.Request) error {
 	}
 	consent := true
 	if !boolVal(client.SkipConsent) {
-		consent, err = s.Services.OAuth.HasConsent(ctx, user.ID, client.ClientId, scopes, resources)
-		if err != nil {
-			return err
+		if q.Get("prompt") == "consent" {
+			consent = false
+		} else {
+			consent, err = s.Services.OAuth.HasConsent(ctx, user.ID, client.ClientId, scopes, resources)
+			if err != nil {
+				return err
+			}
 		}
 	}
 	if !consent && q.Get("prompt") == "none" {
-		httpx.Redirect302(w, oauth.OAuthErrorRedirect(redirectURI, "consent_required", "Consent is required.", state))
+		httpx.Redirect302(w, s.Services.OAuth.OAuthErrorRedirect(redirectURI, "consent_required", "Consent is required.", state))
 		return nil
 	}
 	query := queryWithoutSigPreserve(r.URL.RawQuery, "sig")
@@ -454,7 +458,7 @@ func (s *Server) handleAuthorize(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	httpx.Redirect302(w, oauth.OAuthSuccessRedirect(redirectURI, code, state))
+	httpx.Redirect302(w, s.Services.OAuth.OAuthSuccessRedirect(redirectURI, code, state))
 	return nil
 }
 
@@ -473,13 +477,13 @@ func consentDecision(ctx context.Context, svcs *services.Set, oauthQuery string,
 	if err != nil {
 		return nil, err
 	}
-	if client == nil || !containedIn(jsonStringsValue(client.RedirectUris), redirectURI) {
+	if client == nil || boolVal(client.Disabled) || !containedIn(jsonStringsValue(client.RedirectUris), redirectURI) {
 		return nil, apperr.Tool("INVALID_INPUT", "Invalid OAuth client.")
 	}
 	state := params["state"]
 	if !accept {
 		return map[string]any{
-			"url": oauth.OAuthErrorRedirect(redirectURI, "access_denied", "The user denied the request.", state),
+			"url": svcs.OAuth.OAuthErrorRedirect(redirectURI, "access_denied", "The user denied the request.", state),
 		}, nil
 	}
 	scopes := scopeList(params["scope"])
@@ -504,7 +508,7 @@ func consentDecision(ctx context.Context, svcs *services.Set, oauthQuery string,
 	if err := svcs.OAuth.SaveConsent(ctx, userID, clientID, scopes, resources); err != nil {
 		return nil, err
 	}
-	return map[string]any{"url": oauth.OAuthSuccessRedirect(redirectURI, code, state)}, nil
+	return map[string]any{"url": svcs.OAuth.OAuthSuccessRedirect(redirectURI, code, state)}, nil
 }
 
 func truthyAccept(v any) bool {

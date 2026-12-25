@@ -406,6 +406,53 @@ func (q *Queries) InsertOAuthClient(ctx context.Context, arg InsertOAuthClientPa
 	return err
 }
 
+const insertOAuthClientIgnoreConflict = `-- name: InsertOAuthClientIgnoreConflict :exec
+INSERT INTO "oauthClient" (id, "clientId", "clientDiscoveryId", disabled, "skipConsent",
+  scopes, "createdAt", "updatedAt", name, "redirectUris", "tokenEndpointAuthMethod",
+  "applicationType", "grantTypes", "responseTypes", "requirePKCE")
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
+ON CONFLICT ("clientId") DO NOTHING
+`
+
+type InsertOAuthClientIgnoreConflictParams struct {
+	ID                      string     `json:"id"`
+	ClientId                string     `json:"clientId"`
+	ClientDiscoveryId       *string    `json:"clientDiscoveryId"`
+	Disabled                *bool      `json:"disabled"`
+	SkipConsent             *bool      `json:"skipConsent"`
+	Scopes                  *string    `json:"scopes"`
+	CreatedAt               *time.Time `json:"createdAt"`
+	UpdatedAt               *time.Time `json:"updatedAt"`
+	Name                    *string    `json:"name"`
+	RedirectUris            string     `json:"redirectUris"`
+	TokenEndpointAuthMethod *string    `json:"tokenEndpointAuthMethod"`
+	ApplicationType         *string    `json:"applicationType"`
+	GrantTypes              *string    `json:"grantTypes"`
+	ResponseTypes           *string    `json:"responseTypes"`
+	RequirePKCE             *bool      `json:"requirePKCE"`
+}
+
+func (q *Queries) InsertOAuthClientIgnoreConflict(ctx context.Context, arg InsertOAuthClientIgnoreConflictParams) error {
+	_, err := q.db.ExecContext(ctx, insertOAuthClientIgnoreConflict,
+		arg.ID,
+		arg.ClientId,
+		arg.ClientDiscoveryId,
+		arg.Disabled,
+		arg.SkipConsent,
+		arg.Scopes,
+		arg.CreatedAt,
+		arg.UpdatedAt,
+		arg.Name,
+		arg.RedirectUris,
+		arg.TokenEndpointAuthMethod,
+		arg.ApplicationType,
+		arg.GrantTypes,
+		arg.ResponseTypes,
+		arg.RequirePKCE,
+	)
+	return err
+}
+
 const insertOAuthClientResource = `-- name: InsertOAuthClientResource :exec
 INSERT INTO "oauthClientResource" (id, "clientId", "resourceId", "createdAt")
 VALUES ($1, $2, $3, $4)
@@ -705,6 +752,36 @@ func (q *Queries) UpdateOAuthClient(ctx context.Context, arg UpdateOAuthClientPa
 		arg.Name,
 		arg.RedirectUris,
 		arg.Scopes,
+		arg.UpdatedAt,
+	)
+	return err
+}
+
+const updateOAuthClientCIMD = `-- name: UpdateOAuthClientCIMD :exec
+UPDATE "oauthClient"
+SET name = $2, "redirectUris" = $3, scopes = $4, "grantTypes" = $5,
+    "responseTypes" = $6, "updatedAt" = $7
+WHERE "clientId" = $1
+`
+
+type UpdateOAuthClientCIMDParams struct {
+	ClientId      string     `json:"clientId"`
+	Name          *string    `json:"name"`
+	RedirectUris  string     `json:"redirectUris"`
+	Scopes        *string    `json:"scopes"`
+	GrantTypes    *string    `json:"grantTypes"`
+	ResponseTypes *string    `json:"responseTypes"`
+	UpdatedAt     *time.Time `json:"updatedAt"`
+}
+
+func (q *Queries) UpdateOAuthClientCIMD(ctx context.Context, arg UpdateOAuthClientCIMDParams) error {
+	_, err := q.db.ExecContext(ctx, updateOAuthClientCIMD,
+		arg.ClientId,
+		arg.Name,
+		arg.RedirectUris,
+		arg.Scopes,
+		arg.GrantTypes,
+		arg.ResponseTypes,
 		arg.UpdatedAt,
 	)
 	return err

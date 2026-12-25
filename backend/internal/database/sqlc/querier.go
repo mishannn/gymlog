@@ -101,6 +101,7 @@ type Querier interface {
 	InsertMcpAudit(ctx context.Context, arg InsertMcpAuditParams) error
 	InsertOAuthAccessToken(ctx context.Context, arg InsertOAuthAccessTokenParams) error
 	InsertOAuthClient(ctx context.Context, arg InsertOAuthClientParams) error
+	InsertOAuthClientIgnoreConflict(ctx context.Context, arg InsertOAuthClientIgnoreConflictParams) error
 	InsertOAuthClientResource(ctx context.Context, arg InsertOAuthClientResourceParams) error
 	InsertOAuthConsent(ctx context.Context, arg InsertOAuthConsentParams) error
 	InsertOAuthRefreshToken(ctx context.Context, arg InsertOAuthRefreshTokenParams) error
@@ -158,6 +159,7 @@ type Querier interface {
 	UpdateCustomExercise(ctx context.Context, arg UpdateCustomExerciseParams) error
 	UpdateIdempotencyKeyResponse(ctx context.Context, arg UpdateIdempotencyKeyResponseParams) error
 	UpdateOAuthClient(ctx context.Context, arg UpdateOAuthClientParams) error
+	UpdateOAuthClientCIMD(ctx context.Context, arg UpdateOAuthClientCIMDParams) error
 	UpdateOAuthConsent(ctx context.Context, arg UpdateOAuthConsentParams) error
 	UpdateOAuthResourceProvision(ctx context.Context, arg UpdateOAuthResourceProvisionParams) error
 	UpdateProfile(ctx context.Context, arg UpdateProfileParams) error

@@ -10,9 +10,7 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"errors"
-	"io"
 	"math/big"
-	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
@@ -54,6 +52,9 @@ type Service struct {
 	Store    *database.Store
 	Settings *config.Settings
 	Accounts *accounts.Service
+	// CIMDFetch overrides the outbound HTTP fetch of Client ID Metadata
+	// Documents. It exists for tests; production uses fetchCIMD.
+	CIMDFetch func(ctx context.Context, clientID string) (map[string]any, error)
 }
 
 func New(store *database.Store, settings *config.Settings) *Service {
@@ -63,19 +64,19 @@ func New(store *database.Store, settings *config.Settings) *Service {
 func (s *Service) Issuer() string { return s.Settings.BaseURL() + "/api/auth" }
 
 func IsAllowedRedirectURI(value string) bool {
-	if value == "" || strings.ContainsAny(value, "\r\n") {
+	if value == "" || len(value) > 2048 || strings.ContainsAny(value, " \t\r\n*") || strings.Contains(value, "#") {
 		return false
 	}
 	u, err := url.Parse(value)
 	if err != nil {
 		return false
 	}
-	if u.User != nil || u.Fragment != "" {
+	if u.Opaque != "" || u.User != nil || u.Fragment != "" || u.Host == "" {
 		return false
 	}
 	switch u.Scheme {
 	case "https":
-		return u.Host != ""
+		return u.Hostname() != ""
 	case "http":
 		host := strings.ToLower(u.Hostname())
 		return host == "localhost" || host == "127.0.0.1" || host == "::1"
@@ -492,156 +493,6 @@ func (s *Service) GetClient(ctx context.Context, clientID string) (*sqlc.OauthCl
 	return &row, nil
 }
 
-func fetchCIMD(clientID string) (map[string]any, error) {
-	if !IsPublicHTTPSURL(clientID) {
-		return nil, nil
-	}
-	req, err := http.NewRequest(http.MethodGet, clientID, nil)
-	if err != nil {
-		return nil, nil
-	}
-	req.Header.Set("Accept", "application/json")
-	client := &http.Client{
-		Timeout: 10 * time.Second,
-		CheckRedirect: func(req *http.Request, via []*http.Request) error {
-			return http.ErrUseLastResponse
-		},
-	}
-	resp, err := client.Do(req)
-	if err != nil {
-		return nil, nil
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode >= 300 {
-		return nil, nil
-	}
-	body, err := io.ReadAll(io.LimitReader(resp.Body, 2*1024*1024))
-	if err != nil {
-		return nil, nil
-	}
-	var metadata map[string]any
-	if err := json.Unmarshal(body, &metadata); err != nil || metadata == nil {
-		return nil, nil
-	}
-	if cid, ok := metadata["client_id"]; ok && cid != nil {
-		if s, ok := cid.(string); !ok || s != clientID {
-			return nil, nil
-		}
-	}
-	redirectsRaw, ok := metadata["redirect_uris"].([]any)
-	if !ok || len(redirectsRaw) == 0 || len(redirectsRaw) > 20 {
-		return nil, nil
-	}
-	redirects := make([]string, 0, len(redirectsRaw))
-	for _, item := range redirectsRaw {
-		s, ok := item.(string)
-		if !ok || !IsAllowedRedirectURI(s) {
-			return nil, nil
-		}
-		redirects = append(redirects, s)
-	}
-	clientName := clientID
-	if v, ok := metadata["client_name"].(string); ok && v != "" {
-		clientName = v
-	} else if v, ok := metadata["name"].(string); ok && v != "" {
-		clientName = v
-	}
-	grantTypes := []string{"authorization_code", "refresh_token"}
-	if v, ok := metadata["grant_types"].([]any); ok && len(v) > 0 {
-		grantTypes = nil
-		for _, item := range v {
-			if s, ok := item.(string); ok {
-				grantTypes = append(grantTypes, s)
-			}
-		}
-		if len(grantTypes) == 0 {
-			grantTypes = []string{"authorization_code", "refresh_token"}
-		}
-	}
-	responseTypes := []string{"code"}
-	if v, ok := metadata["response_types"].([]any); ok && len(v) > 0 {
-		responseTypes = nil
-		for _, item := range v {
-			if s, ok := item.(string); ok {
-				responseTypes = append(responseTypes, s)
-			}
-		}
-		if len(responseTypes) == 0 {
-			responseTypes = []string{"code"}
-		}
-	}
-	return map[string]any{
-		"client_id":                  clientID,
-		"client_name":                clientName,
-		"redirect_uris":              redirects,
-		"token_endpoint_auth_method": "none",
-		"grant_types":                grantTypes,
-		"response_types":             responseTypes,
-	}, nil
-}
-
-func strSliceFromAny(v any) []string {
-	if list, ok := v.([]string); ok {
-		return list
-	}
-	raw, ok := v.([]any)
-	if !ok {
-		return nil
-	}
-	out := make([]string, 0, len(raw))
-	for _, item := range raw {
-		if s, ok := item.(string); ok {
-			out = append(out, s)
-		}
-	}
-	return out
-}
-
-func (s *Service) ResolveClient(ctx context.Context, clientID string) (*sqlc.OauthClient, error) {
-	client, err := s.GetClient(ctx, clientID)
-	if err != nil {
-		return nil, err
-	}
-	if client != nil {
-		return client, nil
-	}
-	metadata, err := fetchCIMD(clientID)
-	if err != nil {
-		return nil, err
-	}
-	if metadata == nil {
-		return nil, nil
-	}
-	now := time.Now().UTC()
-	name := jsonutil.AsString(metadata["client_name"])
-	if len(name) > 200 {
-		name = name[:200]
-	}
-	disabled, skip, pkce := false, false, true
-	authMethod := "none"
-	appType := "web"
-	discovery := clientID
-	redirects := strSliceFromAny(metadata["redirect_uris"])
-	scopes := append([]string{}, OAuthScopes...)
-	grantTypes := strSliceFromAny(metadata["grant_types"])
-	responseTypes := strSliceFromAny(metadata["response_types"])
-	scopesJSON := jsonString(scopes)
-	redirectJSON := jsonString(redirects)
-	grantJSON := jsonString(grantTypes)
-	responseJSON := jsonString(responseTypes)
-	params := sqlc.InsertOAuthClientParams{
-		ID: uuid.NewString(), ClientId: clientID, ClientDiscoveryId: &discovery,
-		Disabled: &disabled, SkipConsent: &skip, Scopes: &scopesJSON,
-		CreatedAt: &now, UpdatedAt: &now, Name: &name, RedirectUris: redirectJSON,
-		TokenEndpointAuthMethod: &authMethod, ApplicationType: &appType,
-		GrantTypes: &grantJSON, ResponseTypes: &responseJSON, RequirePKCE: &pkce,
-	}
-	if err := s.Store.InsertOAuthClient(ctx, params); err != nil {
-		return nil, err
-	}
-	return s.GetClient(ctx, clientID)
-}
-
 func (s *Service) RequestedResources(resource string) ([]string, error) {
 	if resource == "" {
 		return []string{s.Settings.MCPResource()}, nil
@@ -866,21 +717,23 @@ func (s *Service) RevokeAccessToken(ctx context.Context, token string) error {
 func (s *Service) AuthorizationMetadata() map[string]any {
 	base := s.Settings.BaseURL()
 	return map[string]any{
-		"issuer":                                s.Issuer(),
-		"authorization_endpoint":                base + "/api/auth/oauth2/authorize",
-		"token_endpoint":                        base + "/api/auth/oauth2/token",
-		"jwks_uri":                              base + "/api/auth/jwks",
-		"userinfo_endpoint":                     base + "/api/auth/oauth2/userinfo",
-		"revocation_endpoint":                   base + "/api/auth/oauth2/revoke",
-		"response_types_supported":              []string{"code"},
-		"grant_types_supported":                 []string{"authorization_code", "refresh_token"},
-		"code_challenge_methods_supported":      []string{"S256"},
-		"token_endpoint_auth_methods_supported": []string{"none"},
-		"scopes_supported":                      append([]string{}, OAuthScopes...),
-		"resource_indicators_supported":         true,
-		"response_modes_supported":              []string{"query"},
-		"subject_types_supported":               []string{"public"},
-		"id_token_signing_alg_values_supported": []string{"RS256"},
+		"issuer":                                         s.Issuer(),
+		"authorization_endpoint":                         base + "/api/auth/oauth2/authorize",
+		"token_endpoint":                                 base + "/api/auth/oauth2/token",
+		"jwks_uri":                                       base + "/api/auth/jwks",
+		"userinfo_endpoint":                              base + "/api/auth/oauth2/userinfo",
+		"revocation_endpoint":                            base + "/api/auth/oauth2/revoke",
+		"response_types_supported":                       []string{"code"},
+		"grant_types_supported":                          []string{"authorization_code", "refresh_token"},
+		"code_challenge_methods_supported":               []string{"S256"},
+		"token_endpoint_auth_methods_supported":          []string{"none"},
+		"scopes_supported":                               append([]string{}, OAuthScopes...),
+		"resource_indicators_supported":                  true,
+		"client_id_metadata_document_supported":          true,
+		"authorization_response_iss_parameter_supported": true,
+		"response_modes_supported":                       []string{"query"},
+		"subject_types_supported":                        []string{"public"},
+		"id_token_signing_alg_values_supported":          []string{"RS256"},
 	}
 }
 
@@ -893,7 +746,7 @@ func (s *Service) ProtectedResourceMetadata(resource string) map[string]any {
 	}
 }
 
-func OAuthErrorRedirect(redirectURI, errorCode, description, state string) string {
+func (s *Service) OAuthErrorRedirect(redirectURI, errorCode, description, state string) string {
 	sep := "?"
 	if strings.Contains(redirectURI, "?") {
 		sep = "&"
@@ -909,10 +762,12 @@ func OAuthErrorRedirect(redirectURI, errorCode, description, state string) strin
 		b.WriteString("&state=")
 		b.WriteString(url.QueryEscape(state))
 	}
+	b.WriteString("&iss=")
+	b.WriteString(url.QueryEscape(s.Issuer()))
 	return b.String()
 }
 
-func OAuthSuccessRedirect(redirectURI, code, state string) string {
+func (s *Service) OAuthSuccessRedirect(redirectURI, code, state string) string {
 	sep := "?"
 	if strings.Contains(redirectURI, "?") {
 		sep = "&"
@@ -926,6 +781,8 @@ func OAuthSuccessRedirect(redirectURI, code, state string) string {
 		b.WriteString("&state=")
 		b.WriteString(url.QueryEscape(state))
 	}
+	b.WriteString("&iss=")
+	b.WriteString(url.QueryEscape(s.Issuer()))
 	return b.String()
 }
 

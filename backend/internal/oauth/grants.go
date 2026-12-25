@@ -19,7 +19,7 @@ func (s *Service) GrantAuthorizationCode(ctx context.Context, code, clientID, re
 	if err != nil {
 		return nil, err
 	}
-	if client == nil || boolVal(client.Disabled) {
+	if client == nil || boolVal(client.Disabled) || !clientSupportsGrant(client, "authorization_code") {
 		return nil, apperr.Tool("INVALID_CLIENT", "Unknown client.")
 	}
 	verifier := codeVerifier
@@ -66,7 +66,7 @@ func (s *Service) GrantAuthorizationCode(ctx context.Context, code, clientID, re
 		}
 		payload["id_token"] = idToken
 	}
-	if containsString(scopes, "offline_access") {
+	if containsString(scopes, "offline_access") && clientSupportsGrant(client, "refresh_token") {
 		refresh, _, err := s.CreateRefreshToken(ctx, user, clientID, scopes, resource, row.SessionId, &row.ID)
 		if err != nil {
 			return nil, err
@@ -91,6 +91,20 @@ func containsString(list []string, v string) bool {
 
 func boolVal(v *bool) bool { return v != nil && *v }
 
+// clientSupportsGrant reports whether the client registered the given grant
+// type. Clients without a stored grantTypes list (legacy rows) are treated as
+// supporting the grants Gymlog issues.
+func clientSupportsGrant(client *sqlc.OauthClient, grant string) bool {
+	if client == nil {
+		return false
+	}
+	grants := jsonStrings(client.GrantTypes)
+	if len(grants) == 0 {
+		return true
+	}
+	return containsString(grants, grant)
+}
+
 func (s *Service) GrantRefreshToken(ctx context.Context, refreshToken, clientID string) (map[string]any, error) {
 	client, err := s.GetClient(ctx, clientID)
 	if err != nil {
@@ -98,6 +112,9 @@ func (s *Service) GrantRefreshToken(ctx context.Context, refreshToken, clientID 
 	}
 	if client == nil || boolVal(client.Disabled) {
 		return nil, apperr.Tool("INVALID_CLIENT", "Unknown client.")
+	}
+	if !clientSupportsGrant(client, "refresh_token") {
+		return nil, apperr.Tool("INVALID_CLIENT", "The client is not allowed to use refresh tokens.")
 	}
 	row, err := s.FindRefreshToken(ctx, refreshToken)
 	if err != nil {

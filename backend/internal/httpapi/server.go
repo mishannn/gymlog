@@ -198,6 +198,7 @@ func (s *Server) Router() http.Handler {
 	r.Get("/.well-known/oauth-authorization-server/api/auth", h(s.handleAuthorizationServerMetadata))
 	r.Get("/.well-known/oauth-authorization-server", h(s.handleAuthorizationServerMetadata))
 	r.Get("/.well-known/openid-configuration", h(s.handleAuthorizationServerMetadata))
+	r.Get("/.well-known/openid-configuration/api/auth", h(s.handleAuthorizationServerMetadata))
 	r.Get("/api/auth/.well-known/openid-configuration", h(s.handleAuthorizationServerMetadata))
 
 	r.Get("/api/sync", h(s.handleSyncGet))

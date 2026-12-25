@@ -181,6 +181,18 @@ The command is idempotent and does not overwrite `disabled`, so revoking a
 client is `disabled = true` rather than a delete. An administrator can also
 manage clients with `GET/POST /admin/oauth-clients`.
 
+Clients that support OAuth Client ID Metadata Documents (CIMD) do not need a
+pre-registered `client_id`: authorization server metadata advertises
+`client_id_metadata_document_supported: true`, and an HTTPS URL used as
+`client_id` is resolved by fetching the JSON metadata document at that URL.
+The fetch is HTTPS-only, refuses redirects, non-JSON responses, bodies over
+5 KiB, private/special-use addresses (including DNS answers) and IP literals.
+The document must contain a matching `client_id`, `client_name`, valid
+`redirect_uris`, the `none` token endpoint auth method, and
+`authorization_code`/`code` in its grant/response types. Resolved documents
+are cached for up to an hour and re-fetched when stale; regular user consent
+is still required.
+
 ## Sync and MCP
 
 - SPA authorization: `GET /api/auth/oauth2/authorize` (PKCE S256), token

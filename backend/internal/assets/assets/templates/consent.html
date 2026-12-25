@@ -6,6 +6,7 @@
 {{if .error}}{{notice .error "error"}}{{end}}
 <p class="meta">{{t .locale "consent.user" (dict "email" .email)}}</p>
 <p class="meta consent-client">{{t .locale "consent.clientId" (dict "id" .client_id)}}</p>
+{{if .redirect_host}}<p class="meta consent-redirect">{{t .locale "consent.redirectHost" (dict "host" .redirect_host)}}</p>{{end}}
 <ul class="scopes">
   {{range .scopes}}
   <li><span class="scope-pair"><span>{{scopeLabel $.locale .}}</span><code>{{.}}</code></span></li>

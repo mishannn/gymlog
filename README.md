@@ -66,7 +66,7 @@ The MCP server gives Claude, ChatGPT and other MCP clients access to the same di
    claude mcp add --transport http gymlog https://gymlog.solamen.dev/mcp
    ```
    After adding it, sign in through the link the client provides.
-4. **Claude.ai and ChatGPT.** Dynamic client registration is not available. If the connector supports CIMD, entering the URL is enough. Clients with a fixed callback need a `client_id`: an admin creates one through `POST /admin/oauth-clients` (see [backend/README.md](backend/README.md)), after which the URL and `client_id` are entered in the connector settings.
+4. **Claude.ai and ChatGPT.** Dynamic client registration is not available, but the server advertises CIMD support (`client_id_metadata_document_supported: true`). Connectors that support CIMD (Claude.ai, ChatGPT and other MCP clients) connect by URL alone. Clients with a fixed callback that need a pre-registered `client_id` can get one from an admin through `POST /admin/oauth-clients` (see [backend/README.md](backend/README.md)), after which the URL and `client_id` are entered in the connector settings.
 
 ### Tools
 

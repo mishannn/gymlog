@@ -18,9 +18,22 @@ INSERT INTO "oauthClient" (id, "clientId", "clientDiscoveryId", disabled, "skipC
   "applicationType", "grantTypes", "responseTypes", "requirePKCE")
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15);
 
+-- name: InsertOAuthClientIgnoreConflict :exec
+INSERT INTO "oauthClient" (id, "clientId", "clientDiscoveryId", disabled, "skipConsent",
+  scopes, "createdAt", "updatedAt", name, "redirectUris", "tokenEndpointAuthMethod",
+  "applicationType", "grantTypes", "responseTypes", "requirePKCE")
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
+ON CONFLICT ("clientId") DO NOTHING;
+
 -- name: UpdateOAuthClient :exec
 UPDATE "oauthClient"
 SET name = $2, "redirectUris" = $3, scopes = $4, "updatedAt" = $5
+WHERE "clientId" = $1;
+
+-- name: UpdateOAuthClientCIMD :exec
+UPDATE "oauthClient"
+SET name = $2, "redirectUris" = $3, scopes = $4, "grantTypes" = $5,
+    "responseTypes" = $6, "updatedAt" = $7
 WHERE "clientId" = $1;
 
 -- name: GetOAuthResourceByIdentifier :one

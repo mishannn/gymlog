@@ -39,6 +39,7 @@ const (
 
 var (
 	testServer *httptest.Server
+	testSvcs   *services.Set
 	testDBPath = filepath.Join(os.TempDir(), fmt.Sprintf("gymlog-go-test-%d.db", os.Getpid()))
 	testClient = &http.Client{
 		CheckRedirect: func(req *http.Request, via []*http.Request) error {
@@ -112,7 +113,8 @@ func TestMain(m *testing.M) {
 		fmt.Println("seed error:", err)
 		os.Exit(1)
 	}
-	svcs := services.New(db, settings)
+	testSvcs = services.New(db, settings)
+	svcs := testSvcs
 	if err := svcs.OAuth.EnsureResources(ctx); err != nil {
 		fmt.Println("create resource error:", err)
 		os.Exit(1)

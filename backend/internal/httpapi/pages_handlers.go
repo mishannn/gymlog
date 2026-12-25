@@ -3,6 +3,7 @@ package httpapi
 import (
 	"errors"
 	"net/http"
+	"net/url"
 	"regexp"
 	"strings"
 	"unicode/utf8"
@@ -404,13 +405,20 @@ func (s *Server) handleConsentPage(w http.ResponseWriter, r *http.Request) error
 	if client != nil && client.Name != nil && *client.Name != "" {
 		clientName = *client.Name
 	}
+	redirectHost := ""
+	if redirectURI := params["redirect_uri"]; redirectURI != "" {
+		if u, err := url.Parse(redirectURI); err == nil && u.Host != "" {
+			redirectHost = u.Host
+		}
+	}
 	s.Renderer.RenderPage(w, r, "consent.html", map[string]any{
-		"client_name":  clientName,
-		"client_id":    clientID,
-		"email":        user.Email,
-		"scopes":       scopes,
-		"oauth_query":  query,
-		"locale_hrefs": localeHrefs,
+		"client_name":   clientName,
+		"client_id":     clientID,
+		"redirect_host": redirectHost,
+		"email":         user.Email,
+		"scopes":        scopes,
+		"oauth_query":   query,
+		"locale_hrefs":  localeHrefs,
 	}, 200, locale, false, false)
 	return nil
 }
