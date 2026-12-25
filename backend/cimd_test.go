@@ -78,8 +78,9 @@ func TestCIMDMetadataDiscoveryAdvertising(t *testing.T) {
 func TestCIMDAuthorizationFlow(t *testing.T) {
 	ctx := context.Background()
 	const (
-		clientID    = "https://client.example.com/oauth/client-metadata.json"
-		redirectURI = "http://127.0.0.1:43123/callback"
+		clientID              = "https://client.example.com/oauth/client-metadata.json"
+		registeredRedirectURI = "http://127.0.0.1/callback"
+		redirectURI           = "http://127.0.0.1:43123/callback"
 	)
 	fetches := 0
 	clientName := "Example MCP Client"
@@ -98,7 +99,7 @@ func TestCIMDAuthorizationFlow(t *testing.T) {
 		if fetchMeta != nil {
 			return fetchMeta, nil
 		}
-		return cimdMetadata(id, clientName, []string{redirectURI}, []string{"authorization_code", "refresh_token"}), nil
+		return cimdMetadata(id, clientName, []string{registeredRedirectURI}, []string{"authorization_code", "refresh_token"}), nil
 	}
 
 	cookie := signIn(t, "a@example.com", "password12345")
@@ -255,7 +256,7 @@ func TestCIMDAuthorizationFlow(t *testing.T) {
 	if row.TokenEndpointAuthMethod == nil || *row.TokenEndpointAuthMethod != "none" {
 		t.Fatalf("token endpoint auth method = %v", row.TokenEndpointAuthMethod)
 	}
-	if !strings.Contains(row.RedirectUris, redirectURI) {
+	if !strings.Contains(row.RedirectUris, registeredRedirectURI) {
 		t.Fatalf("stored redirectUris = %s", row.RedirectUris)
 	}
 
@@ -330,7 +331,7 @@ func TestCIMDAuthorizationFlow(t *testing.T) {
 
 	// A terminal failure (client_id mismatch) while refreshing rejects the client.
 	fetchErr = nil
-	fetchMeta = cimdMetadata("https://other.example.com/oauth/client.json", "Impostor", []string{redirectURI}, []string{"authorization_code"})
+	fetchMeta = cimdMetadata("https://other.example.com/oauth/client.json", "Impostor", []string{registeredRedirectURI}, []string{"authorization_code"})
 	resp, raw = authorize("cimd-state-5")
 	if resp.StatusCode != 400 || resp.Header.Get("Location") != "" {
 		t.Fatalf("authorize with terminal metadata failure: %d %s loc=%s", resp.StatusCode, raw, resp.Header.Get("Location"))
@@ -404,6 +405,15 @@ func TestCIMDInvalidMetadataAndSSRFGuards(t *testing.T) {
 
 	t.Run("unregistered redirect_uri is rejected", func(t *testing.T) {
 		resp, raw := authorize(goodClientID, "https://attacker.example.com/callback")
+		if resp.StatusCode != 400 || resp.Header.Get("Location") != "" {
+			t.Fatalf("status=%d location=%q body=%s", resp.StatusCode, resp.Header.Get("Location"), raw)
+		}
+	})
+
+	t.Run("CIMD loopback redirect with a different path is rejected", func(t *testing.T) {
+		clientID := "https://loopback.example.com/oauth/client.json"
+		metadataByID[clientID] = cimdMetadata(clientID, "Loopback Client", []string{"http://127.0.0.1/callback"}, []string{"authorization_code"})
+		resp, raw := authorize(clientID, "http://127.0.0.1:43125/other")
 		if resp.StatusCode != 400 || resp.Header.Get("Location") != "" {
 			t.Fatalf("status=%d location=%q body=%s", resp.StatusCode, resp.Header.Get("Location"), raw)
 		}

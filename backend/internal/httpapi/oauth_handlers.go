@@ -331,15 +331,6 @@ func scopeList(raw string) []string {
 	return out
 }
 
-func containedIn(list []string, value string) bool {
-	for _, item := range list {
-		if item == value {
-			return true
-		}
-	}
-	return false
-}
-
 func defaultStr(v, fallback string) string {
 	if v == "" {
 		return fallback
@@ -378,8 +369,7 @@ func (s *Server) handleAuthorize(w http.ResponseWriter, r *http.Request) error {
 		s.Renderer.RenderMessagePage(w, r, lang, "Invalid client", "The OAuth client is unknown or disabled.", 400, false)
 		return nil
 	}
-	redirectURIs := jsonStringsValue(client.RedirectUris)
-	if !containedIn(redirectURIs, redirectURI) {
+	if !oauth.RedirectURIAllowedForClient(client, redirectURI) {
 		s.Renderer.RenderMessagePage(w, r, lang, "Invalid redirect URI", "The requested redirect URI is not registered for this client.", 400, false)
 		return nil
 	}
@@ -477,7 +467,7 @@ func consentDecision(ctx context.Context, svcs *services.Set, oauthQuery string,
 	if err != nil {
 		return nil, err
 	}
-	if client == nil || boolVal(client.Disabled) || !containedIn(jsonStringsValue(client.RedirectUris), redirectURI) {
+	if client == nil || boolVal(client.Disabled) || !oauth.RedirectURIAllowedForClient(client, redirectURI) {
 		return nil, apperr.Tool("INVALID_INPUT", "Invalid OAuth client.")
 	}
 	state := params["state"]

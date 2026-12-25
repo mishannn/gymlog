@@ -85,6 +85,65 @@ func IsAllowedRedirectURI(value string) bool {
 	}
 }
 
+func isLoopbackRedirectURI(u *url.URL) bool {
+	if u == nil || (u.Scheme != "http" && u.Scheme != "https") {
+		return false
+	}
+	host := strings.ToLower(u.Hostname())
+	return host == "localhost" || host == "127.0.0.1" || host == "::1"
+}
+
+// RedirectURIAllowed reports whether requested matches one of the registered
+// redirect URIs. Non-loopback URIs require an exact string match. For loopback
+// URIs the port may differ or be omitted, as required by RFC 8252 section 7.3
+// and the CIMD specification for native clients with ephemeral callback ports.
+func RedirectURIAllowed(registered []string, requested string) bool {
+	for _, uri := range registered {
+		if uri == requested {
+			return true
+		}
+	}
+	if !IsAllowedRedirectURI(requested) {
+		return false
+	}
+	req, err := url.Parse(requested)
+	if err != nil || !isLoopbackRedirectURI(req) {
+		return false
+	}
+	for _, uri := range registered {
+		reg, err := url.Parse(uri)
+		if err != nil || !isLoopbackRedirectURI(reg) {
+			continue
+		}
+		if reg.Scheme == req.Scheme &&
+			strings.EqualFold(reg.Hostname(), req.Hostname()) &&
+			reg.EscapedPath() == req.EscapedPath() &&
+			reg.RawQuery == req.RawQuery {
+			return true
+		}
+	}
+	return false
+}
+
+// RedirectURIAllowedForClient applies the redirect URI rules for a resolved
+// client. Loopback port flexibility is limited to CIMD-discovered native
+// clients; pre-registered clients such as the SPA keep exact matching.
+func RedirectURIAllowedForClient(client *sqlc.OauthClient, requested string) bool {
+	if client == nil {
+		return false
+	}
+	registered := jsonStringsValue(client.RedirectUris)
+	if client.ClientDiscoveryId != nil && *client.ClientDiscoveryId != "" {
+		return RedirectURIAllowed(registered, requested)
+	}
+	for _, uri := range registered {
+		if uri == requested {
+			return true
+		}
+	}
+	return false
+}
+
 func IsPrivateHostname(hostname string) bool {
 	host := strings.ToLower(strings.TrimSpace(hostname))
 	if host == "" {

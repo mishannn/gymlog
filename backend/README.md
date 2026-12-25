@@ -191,7 +191,10 @@ The document must contain a matching `client_id`, `client_name`, valid
 `redirect_uris`, the `none` token endpoint auth method, and
 `authorization_code`/`code` in its grant/response types. Resolved documents
 are cached for up to an hour and re-fetched when stale; regular user consent
-is still required.
+is still required. For CIMD clients, loopback redirect URIs (`localhost`,
+`127.0.0.1`, `::1`) are matched ignoring the port, as RFC 8252 requires, so
+native clients can use ephemeral callback ports while pre-registered clients
+keep exact matching.
 
 ## Sync and MCP
 

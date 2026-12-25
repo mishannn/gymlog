@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"unicode/utf8"
+
+	"gymlog/internal/database/sqlc"
 )
 
 func TestValidateCIMDClientID(t *testing.T) {
@@ -140,6 +142,67 @@ func TestIsAllowedRedirectURI(t *testing.T) {
 		if IsAllowedRedirectURI(value) {
 			t.Errorf("IsAllowedRedirectURI(%q) = true, want false", value)
 		}
+	}
+}
+
+func TestRedirectURIAllowed(t *testing.T) {
+	registered := []string{
+		"http://127.0.0.1/callback",
+		"http://localhost/callback",
+		"http://[::1]/callback",
+		"https://client.example.com/callback",
+	}
+	valid := []string{
+		"http://127.0.0.1/callback",
+		"http://127.0.0.1:39305/callback",
+		"http://localhost/callback",
+		"http://localhost:5173/callback",
+		"http://[::1]:39305/callback",
+		"https://client.example.com/callback",
+	}
+	for _, value := range valid {
+		if !RedirectURIAllowed(registered, value) {
+			t.Errorf("RedirectURIAllowed(%q) = false, want true", value)
+		}
+	}
+	invalid := []string{
+		"http://127.0.0.1:39305/other",
+		"http://127.0.0.1:39305/callback?x=1",
+		"https://127.0.0.1:39305/callback",
+		"http://localhost:39305/other",
+		"http://127.0.0.1.evil.example/callback",
+		"https://client.example.com:8443/callback",
+		"http://client.example.com/callback",
+		"http://127.0.0.1:39305/callback#fragment",
+		"http://user@127.0.0.1:39305/callback",
+	}
+	for _, value := range invalid {
+		if RedirectURIAllowed(registered, value) {
+			t.Errorf("RedirectURIAllowed(%q) = true, want false", value)
+		}
+	}
+
+	discovery := "https://client.example.com/oauth/client.json"
+	cimdClient := &sqlc.OauthClient{
+		ClientId: discovery, ClientDiscoveryId: &discovery,
+		RedirectUris: `["http://127.0.0.1/callback"]`,
+	}
+	if !RedirectURIAllowedForClient(cimdClient, "http://127.0.0.1:39305/callback") {
+		t.Error("CIMD client should accept a loopback redirect with an ephemeral port")
+	}
+	if RedirectURIAllowedForClient(cimdClient, "http://127.0.0.1:39305/other") {
+		t.Error("CIMD client should reject a loopback redirect with a different path")
+	}
+
+	spa := &sqlc.OauthClient{
+		ClientId:     "gymlog-spa",
+		RedirectUris: `["http://localhost:5173/oauth/callback"]`,
+	}
+	if !RedirectURIAllowedForClient(spa, "http://localhost:5173/oauth/callback") {
+		t.Error("pre-registered client should accept its exact redirect URI")
+	}
+	if RedirectURIAllowedForClient(spa, "http://localhost:9999/oauth/callback") {
+		t.Error("pre-registered client should keep exact redirect URI matching")
 	}
 }
 
