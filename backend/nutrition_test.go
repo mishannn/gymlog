@@ -146,7 +146,7 @@ func TestFoodItemsMealsMCPAndUndo(t *testing.T) {
 		t.Fatalf("existing item id was not preserved: %v", updatedItems)
 	}
 
-	// Rename and calories change update history, archived items are refused for new meals.
+	// Rename and calories change update history; deleted items are refused for new meals.
 	renamed := tool(t, token, "update_food_item", map[string]any{
 		"request_id": "food-rename-1", "food_item_id": curdID, "name": "Творог 5%", "calories": 130,
 	})
@@ -180,23 +180,31 @@ func TestFoodItemsMealsMCPAndUndo(t *testing.T) {
 	if preview["requires_confirmation"] != true || preview["usage_count"] != float64(1) {
 		t.Fatalf("food delete preview: %v", preview)
 	}
-	archived := tool(t, token, "delete_food_item", map[string]any{
+	deletedFood := tool(t, token, "delete_food_item", map[string]any{
 		"request_id": "food-delete-exec", "food_item_id": milkID,
 		"confirm_token": preview["confirm_token"],
 	})
-	if archived["ok"] != true || archived["archived"] != true {
-		t.Fatalf("archive food: %v", archived)
+	if deletedFood["ok"] != true || deletedFood["deleted"] != true {
+		t.Fatalf("delete food: %v", deletedFood)
+	}
+	deletedSearch := tool(t, token, "search_food_items", map[string]any{"query": "молоко"})
+	if deletedSearch["ok"] != true || len(deletedSearch["items"].([]any)) != 0 {
+		t.Fatalf("deleted food still searchable: %v", deletedSearch)
+	}
+	pastMeal := tool(t, token, "get_meal", map[string]any{"meal_id": mealID})
+	if !strings.Contains(fmt.Sprint(pastMeal["meal"]), "Молоко") {
+		t.Fatalf("deleted food name lost in meal history: %v", pastMeal)
 	}
 	refused := tool(t, token, "log_meal", map[string]any{
-		"request_id": "meal-archived", "meal_type": "snack",
+		"request_id": "meal-deleted-food", "meal_type": "snack",
 		"items": []any{map[string]any{"food_item": milkID, "amount": 100}},
 	})
-	if refused["ok"] != false || asString(mapAt(refused, "error", "code")) != "FOOD_ITEM_ARCHIVED" {
-		t.Fatalf("archived food accepted: %v", refused)
+	if refused["ok"] != false || asString(mapAt(refused, "error", "code")) != "FOOD_ITEM_NOT_FOUND" {
+		t.Fatalf("deleted food accepted: %v", refused)
 	}
-	undoneArchive := tool(t, token, "undo_last_change", map[string]any{"request_id": "undo-food-archive"})
-	if undoneArchive["ok"] != true || undoneArchive["undone_tool"] != "delete_food_item" {
-		t.Fatalf("undo archive: %v", undoneArchive)
+	undoneDelete := tool(t, token, "undo_last_change", map[string]any{"request_id": "undo-food-delete"})
+	if undoneDelete["ok"] != true || undoneDelete["undone_tool"] != "delete_food_item" {
+		t.Fatalf("undo food delete: %v", undoneDelete)
 	}
 	restoredLog := tool(t, token, "log_meal", map[string]any{
 		"request_id": "meal-with-restored", "date": "2026-12-02", "meal_type": "snack",

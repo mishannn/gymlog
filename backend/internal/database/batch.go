@@ -301,7 +301,7 @@ func (s *Store) SecondaryGroupsByExerciseIDs(ctx context.Context, ids []string) 
 	return out, nil
 }
 
-// FoodItemsByIDs returns all food items (including archived) by id.
+// FoodItemsByIDs returns all food items (including deleted tombstones) by id.
 func (s *Store) FoodItemsByIDs(ctx context.Context, ids []string) ([]sqlc.FoodItem, error) {
 	var out []sqlc.FoodItem
 	for _, part := range chunks(ids, batchChunkSize) {

@@ -38,9 +38,8 @@ var nutritionToolSpecs = []ToolSpec{
 		Name: "search_food_items", Title: "Search food catalog",
 		Description: "Search the user's personal food catalog by name. Includes calories per 100 g/ml or per piece. Use it before log_meal when you do not know an id or exact name.",
 		Schema: schemaObject(map[string]any{
-			"query":            prop("string", "Name fragment; empty lists the catalog"),
-			"include_archived": prop("boolean", "Include archived items"),
-			"limit":            map[string]any{"type": "integer", "minimum": 1, "maximum": 50},
+			"query": prop("string", "Name fragment; empty lists the catalog"),
+			"limit": map[string]any{"type": "integer", "minimum": 1, "maximum": 50},
 		}),
 	},
 	{
@@ -71,19 +70,18 @@ var nutritionToolSpecs = []ToolSpec{
 	},
 	{
 		Name: "update_food_item", Title: "Update food item",
-		Description: "Rename a food item, change its default unit, set or clear calories, archive it or restore it. request_id is required.",
+		Description: "Rename a food item, change its default unit, or set/clear calories. request_id is required.",
 		Schema: schemaObject(map[string]any{
 			"request_id":   prop("string", ""),
 			"food_item_id": prop("string", ""),
 			"name":         prop("string", ""),
 			"default_unit": map[string]any{"type": "string", "enum": []string{"g", "ml", "pcs"}},
 			"calories":     nutritionCaloriesSchema(),
-			"is_active":    prop("boolean", ""),
 		}, "request_id", "food_item_id"),
 	},
 	{
-		Name: "delete_food_item", Title: "Archive food item",
-		Description: "Archive a food item. Without confirm_token returns a preview and one-time token valid for 5 minutes; with it archives the item. History is preserved and it can be restored.",
+		Name: "delete_food_item", Title: "Delete food item",
+		Description: "Delete a food item from the catalog. Without confirm_token returns a preview and one-time token valid for 5 minutes; with it deletes the item from the catalog and picker. Past meals keep its name.",
 		Schema: schemaObject(map[string]any{
 			"request_id":    prop("string", ""),
 			"food_item_id":  prop("string", ""),
@@ -142,7 +140,7 @@ func dispatchNutritionTool(ctx context.Context, svcs *services.Set, identity *oa
 		if v, ok := jsonutil.AsInt(args["limit"]); ok && v > 0 {
 			limit = v
 		}
-		items, err := svcs.Nutrition.SearchFoodItems(ctx, userID, strArg(args, "query"), boolArg(args, "include_archived"), limit)
+		items, err := svcs.Nutrition.SearchFoodItems(ctx, userID, strArg(args, "query"), limit)
 		if err != nil {
 			return true, nil, err
 		}
@@ -209,7 +207,7 @@ func dispatchNutritionTool(ctx context.Context, svcs *services.Set, identity *oa
 				return nil, apperr.Tool("FOOD_ITEM_NOT_FOUND", "Food item not found.")
 			}
 			patch := map[string]any{}
-			for _, key := range []string{"name", "default_unit", "calories", "is_active"} {
+			for _, key := range []string{"name", "default_unit", "calories"} {
 				if value, ok := args[key]; ok {
 					patch[key] = value
 				}
@@ -225,7 +223,7 @@ func dispatchNutritionTool(ctx context.Context, svcs *services.Set, identity *oa
 			if err := audit.RecordMCPAudit(ctx, tx, userID, &clientPtr, "update_food_item", map[string]any{
 				"request_id": args["request_id"], "food_item_id": itemID,
 				"name": args["name"], "default_unit": args["default_unit"],
-				"calories": args["calories"], "is_active": args["is_active"],
+				"calories": args["calories"],
 			}, "food_item "+itemID, before, after); err != nil {
 				return nil, err
 			}
@@ -245,6 +243,9 @@ func dispatchNutritionTool(ctx context.Context, svcs *services.Set, identity *oa
 				return nil, err
 			}
 			if before == nil {
+				return nil, apperr.Tool("FOOD_ITEM_NOT_FOUND", "Food item not found.")
+			}
+			if beforeItem := jsonutil.AsMap(before["foodItem"]); beforeItem["isActive"] == false {
 				return nil, apperr.Tool("FOOD_ITEM_NOT_FOUND", "Food item not found.")
 			}
 			if confirmToken == "" {
@@ -269,7 +270,7 @@ func dispatchNutritionTool(ctx context.Context, svcs *services.Set, identity *oa
 			if jsonutil.AsString(action["foodItemId"]) != itemID {
 				return nil, apperr.Tool("CONFIRM_INVALID", "The token was issued for a different food item.")
 			}
-			archived, err := txSvcs.Nutrition.ArchiveFoodItem(ctx, userID, itemID)
+			deleted, err := txSvcs.Nutrition.DeleteFoodItem(ctx, userID, itemID)
 			if err != nil {
 				return nil, err
 			}
@@ -283,8 +284,8 @@ func dispatchNutritionTool(ctx context.Context, svcs *services.Set, identity *oa
 				return nil, err
 			}
 			return map[string]any{
-				"ok": true, "requires_confirmation": false, "archived": true,
-				"food_item": archived,
+				"ok": true, "requires_confirmation": false, "deleted": true,
+				"food_item": deleted,
 			}, nil
 		})
 		return true, payload, err

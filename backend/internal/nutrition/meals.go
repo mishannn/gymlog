@@ -58,7 +58,7 @@ func mealItemValue(item sqlc.MealItem, food sqlc.FoodItem) map[string]any {
 	if food.ID == "" {
 		ref = map[string]any{
 			"id": item.FoodItemID, "name": item.FoodItemID, "defaultUnit": item.Unit,
-			"calories": nil, "isActive": false,
+			"calories": nil,
 		}
 	}
 	return map[string]any{
@@ -269,7 +269,7 @@ func (s *Service) parseNewItems(ctx context.Context, userID string, raw any) ([]
 		if foodRef == "" {
 			foodRef = jsonutil.AsString(item["food_item_id"])
 		}
-		food, err := s.ResolveFoodItem(ctx, userID, foodRef, false)
+		food, err := s.ResolveFoodItem(ctx, userID, foodRef)
 		if err != nil {
 			return nil, err
 		}

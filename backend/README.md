@@ -209,7 +209,8 @@ keep exact matching.
   (`foodItems`, `meals`, `deletedMealIds`, `deletedMealItemIds`) are additive;
   older clients that send only `workouts` keep working. Deploy the backend
   before a frontend that syncs nutrition. Meal and meal-item deletion uses
-  `deleted_at` tombstones; food catalog deletion is an `is_active=false` archive.
+  `deleted_at` tombstones; food catalog deletion uses an `is_active=false`
+  tombstone so historical meals keep resolving the name.
   Food names are unique per owner after normalization; sync merges duplicate
   names from different devices and remaps meal item references. Food calories
   are nullable and additive: `g`/`ml` store kcal per 100 g/ml, `pcs` stores kcal
@@ -224,16 +225,17 @@ keep exact matching.
   - `/.well-known/oauth-authorization-server/api/auth`
   - `/.well-known/openid-configuration`
 - `delete_workout`, `delete_meal` and `delete_food_item` need a second call
-  with the returned `confirm_token` (5-minute TTL). Food item deletion archives
-  the item. `undo_last_change` rolls back the latest MCP write, including meal
-  and food catalog changes.
+  with the returned `confirm_token` (5-minute TTL). Food item deletion removes it
+  from the catalog, search and picker while past meals keep its name.
+  `undo_last_change` rolls back the latest MCP write, including meal and food
+  catalog changes.
 - Nutrition MCP tools: `search_food_items`, `list_meals`, `get_meal` (read) and
   `create_food_item`, `update_food_item`, `delete_food_item`, `log_meal`,
   `update_meal`, `delete_meal` (write). Food tools accept optional `calories`
   (per 100 g/ml for `g`/`ml`, per piece for `pcs`), and meal responses include
   computed item calories and totals with `calories_complete`. `log_meal`
   resolves `food_item` by id or name, defaults `unit` from the catalog, and
-  refuses unknown, ambiguous or archived items instead of creating them
+  refuses unknown, ambiguous or deleted items instead of creating them
   silently. `update_meal` with `items` replaces the complete list while
   preserving existing item ids for the same food; omitted items are
   soft-deleted.

@@ -105,7 +105,7 @@ func FoodItemValue(row sqlc.FoodItem) map[string]any {
 	return map[string]any{
 		"id": row.ID, "name": row.Name, "normalized_name": row.NormalizedName,
 		"default_unit": row.DefaultUnit, "calories": nullableFloat(row.Calories),
-		"is_active": row.IsActive, "created_at": row.CreatedAt, "updated_at": row.UpdatedAt,
+		"created_at": row.CreatedAt, "updated_at": row.UpdatedAt,
 	}
 }
 
@@ -120,7 +120,7 @@ func FoodItemSyncValue(row sqlc.FoodItem) map[string]any {
 func FoodItemRef(row sqlc.FoodItem) map[string]any {
 	return map[string]any{
 		"id": row.ID, "name": row.Name, "defaultUnit": row.DefaultUnit,
-		"calories": nullableFloat(row.Calories), "isActive": row.IsActive,
+		"calories": nullableFloat(row.Calories),
 	}
 }
 
@@ -128,7 +128,7 @@ func (s *Service) ListFoodItems(ctx context.Context, userID string) ([]sqlc.Food
 	return s.Store.ListAllFoodItemsByOwner(ctx, userID)
 }
 
-func (s *Service) SearchFoodItems(ctx context.Context, userID, query string, includeArchived bool, limit int) ([]map[string]any, error) {
+func (s *Service) SearchFoodItems(ctx context.Context, userID, query string, limit int) ([]map[string]any, error) {
 	if limit <= 0 {
 		limit = 20
 	}
@@ -146,7 +146,7 @@ func (s *Service) SearchFoodItems(ctx context.Context, userID, query string, inc
 	}
 	var matches []scored
 	for _, row := range rows {
-		if !includeArchived && !row.IsActive {
+		if !row.IsActive {
 			continue
 		}
 		score := 10
@@ -178,9 +178,6 @@ func (s *Service) SearchFoodItems(ctx context.Context, userID, query string, inc
 		if matches[i].score != matches[j].score {
 			return matches[i].score < matches[j].score
 		}
-		if matches[i].row.IsActive != matches[j].row.IsActive {
-			return matches[i].row.IsActive
-		}
 		return strings.ToLower(matches[i].row.Name) < strings.ToLower(matches[j].row.Name)
 	})
 	if len(matches) > limit {
@@ -190,8 +187,8 @@ func (s *Service) SearchFoodItems(ctx context.Context, userID, query string, inc
 	for _, match := range matches {
 		items = append(items, map[string]any{
 			"id": match.row.ID, "name": match.row.Name, "default_unit": match.row.DefaultUnit,
-			"calories":  nullableFloat(match.row.Calories),
-			"is_active": match.row.IsActive, "created_at": match.row.CreatedAt, "updated_at": match.row.UpdatedAt,
+			"calories":   nullableFloat(match.row.Calories),
+			"created_at": match.row.CreatedAt, "updated_at": match.row.UpdatedAt,
 		})
 	}
 	return items, nil
@@ -213,19 +210,37 @@ func (s *Service) CreateFoodItem(ctx context.Context, userID, nameRaw, unitRaw s
 	if err != nil {
 		return nil, err
 	}
+	now := timeutil.NowMS()
 	if existing, err := s.Store.FindFoodItemByNormalizedName(ctx, sqlc.FindFoodItemByNormalizedNameParams{
 		OwnerID: userID, NormalizedName: normalized,
 	}); err == nil {
-		hint := "Use update_food_item to edit the existing item."
-		if !existing.IsActive {
-			hint = "This item is archived; restore it with update_food_item is_active=true."
+		if existing.IsActive {
+			return nil, apperr.Tool("FOOD_ITEM_EXISTS", "A food item with this name already exists.",
+				apperr.WithHint("Use update_food_item to edit the existing item."),
+				apperr.WithCandidates(FoodItemRef(existing)))
 		}
-		return nil, apperr.Tool("FOOD_ITEM_EXISTS", "A food item with this name already exists.",
-			apperr.WithHint(hint), apperr.WithCandidates(FoodItemRef(existing)))
+		// A deleted row is reused so historical meals keep resolving this id.
+		if err := s.Store.UpdateFoodItemFields(ctx, sqlc.UpdateFoodItemFieldsParams{
+			ID: existing.ID, Name: name, NormalizedName: normalized,
+			DefaultUnit: unit, Calories: calories, UpdatedAt: now, OwnerID: userID,
+		}); err != nil {
+			return nil, err
+		}
+		if err := s.Store.SetFoodItemActive(ctx, sqlc.SetFoodItemActiveParams{
+			ID: existing.ID, OwnerID: userID, IsActive: true, UpdatedAt: now,
+		}); err != nil {
+			return nil, err
+		}
+		existing.Name = name
+		existing.NormalizedName = normalized
+		existing.DefaultUnit = unit
+		existing.Calories = calories
+		existing.IsActive = true
+		existing.UpdatedAt = now
+		return FoodItemValue(existing), nil
 	} else if !database.IsNotFound(err) {
 		return nil, err
 	}
-	now := timeutil.NowMS()
 	row := sqlc.FoodItem{
 		ID: uuid.NewString(), OwnerID: userID, Name: name, NormalizedName: normalized,
 		DefaultUnit: unit, Calories: calories, IsActive: true, CreatedAt: now, UpdatedAt: now,
@@ -242,7 +257,7 @@ func (s *Service) CreateFoodItem(ctx context.Context, userID, nameRaw, unitRaw s
 
 func (s *Service) UpdateFoodItem(ctx context.Context, userID, itemID string, patch map[string]any) (map[string]any, error) {
 	row, err := s.Store.GetFoodItemForOwner(ctx, sqlc.GetFoodItemForOwnerParams{ID: itemID, OwnerID: userID})
-	if database.IsNotFound(err) {
+	if database.IsNotFound(err) || (err == nil && !row.IsActive) {
 		return nil, apperr.Tool("FOOD_ITEM_NOT_FOUND", "Food item not found.")
 	}
 	if err != nil {
@@ -271,14 +286,6 @@ func (s *Service) UpdateFoodItem(ctx context.Context, userID, itemID string, pat
 		}
 		calories = parsed
 	}
-	isActive := row.IsActive
-	if v, ok := patch["is_active"]; ok && v != nil {
-		b, okB := v.(bool)
-		if !okB {
-			return nil, apperr.Tool("INVALID_INPUT", "is_active must be boolean.")
-		}
-		isActive = b
-	}
 	if existing, err := s.Store.FindFoodItemByNormalizedName(ctx, sqlc.FindFoodItemByNormalizedNameParams{
 		OwnerID: userID, NormalizedName: normalized,
 	}); err == nil && existing.ID != row.ID {
@@ -294,11 +301,6 @@ func (s *Service) UpdateFoodItem(ctx context.Context, userID, itemID string, pat
 	}); err != nil {
 		return nil, err
 	}
-	if err := s.Store.SetFoodItemActive(ctx, sqlc.SetFoodItemActiveParams{
-		ID: row.ID, OwnerID: userID, IsActive: isActive, UpdatedAt: now,
-	}); err != nil {
-		return nil, err
-	}
 	updated, err := s.Store.GetFoodItemForOwner(ctx, sqlc.GetFoodItemForOwnerParams{ID: row.ID, OwnerID: userID})
 	if err != nil {
 		return nil, err
@@ -310,36 +312,34 @@ func (s *Service) FoodItemUses(ctx context.Context, userID, itemID string) (int6
 	return s.Store.CountFoodItemUses(ctx, sqlc.CountFoodItemUsesParams{FoodItemID: itemID, OwnerID: userID})
 }
 
-func (s *Service) ArchiveFoodItem(ctx context.Context, userID, itemID string) (map[string]any, error) {
+func (s *Service) DeleteFoodItem(ctx context.Context, userID, itemID string) (map[string]any, error) {
 	row, err := s.Store.GetFoodItemForOwner(ctx, sqlc.GetFoodItemForOwnerParams{ID: itemID, OwnerID: userID})
-	if database.IsNotFound(err) {
+	if database.IsNotFound(err) || (err == nil && !row.IsActive) {
 		return nil, apperr.Tool("FOOD_ITEM_NOT_FOUND", "Food item not found.")
 	}
 	if err != nil {
 		return nil, err
 	}
-	if row.IsActive {
-		now := timeutil.NowMS()
-		if err := s.Store.SetFoodItemActive(ctx, sqlc.SetFoodItemActiveParams{
-			ID: row.ID, OwnerID: userID, IsActive: false, UpdatedAt: now,
-		}); err != nil {
-			return nil, err
-		}
-		row.IsActive = false
-		row.UpdatedAt = now
+	now := timeutil.NowMS()
+	if err := s.Store.SetFoodItemActive(ctx, sqlc.SetFoodItemActiveParams{
+		ID: row.ID, OwnerID: userID, IsActive: false, UpdatedAt: now,
+	}); err != nil {
+		return nil, err
 	}
+	row.IsActive = false
+	row.UpdatedAt = now
 	return FoodItemValue(row), nil
 }
 
-func (s *Service) ResolveFoodItem(ctx context.Context, userID, value string, allowArchived bool) (sqlc.FoodItem, error) {
+func (s *Service) ResolveFoodItem(ctx context.Context, userID, value string) (sqlc.FoodItem, error) {
 	value = strings.TrimSpace(value)
 	if value == "" {
 		return sqlc.FoodItem{}, apperr.Tool("INVALID_INPUT", "food_item is required.")
 	}
 	if row, err := s.Store.GetFoodItemForOwner(ctx, sqlc.GetFoodItemForOwnerParams{ID: value, OwnerID: userID}); err == nil {
-		if !row.IsActive && !allowArchived {
-			return sqlc.FoodItem{}, apperr.Tool("FOOD_ITEM_ARCHIVED", "Food item is archived.",
-				apperr.WithHint("Restore it with update_food_item is_active=true."), apperr.WithCandidates(FoodItemRef(row)))
+		if !row.IsActive {
+			return sqlc.FoodItem{}, apperr.Tool("FOOD_ITEM_NOT_FOUND", "Food item not found.",
+				apperr.WithHint("Create it with create_food_item or search_food_items first."))
 		}
 		return row, nil
 	} else if !database.IsNotFound(err) {
@@ -349,9 +349,9 @@ func (s *Service) ResolveFoodItem(ctx context.Context, userID, value string, all
 	if row, err := s.Store.FindFoodItemByNormalizedName(ctx, sqlc.FindFoodItemByNormalizedNameParams{
 		OwnerID: userID, NormalizedName: normalized,
 	}); err == nil {
-		if !row.IsActive && !allowArchived {
-			return sqlc.FoodItem{}, apperr.Tool("FOOD_ITEM_ARCHIVED", "Food item is archived.",
-				apperr.WithHint("Restore it with update_food_item is_active=true."), apperr.WithCandidates(FoodItemRef(row)))
+		if !row.IsActive {
+			return sqlc.FoodItem{}, apperr.Tool("FOOD_ITEM_NOT_FOUND", "Food item not found.",
+				apperr.WithHint("Create it with create_food_item or search_food_items first."))
 		}
 		return row, nil
 	} else if !database.IsNotFound(err) {
@@ -364,7 +364,7 @@ func (s *Service) ResolveFoodItem(ctx context.Context, userID, value string, all
 	tokens := strings.Fields(normalized)
 	var matches []sqlc.FoodItem
 	for _, row := range rows {
-		if !row.IsActive && !allowArchived {
+		if !row.IsActive {
 			continue
 		}
 		all := len(tokens) > 0
@@ -384,9 +384,7 @@ func (s *Service) ResolveFoodItem(ctx context.Context, userID, value string, all
 	if len(matches) > 1 {
 		candidates := make([]map[string]any, 0, len(matches))
 		for _, row := range matches {
-			candidates = append(candidates, map[string]any{
-				"id": row.ID, "name": row.Name, "default_unit": row.DefaultUnit, "is_active": row.IsActive,
-			})
+			candidates = append(candidates, FoodItemRef(row))
 		}
 		if len(candidates) > 10 {
 			candidates = candidates[:10]
