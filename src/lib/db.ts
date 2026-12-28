@@ -3,6 +3,9 @@ import { getAlias, buildSearchText } from './aliases';
 import type {
   AppSetting,
   Exercise,
+  FoodItem,
+  Meal,
+  MealItem,
   MetaRecord,
   Workout,
   WorkoutExercise,
@@ -15,6 +18,9 @@ class GymlogDB extends Dexie {
   workouts!: Table<Workout, string>;
   workoutExercises!: Table<WorkoutExercise, string>;
   sets!: Table<WorkoutSet, string>;
+  foodItems!: Table<FoodItem, string>;
+  meals!: Table<Meal, string>;
+  mealItems!: Table<MealItem, string>;
   meta!: Table<MetaRecord, string>;
   settings!: Table<AppSetting, string>;
 
@@ -56,6 +62,17 @@ class GymlogDB extends Dexie {
       workouts: 'id, date, updatedAt',
       workoutExercises: 'id, workoutId, [workoutId+position], updatedAt',
       sets: 'id, workoutId, exerciseId, [workoutId+exerciseId], updatedAt',
+      meta: 'key',
+      settings: 'key',
+    });
+    this.version(4).stores({
+      exercises: 'id, datasetId, source, name, nameRu, category, equipment, updatedAt',
+      workouts: 'id, date, updatedAt',
+      workoutExercises: 'id, workoutId, [workoutId+position], updatedAt',
+      sets: 'id, workoutId, exerciseId, [workoutId+exerciseId], updatedAt',
+      foodItems: 'id, normalizedName, isActive, updatedAt',
+      meals: 'id, date, updatedAt',
+      mealItems: 'id, mealId, foodItemId, [mealId+position], updatedAt',
       meta: 'key',
       settings: 'key',
     });
@@ -146,13 +163,26 @@ async function seedExercises() {
 export async function clearAllData() {
   await db.transaction(
     'rw',
-    [db.exercises, db.workouts, db.workoutExercises, db.sets, db.meta, db.settings],
+    [
+      db.exercises,
+      db.workouts,
+      db.workoutExercises,
+      db.sets,
+      db.foodItems,
+      db.meals,
+      db.mealItems,
+      db.meta,
+      db.settings,
+    ],
     async () => {
       await Promise.all([
         db.exercises.clear(),
         db.workouts.clear(),
         db.workoutExercises.clear(),
         db.sets.clear(),
+        db.foodItems.clear(),
+        db.meals.clear(),
+        db.mealItems.clear(),
         db.meta.clear(),
         db.settings.clear(),
       ]);

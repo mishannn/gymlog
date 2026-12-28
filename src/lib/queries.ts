@@ -2,7 +2,15 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { db } from './db';
 import { exerciseDisplayName } from './labels';
 import { normalizeProfile, PROFILE_KEY } from './profile';
-import type { Exercise, Workout, WorkoutExercise, WorkoutSet } from './types';
+import type {
+  Exercise,
+  FoodItem,
+  Meal,
+  MealItem,
+  Workout,
+  WorkoutExercise,
+  WorkoutSet,
+} from './types';
 import { startOfWeekKey, todayKey, workoutTimestamp } from './utils';
 import { useI18n } from './i18n';
 
@@ -239,6 +247,211 @@ export function useProfile() {
     const record = await db.settings.get(PROFILE_KEY);
     return normalizeProfile(record?.value);
   }, []);
+}
+
+export interface MealBundleItem {
+  item: MealItem;
+  foodItem: FoodItem;
+}
+
+export interface MealBundle {
+  meal: Meal;
+  items: MealBundleItem[];
+}
+
+export interface MealSummary {
+  meal: Meal;
+  foodNames: string[];
+  itemCount: number;
+}
+
+export type JournalSummary =
+  | { kind: 'workout'; workout: WorkoutSummary }
+  | { kind: 'meal'; meal: MealSummary };
+
+export function useFoodItems(includeArchived = false) {
+  const { locale } = useI18n();
+  return useLiveQuery(async () => {
+    const items = await db.foodItems.toArray();
+    return items
+      .filter((item) => includeArchived || item.isActive)
+      .sort((a, b) => a.name.localeCompare(b.name, locale === 'ru' ? 'ru' : 'en'));
+  }, [includeArchived, locale]);
+}
+
+export function useFoodUsageCounts() {
+  return useLiveQuery(async () => {
+    const items = await db.mealItems.toArray();
+    const counts = new Map<string, number>();
+    for (const item of items) counts.set(item.foodItemId, (counts.get(item.foodItemId) ?? 0) + 1);
+    return counts;
+  }, []);
+}
+
+export function useMealBundle(mealId?: string) {
+  return useLiveQuery(async () => {
+    if (!mealId) return null;
+    const meal = await db.meals.get(mealId);
+    if (!meal) return null;
+    const items = (await db.mealItems.where('mealId').equals(mealId).toArray()).sort(
+      (a, b) => a.position - b.position || a.createdAt - b.createdAt,
+    );
+    const foodIds = [...new Set(items.map((item) => item.foodItemId))];
+    const foodItems = (await db.foodItems.bulkGet(foodIds)).filter(
+      (item): item is FoodItem => Boolean(item),
+    );
+    const map = new Map(foodItems.map((item) => [item.id, item]));
+    return {
+      meal,
+      items: items
+        .map((item) => {
+          const foodItem = map.get(item.foodItemId);
+          return foodItem ? { item, foodItem } : null;
+        })
+        .filter((entry): entry is MealBundleItem => Boolean(entry)),
+    } satisfies MealBundle;
+  }, [mealId]);
+}
+
+export function useMealSummaries(limit?: number) {
+  const { locale } = useI18n();
+  return useLiveQuery(async () => {
+    const meals = await db.meals.orderBy('date').reverse().toArray();
+    meals.sort(
+      (a, b) =>
+        b.date.localeCompare(a.date) ||
+        (b.time ?? '').localeCompare(a.time ?? '') ||
+        b.createdAt - a.createdAt,
+    );
+    const selected = typeof limit === 'number' ? meals.slice(0, limit) : meals;
+    const ids = selected.map((meal) => meal.id);
+    if (!ids.length) return [] as MealSummary[];
+    const [items, foodItems] = await Promise.all([
+      db.mealItems.where('mealId').anyOf(ids).toArray(),
+      db.foodItems.toArray(),
+    ]);
+    const foodMap = new Map(foodItems.map((item) => [item.id, item]));
+    return selected.map((meal): MealSummary => {
+      const mealItems = items
+        .filter((item) => item.mealId === meal.id)
+        .sort((a, b) => a.position - b.position);
+      const foodNames: string[] = [];
+      for (const item of mealItems) {
+        const food = foodMap.get(item.foodItemId);
+        if (food && !foodNames.includes(food.name)) foodNames.push(food.name);
+      }
+      return { meal, foodNames, itemCount: mealItems.length };
+    });
+  }, [limit, locale]);
+}
+
+export function useJournalSummaries(limit?: number) {
+  const { locale } = useI18n();
+  return useLiveQuery(async () => {
+    const [workouts, meals] = await Promise.all([
+      db.workouts.orderBy('date').reverse().toArray(),
+      db.meals.orderBy('date').reverse().toArray(),
+    ]);
+    if (!workouts.length && !meals.length) return [] as JournalSummary[];
+
+    const workoutIds = workouts.map((workout) => workout.id);
+    const mealIds = meals.map((meal) => meal.id);
+    const [entries, sets, mealItems, foodItems, exercises] = await Promise.all([
+      workoutIds.length ? db.workoutExercises.where('workoutId').anyOf(workoutIds).toArray() : [],
+      workoutIds.length ? db.sets.where('workoutId').anyOf(workoutIds).toArray() : [],
+      mealIds.length ? db.mealItems.where('mealId').anyOf(mealIds).toArray() : [],
+      db.foodItems.toArray(),
+      db.exercises.toArray(),
+    ]);
+    const exerciseMap = new Map(exercises.map((exercise) => [exercise.id, exercise]));
+    const foodMap = new Map(foodItems.map((food) => [food.id, food]));
+
+    const workoutSummaries: WorkoutSummary[] = workouts.map((workout) => {
+      const workoutEntries = entries
+        .filter((entry) => entry.workoutId === workout.id)
+        .sort((a, b) => a.position - b.position);
+      const workoutSets = sets.filter((set) => set.workoutId === workout.id);
+      const exerciseNames: string[] = [];
+      for (const entry of workoutEntries) {
+        const exercise = exerciseMap.get(entry.exerciseId);
+        if (!exercise) continue;
+        const name = exerciseDisplayName(exercise);
+        if (!exerciseNames.includes(name)) exerciseNames.push(name);
+      }
+      return {
+        workout,
+        exerciseNames,
+        setCount: workoutSets.length,
+        volume: workoutSets.reduce((sum, set) => sum + set.weight * set.reps, 0),
+      };
+    });
+
+    const mealSummaries: MealSummary[] = meals.map((meal) => {
+      const items = mealItems
+        .filter((item) => item.mealId === meal.id)
+        .sort((a, b) => a.position - b.position);
+      const foodNames: string[] = [];
+      for (const item of items) {
+        const food = foodMap.get(item.foodItemId);
+        if (food && !foodNames.includes(food.name)) foodNames.push(food.name);
+      }
+      return { meal, foodNames, itemCount: items.length };
+    });
+
+    const combined: JournalSummary[] = [
+      ...workoutSummaries.map((workout) => ({ kind: 'workout' as const, workout })),
+      ...mealSummaries.map((meal) => ({ kind: 'meal' as const, meal })),
+    ];
+    combined.sort((a, b) => {
+      const left = a.kind === 'workout' ? a.workout.workout : a.meal.meal;
+      const right = b.kind === 'workout' ? b.workout.workout : b.meal.meal;
+      const leftTime =
+        a.kind === 'workout' ? a.workout.workout.startTime ?? '' : a.meal.meal.time ?? '';
+      const rightTime =
+        b.kind === 'workout' ? b.workout.workout.startTime ?? '' : b.meal.meal.time ?? '';
+      return (
+        right.date.localeCompare(left.date) ||
+        rightTime.localeCompare(leftTime) ||
+        right.createdAt - left.createdAt
+      );
+    });
+    return typeof limit === 'number' ? combined.slice(0, limit) : combined;
+  }, [limit, locale]);
+}
+
+export function useRecentFoodItems(limit = 6) {
+  const { locale } = useI18n();
+  return useLiveQuery(async () => {
+    const recent = await db.mealItems.orderBy('updatedAt').reverse().limit(400).toArray();
+    const ids: string[] = [];
+    for (const item of recent) {
+      if (!ids.includes(item.foodItemId)) ids.push(item.foodItemId);
+      if (ids.length >= limit) break;
+    }
+    if (!ids.length) return [] as FoodItem[];
+    const items = (await db.foodItems.bulkGet(ids)).filter(
+      (item): item is FoodItem => Boolean(item) && item!.isActive,
+    );
+    const map = new Map(items.map((item) => [item.id, item]));
+    return ids
+      .map((id) => map.get(id))
+      .filter((item): item is FoodItem => Boolean(item))
+      .sort((a, b) => a.name.localeCompare(b.name, locale === 'ru' ? 'ru' : 'en'));
+  }, [limit, locale]);
+}
+
+export function useLastMealItemForFood(foodItemId?: string) {
+  return useLiveQuery(async () => {
+    if (!foodItemId) return null;
+    const items = await db.mealItems.where('foodItemId').equals(foodItemId).toArray();
+    if (!items.length) return null;
+    items.sort((a, b) => a.updatedAt - b.updatedAt);
+    return items[items.length - 1];
+  }, [foodItemId]);
+}
+
+export function useMealCount() {
+  return useLiveQuery(() => db.meals.count(), []);
 }
 
 export interface CoachData {

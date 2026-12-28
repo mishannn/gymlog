@@ -101,6 +101,43 @@ export interface WorkoutImport {
   exercises: WorkoutImportExercise[];
 }
 
+export type FoodUnit = 'g' | 'ml' | 'pcs';
+
+export type MealType = 'breakfast' | 'lunch' | 'dinner' | 'snack';
+
+export interface FoodItem {
+  id: string;
+  name: string;
+  normalizedName: string;
+  defaultUnit: FoodUnit;
+  isActive: boolean;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface Meal {
+  id: string;
+  /** Local meal date in YYYY-MM-DD format. */
+  date: string;
+  /** Optional time in HH:mm format. */
+  time?: string;
+  mealType: MealType;
+  note?: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface MealItem {
+  id: string;
+  mealId: string;
+  foodItemId: string;
+  position: number;
+  amount: number;
+  unit: FoodUnit;
+  createdAt: number;
+  updatedAt: number;
+}
+
 export interface MetaRecord {
   key: string;
   value: number;

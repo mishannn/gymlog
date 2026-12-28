@@ -1,6 +1,17 @@
 import { db } from '../db';
 import { t } from '../i18n';
-import type { Exercise, Workout, WorkoutExercise, WorkoutSet } from '../types';
+import type {
+  Exercise,
+  FoodItem,
+  FoodUnit,
+  Meal,
+  MealItem,
+  MealType,
+  Workout,
+  WorkoutExercise,
+  WorkoutSet,
+} from '../types';
+import { isFoodUnit, isMealType, normalizeFoodName } from '../nutrition';
 import { SYNC_CONFIGURED } from './config';
 import {
   AuthError,
@@ -14,6 +25,8 @@ import {
   SyncHttpError,
   SyncNotConfiguredError,
   type SyncCustomExerciseInput,
+  type SyncFoodItemInput,
+  type SyncMealInput,
   type SyncPayload,
   type SyncResponse,
   type SyncWorkoutInput,
@@ -29,12 +42,16 @@ export interface SyncTombstones {
   workouts: string[];
   sets: string[];
   exercises: string[];
+  meals: string[];
+  mealItems: string[];
 }
 
 interface CollectedChanges {
   payload: SyncPayload;
   sentWorkoutIds: Set<string>;
   sentExerciseIds: Set<string>;
+  sentMealIds: Set<string>;
+  sentFoodItemIds: Set<string>;
 }
 
 let started = false;
@@ -46,6 +63,8 @@ let pendingPush = false;
 
 const dirtyWorkoutIds = new Set<string>();
 const dirtyExerciseIds = new Set<string>();
+const dirtyMealIds = new Set<string>();
+const dirtyFoodItemIds = new Set<string>();
 
 let tombstoneCache: SyncTombstones | null = null;
 let tombstoneLoading: Promise<SyncTombstones> | null = null;
@@ -59,6 +78,18 @@ function markWorkoutDirty(workoutId: string) {
 function markExerciseDirty(exerciseId: string) {
   if (applying || !exerciseId) return;
   dirtyExerciseIds.add(exerciseId);
+  schedulePush();
+}
+
+function markMealDirty(mealId: string) {
+  if (applying || !mealId) return;
+  dirtyMealIds.add(mealId);
+  schedulePush();
+}
+
+function markFoodItemDirty(foodItemId: string) {
+  if (applying || !foodItemId) return;
+  dirtyFoodItemIds.add(foodItemId);
   schedulePush();
 }
 
@@ -86,6 +117,18 @@ function installHooks() {
   db.exercises.hook('updating', (_mods, _primKey, obj) => {
     if (!applying && obj.source === 'custom') markExerciseDirty(obj.id);
   });
+
+  db.meals.hook('creating', (_primKey, obj) => markMealDirty(obj.id));
+  db.meals.hook('updating', (_mods, primKey) => markMealDirty(String(primKey)));
+  db.meals.hook('deleting', (primKey) => markMealDirty(String(primKey)));
+
+  db.mealItems.hook('creating', (_primKey, obj) => markMealDirty(obj.mealId));
+  db.mealItems.hook('updating', (_mods, _primKey, obj) => {
+    if (!applying) markMealDirty(obj.mealId);
+  });
+
+  db.foodItems.hook('creating', (_primKey, obj) => markFoodItemDirty(obj.id));
+  db.foodItems.hook('updating', (_mods, primKey) => markFoodItemDirty(String(primKey)));
 }
 
 installHooks();
@@ -99,6 +142,12 @@ function normalizeTombstones(value: unknown): SyncTombstones {
     sets: Array.isArray(record.sets) ? record.sets.filter((id): id is string => typeof id === 'string') : [],
     exercises: Array.isArray(record.exercises)
       ? record.exercises.filter((id): id is string => typeof id === 'string')
+      : [],
+    meals: Array.isArray(record.meals)
+      ? record.meals.filter((id): id is string => typeof id === 'string')
+      : [],
+    mealItems: Array.isArray(record.mealItems)
+      ? record.mealItems.filter((id): id is string => typeof id === 'string')
       : [],
   };
 }
@@ -123,15 +172,27 @@ async function addTombstones(input: {
   workoutIds?: string[];
   setIds?: string[];
   exerciseIds?: string[];
+  mealIds?: string[];
+  mealItemIds?: string[];
 }): Promise<SyncTombstones> {
   const current = await readTombstones();
   const workouts = new Set(current.workouts);
   const sets = new Set(current.sets);
   const exercises = new Set(current.exercises);
+  const meals = new Set(current.meals);
+  const mealItems = new Set(current.mealItems);
   for (const id of input.workoutIds ?? []) workouts.add(id);
   for (const id of input.setIds ?? []) sets.add(id);
   for (const id of input.exerciseIds ?? []) exercises.add(id);
-  const next: SyncTombstones = { workouts: [...workouts], sets: [...sets], exercises: [...exercises] };
+  for (const id of input.mealIds ?? []) meals.add(id);
+  for (const id of input.mealItemIds ?? []) mealItems.add(id);
+  const next: SyncTombstones = {
+    workouts: [...workouts],
+    sets: [...sets],
+    exercises: [...exercises],
+    meals: [...meals],
+    mealItems: [...mealItems],
+  };
   tombstoneCache = next;
   await db.settings.put({ key: TOMBSTONES_KEY, value: next });
   return next;
@@ -148,9 +209,12 @@ export async function recordLocalDeletes(input: {
   workoutIds?: string[];
   setIds?: string[];
   exerciseIds?: string[];
+  mealIds?: string[];
+  mealItemIds?: string[];
 }) {
   await addTombstones(input);
   for (const id of input.workoutIds ?? []) markWorkoutDirty(id);
+  for (const id of input.mealIds ?? []) markMealDirty(id);
   schedulePush();
 }
 
@@ -198,12 +262,26 @@ function customExerciseInput(exercise: Exercise): SyncCustomExerciseInput {
   };
 }
 
+function foodItemInput(item: FoodItem): SyncFoodItemInput {
+  return {
+    id: item.id,
+    name: item.name,
+    defaultUnit: item.defaultUnit,
+    isActive: item.isActive,
+    createdAt: item.createdAt,
+    updatedAt: item.updatedAt,
+  };
+}
+
 async function collectChanges(initial: boolean, lastSyncedAt: number): Promise<CollectedChanges> {
-  const [workouts, entries, sets, exercises] = await Promise.all([
+  const [workouts, entries, sets, exercises, foodItems, meals, mealItems] = await Promise.all([
     db.workouts.toArray(),
     db.workoutExercises.toArray(),
     db.sets.toArray(),
     db.exercises.where('source').equals('custom').toArray(),
+    db.foodItems.toArray(),
+    db.meals.toArray(),
+    db.mealItems.toArray(),
   ]);
 
   const latestByWorkout = new Map<string, number>();
@@ -231,21 +309,98 @@ async function collectChanges(initial: boolean, lastSyncedAt: number): Promise<C
     if (changed) sentExerciseIds.add(exercise.id);
   }
 
+  const latestByMeal = new Map<string, number>();
+  const touchMeal = (mealId: string, updatedAt: number) => {
+    latestByMeal.set(mealId, Math.max(latestByMeal.get(mealId) ?? 0, updatedAt));
+  };
+  for (const meal of meals) touchMeal(meal.id, meal.updatedAt);
+  for (const item of mealItems) touchMeal(item.mealId, item.updatedAt);
+
+  const sentMealIds = new Set<string>();
+  for (const meal of meals) {
+    const changed =
+      initial ||
+      dirtyMealIds.has(meal.id) ||
+      meal.updatedAt >= lastSyncedAt ||
+      (latestByMeal.get(meal.id) ?? 0) >= lastSyncedAt;
+    if (changed) sentMealIds.add(meal.id);
+  }
+
+  const sentFoodItemIds = new Set<string>();
+  for (const item of foodItems) {
+    const changed =
+      initial || dirtyFoodItemIds.has(item.id) || item.updatedAt >= lastSyncedAt;
+    if (changed) sentFoodItemIds.add(item.id);
+  }
+
   const tombstones = await readTombstones();
   const localExerciseIds = new Set(exercises.map((exercise) => exercise.id));
   const localWorkoutIds = new Set(workouts.map((workout) => workout.id));
   const localSetIds = new Set(sets.map((set) => set.id));
+  const localMealIds = new Set(meals.map((meal) => meal.id));
+  const localMealItemIds = new Set(mealItems.map((item) => item.id));
   const payload: SyncPayload = {
     workouts: buildWorkoutInputs(workouts, entries, sets, sentWorkoutIds),
     customExercises: exercises
       .filter((exercise) => sentExerciseIds.has(exercise.id))
       .map(customExerciseInput),
+    foodItems: foodItems
+      .filter((item) => sentFoodItemIds.has(item.id))
+      .map(foodItemInput),
+    meals: buildMealInputs(meals, mealItems, sentMealIds),
     // An id that exists locally again (restored or re-created) is not deleted.
     deletedWorkoutIds: tombstones.workouts.filter((id) => !localWorkoutIds.has(id)),
     deletedSetIds: tombstones.sets.filter((id) => !localSetIds.has(id)),
     deletedExerciseIds: tombstones.exercises.filter((id) => !localExerciseIds.has(id)),
+    deletedMealIds: tombstones.meals.filter((id) => !localMealIds.has(id)),
+    deletedMealItemIds: tombstones.mealItems.filter((id) => !localMealItemIds.has(id)),
   };
-  return { payload, sentWorkoutIds, sentExerciseIds };
+  return {
+    payload,
+    sentWorkoutIds,
+    sentExerciseIds,
+    sentMealIds,
+    sentFoodItemIds,
+  };
+}
+
+function buildMealInputs(
+  meals: Meal[],
+  items: MealItem[],
+  selected: Set<string>,
+): SyncMealInput[] {
+  if (!selected.size) return [];
+  const itemsByMeal = new Map<string, MealItem[]>();
+  for (const item of items) {
+    if (!selected.has(item.mealId)) continue;
+    const list = itemsByMeal.get(item.mealId) ?? [];
+    list.push(item);
+    itemsByMeal.set(item.mealId, list);
+  }
+  return meals
+    .filter((meal) => selected.has(meal.id))
+    .map((meal) => ({
+      meal: {
+        id: meal.id,
+        date: meal.date,
+        time: meal.time ?? null,
+        mealType: meal.mealType,
+        note: meal.note ?? null,
+        createdAt: meal.createdAt,
+        updatedAt: meal.updatedAt,
+      },
+      items: (itemsByMeal.get(meal.id) ?? [])
+        .sort((a, b) => a.position - b.position)
+        .map((item) => ({
+          id: item.id,
+          foodItemId: item.foodItemId,
+          position: item.position,
+          amount: item.amount,
+          unit: item.unit,
+          createdAt: item.createdAt,
+          updatedAt: item.updatedAt,
+        })),
+    }));
 }
 
 function buildWorkoutInputs(
@@ -328,11 +483,24 @@ async function hasLocalChangesSince(workoutId: string, since: number) {
   return Boolean(set);
 }
 
+async function hasLocalChangesSinceMeal(mealId: string, since: number) {
+  const meal = await db.meals.get(mealId);
+  if (meal && meal.updatedAt >= since) return true;
+  const item = await db.mealItems
+    .where('mealId')
+    .equals(mealId)
+    .filter((entry) => entry.updatedAt >= since)
+    .first();
+  return Boolean(item);
+}
+
 async function applyUnion(response: SyncResponse, requestStart: number) {
   const tombstones = await readTombstones();
   const deletedWorkouts = new Set(tombstones.workouts);
   const deletedSets = new Set(tombstones.sets);
   const deletedExercises = new Set(tombstones.exercises);
+  const deletedMeals = new Set(tombstones.meals);
+  const deletedMealItems = new Set(tombstones.mealItems);
 
   applying = true;
   try {
@@ -394,6 +562,80 @@ async function applyUnion(response: SyncResponse, requestStart: number) {
       });
     }
 
+    const remoteFoods = response.foodItems ?? [];
+    const remoteFoodIds = new Set(remoteFoods.map((item) => item.id));
+    const remoteFoodNames = new Set(
+      remoteFoods.map((item) => item.normalizedName || normalizeFoodName(item.name)),
+    );
+    for (const remote of remoteFoods) {
+      const local = await db.foodItems.get(remote.id);
+      if (local && local.updatedAt >= requestStart) continue;
+      const defaultUnit = isFoodUnit(remote.defaultUnit) ? remote.defaultUnit : 'g';
+      await db.foodItems.put({
+        id: remote.id,
+        name: remote.name,
+        normalizedName: remote.normalizedName || normalizeFoodName(remote.name),
+        defaultUnit,
+        isActive: remote.isActive,
+        createdAt: remote.createdAt,
+        updatedAt: remote.updatedAt,
+      });
+    }
+    // Two offline devices may create the same food under different ids.
+    // The server chooses one canonical row and remaps meal items to it.
+    const localFoods = await db.foodItems.toArray();
+    const duplicateIds = localFoods
+      .filter(
+        (item) =>
+          !remoteFoodIds.has(item.id) &&
+          item.updatedAt < requestStart &&
+          remoteFoodNames.has(item.normalizedName),
+      )
+      .map((item) => item.id);
+    if (duplicateIds.length) await db.foodItems.bulkDelete(duplicateIds);
+
+    for (const remote of response.meals ?? []) {
+      const id = remote.meal.id;
+      if (deletedMeals.has(id)) continue;
+      if (remote.meal.deletedAt) {
+        await db.transaction('rw', [db.meals, db.mealItems], async () => {
+          if (await hasLocalChangesSinceMeal(id, requestStart)) return;
+          await db.mealItems.where('mealId').equals(id).delete();
+          await db.meals.delete(id);
+        });
+        continue;
+      }
+      await db.transaction('rw', [db.meals, db.mealItems], async () => {
+        if (await hasLocalChangesSinceMeal(id, requestStart)) return;
+        const mealType: MealType = isMealType(remote.meal.mealType)
+          ? remote.meal.mealType
+          : 'snack';
+        await db.meals.put({
+          id,
+          date: remote.meal.date,
+          time: remote.meal.time ?? undefined,
+          mealType,
+          note: remote.meal.note ?? undefined,
+          createdAt: remote.meal.createdAt,
+          updatedAt: remote.meal.updatedAt,
+        });
+        await db.mealItems.where('mealId').equals(id).delete();
+        const items: MealItem[] = remote.items
+          .filter((item) => !item.deletedAt && !deletedMealItems.has(item.id))
+          .map((item) => ({
+            id: item.id,
+            mealId: id,
+            foodItemId: item.foodItemId,
+            position: item.position,
+            amount: item.amount,
+            unit: (isFoodUnit(item.unit) ? item.unit : 'g') as FoodUnit,
+            createdAt: item.createdAt,
+            updatedAt: item.updatedAt,
+          }));
+        if (items.length) await db.mealItems.bulkPut(items);
+      });
+    }
+
     for (const remote of response.customExercises) {
       // Deleted in this browser: the union must not bring it back.
       if (deletedExercises.has(remote.id)) continue;
@@ -429,6 +671,8 @@ async function applyUnion(response: SyncResponse, requestStart: number) {
 async function retainDirtyAfterPush(
   sentWorkoutIds: Set<string>,
   sentExerciseIds: Set<string>,
+  sentMealIds: Set<string>,
+  sentFoodItemIds: Set<string>,
   requestStart: number,
 ) {
   for (const id of sentWorkoutIds) {
@@ -437,6 +681,13 @@ async function retainDirtyAfterPush(
   for (const id of sentExerciseIds) {
     const local = await db.exercises.get(id);
     if (!local || local.updatedAt < requestStart) dirtyExerciseIds.delete(id);
+  }
+  for (const id of sentMealIds) {
+    if (!(await hasLocalChangesSinceMeal(id, requestStart))) dirtyMealIds.delete(id);
+  }
+  for (const id of sentFoodItemIds) {
+    const local = await db.foodItems.get(id);
+    if (!local || local.updatedAt < requestStart) dirtyFoodItemIds.delete(id);
   }
 }
 
@@ -482,15 +733,22 @@ async function doPush() {
     const initial = lastSyncedAt === 0;
     const requestStart = Date.now();
     const changes = await collectChanges(initial, lastSyncedAt);
+    const payload = changes.payload;
+    const hasNutrition =
+      (payload.foodItems?.length ?? 0) > 0 ||
+      (payload.meals?.length ?? 0) > 0 ||
+      (payload.deletedMealIds?.length ?? 0) > 0 ||
+      (payload.deletedMealItemIds?.length ?? 0) > 0;
     const hasChanges =
-      changes.payload.workouts.length > 0 ||
-      (changes.payload.customExercises?.length ?? 0) > 0 ||
-      (changes.payload.deletedWorkoutIds?.length ?? 0) > 0 ||
-      (changes.payload.deletedSetIds?.length ?? 0) > 0 ||
-      (changes.payload.deletedExerciseIds?.length ?? 0) > 0;
+      payload.workouts.length > 0 ||
+      (payload.customExercises?.length ?? 0) > 0 ||
+      (payload.deletedWorkoutIds?.length ?? 0) > 0 ||
+      (payload.deletedSetIds?.length ?? 0) > 0 ||
+      (payload.deletedExerciseIds?.length ?? 0) > 0 ||
+      hasNutrition;
 
     const response = hasChanges
-      ? await pushSync(changes.payload)
+      ? await pushSync(payload)
       : await pullSync();
 
     // The user may have signed out while the request was in flight.
@@ -499,6 +757,13 @@ async function doPush() {
       return;
     }
 
+    if (
+      response &&
+      hasNutrition &&
+      (!Array.isArray(response.foodItems) || !Array.isArray(response.meals))
+    ) {
+      throw new Error(t('sync.error.nutritionUnsupported'));
+    }
     if (response) await applyUnion(response, requestStart);
     // The request start is the watermark: anything edited after it stays dirty
     // for the next push, even if it happened while the response was in flight.
@@ -506,7 +771,13 @@ async function doPush() {
     // Only a successful round-trip proves the local rows belong to this
     // account; a rejected push must not lock the next login out of them.
     if (session.user.id) await writeOwner(session.user.id);
-    await retainDirtyAfterPush(changes.sentWorkoutIds, changes.sentExerciseIds, requestStart);
+    await retainDirtyAfterPush(
+      changes.sentWorkoutIds,
+      changes.sentExerciseIds,
+      changes.sentMealIds,
+      changes.sentFoodItemIds,
+      requestStart,
+    );
 
     setSyncStatus({
       status: 'synced',
@@ -598,19 +869,24 @@ export async function discardLocalSyncedData() {
   const requestStart = Date.now();
   await db.transaction(
     'rw',
-    [db.workouts, db.workoutExercises, db.sets, db.exercises],
+    [db.workouts, db.workoutExercises, db.sets, db.exercises, db.foodItems, db.meals, db.mealItems],
     async () => {
       await db.sets.clear();
       await db.workoutExercises.clear();
       await db.workouts.clear();
       await db.exercises.where('source').equals('custom').delete();
+      await db.mealItems.clear();
+      await db.meals.clear();
+      await db.foodItems.clear();
     },
   );
-  tombstoneCache = { workouts: [], sets: [], exercises: [] };
+  tombstoneCache = { workouts: [], sets: [], exercises: [], meals: [], mealItems: [] };
   await db.settings.put({ key: TOMBSTONES_KEY, value: tombstoneCache });
   await db.settings.delete(LAST_SYNC_KEY);
   dirtyWorkoutIds.clear();
   dirtyExerciseIds.clear();
+  dirtyMealIds.clear();
+  dirtyFoodItemIds.clear();
   await writeOwner(session.user.id);
   await applyUnion(response, requestStart);
   await writeLastSyncedAt(requestStart);
@@ -628,6 +904,8 @@ export async function logoutSync() {
   }
   dirtyWorkoutIds.clear();
   dirtyExerciseIds.clear();
+  dirtyMealIds.clear();
+  dirtyFoodItemIds.clear();
   // Tombstones are user data, not auth state: keep them so a later login
   // cannot resurrect workouts deleted while signed in.
   resetSyncStatus();
@@ -662,9 +940,13 @@ function handlePageHide() {
       if (
         !changes.payload.workouts.length &&
         !(changes.payload.customExercises?.length ?? 0) &&
+        !(changes.payload.foodItems?.length ?? 0) &&
+        !(changes.payload.meals?.length ?? 0) &&
         !(changes.payload.deletedWorkoutIds?.length ?? 0) &&
         !(changes.payload.deletedSetIds?.length ?? 0) &&
-        !(changes.payload.deletedExerciseIds?.length ?? 0)
+        !(changes.payload.deletedExerciseIds?.length ?? 0) &&
+        !(changes.payload.deletedMealIds?.length ?? 0) &&
+        !(changes.payload.deletedMealItemIds?.length ?? 0)
       ) {
         return;
       }

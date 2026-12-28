@@ -16,6 +16,7 @@ import {
   Sparkles,
   Upload,
   UserRound,
+  Utensils,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
@@ -23,11 +24,16 @@ import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { Input } from '@/components/ui/input';
 import { ThemeToggle } from '@/components/ThemeToggle';
 import { LanguageToggle } from '@/components/LanguageToggle';
-import { useAllExercisesIncludingHidden, useWorkoutCount } from '../lib/queries';
+import {
+  useAllExercisesIncludingHidden,
+  useFoodItems,
+  useMealCount,
+  useWorkoutCount,
+} from '../lib/queries';
 import { generateDemoData } from '../lib/demo';
 import { clearAllData } from '../lib/db';
 import { downloadCsvFile } from '../lib/csv';
-import { exportWorkoutsCsv } from '../lib/transfer';
+import { exportMealsCsv, exportWorkoutsCsv } from '../lib/transfer';
 import { formatDate } from '../lib/utils';
 import { beginLogin } from '../lib/sync/oauth';
 import { discardLocalSyncedData, logoutSync, syncNow } from '../lib/sync/engine';
@@ -49,11 +55,14 @@ export function SettingsPage() {
   const { t, locale } = useI18n();
   const exercises = useAllExercisesIncludingHidden();
   const workoutCount = useWorkoutCount();
+  const foodItems = useFoodItems(true);
+  const mealCount = useMealCount();
   const sync = useSyncStatus();
   const [demoOpen, setDemoOpen] = useState(false);
   const [resetOpen, setResetOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [exporting, setExporting] = useState(false);
+  const [exportingMeals, setExportingMeals] = useState(false);
   const [authBusy, setAuthBusy] = useState(false);
   const [conflictBusy, setConflictBusy] = useState(false);
   const [serverDraft, setServerDraft] = useState(API_URL);
@@ -64,6 +73,7 @@ export function SettingsPage() {
   const tag = locale === 'ru' ? 'ru-RU' : 'en-US';
   const customCount = exercises?.filter((exercise) => exercise.source === 'custom').length ?? 0;
   const totalCount = exercises?.length ?? 0;
+  const foodCount = foodItems?.filter((item) => item.isActive).length ?? 0;
   const signedIn = sync.status !== 'signed-out';
   const syncing = sync.status === 'syncing';
 
@@ -149,6 +159,24 @@ export function SettingsPage() {
     }
   };
 
+  const handleExportMeals = async () => {
+    if (exportingMeals) return;
+    setExportingMeals(true);
+    try {
+      const result = await exportMealsCsv();
+      if (!result.meals) {
+        toast.error(t('settings.exportMealsEmpty'));
+        return;
+      }
+      downloadCsvFile(result.filename, result.content);
+      toast.success(t('settings.exportedMeals', { count: result.meals }));
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : t('settings.exportError'));
+    } finally {
+      setExportingMeals(false);
+    }
+  };
+
   const runDemo = async () => {
     setDemoOpen(false);
     setBusy(true);
@@ -201,7 +229,7 @@ export function SettingsPage() {
         </div>
       </section>
 
-      <section className="rounded-2xl border border-line bg-panel">
+      <section className="divide-y divide-line rounded-2xl border border-line bg-panel">
         <Link
           to="/manage"
           className="flex items-center justify-between gap-3 px-4 py-3.5 transition-colors hover:bg-ink/[0.03]"
@@ -216,6 +244,27 @@ export function SettingsPage() {
             </p>
           </div>
           <span className="flex items-center gap-1 text-xs font-medium text-quiet">
+            {t('settings.manage')}
+            <ChevronRight size={16} />
+          </span>
+        </Link>
+        <Link
+          to="/foods"
+          className="flex items-center justify-between gap-3 px-4 py-3.5 transition-colors hover:bg-ink/[0.03]"
+        >
+          <div className="flex min-w-0 items-center gap-2.5">
+            <Utensils size={15} className="shrink-0 text-brand" />
+            <div className="min-w-0">
+              <p className="text-sm font-semibold">{t('settings.foods')}</p>
+              <p className="mt-0.5 text-xs text-quiet tnum">
+                {t('settings.foodsCount', {
+                  count: foodCount,
+                  meals: mealCount ?? 0,
+                })}
+              </p>
+            </div>
+          </div>
+          <span className="flex shrink-0 items-center gap-1 text-xs font-medium text-quiet">
             {t('settings.manage')}
             <ChevronRight size={16} />
           </span>
@@ -443,6 +492,19 @@ export function SettingsPage() {
               <Upload size={15} />
               {t('settings.importCsv')}
             </Link>
+          </Button>
+          <Button
+            variant="secondary"
+            className="col-span-2 w-full"
+            onClick={() => void handleExportMeals()}
+            disabled={exportingMeals}
+          >
+            {exportingMeals ? (
+              <span className="h-4 w-4 animate-spin rounded-full border-2 border-quiet border-t-transparent" />
+            ) : (
+              <Download size={15} />
+            )}
+            {exportingMeals ? t('settings.preparing') : t('settings.downloadMealsCsv')}
           </Button>
         </div>
       </section>

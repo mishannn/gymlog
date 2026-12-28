@@ -147,6 +147,89 @@ export interface CsvImportResult {
   sets: number;
 }
 
+export interface MealCsvExportResult {
+  filename: string;
+  content: string;
+  meals: number;
+  items: number;
+}
+
+export async function exportMealsCsv(): Promise<MealCsvExportResult> {
+  const [meals, items, foods] = await Promise.all([
+    db.meals.toArray(),
+    db.mealItems.toArray(),
+    db.foodItems.toArray(),
+  ]);
+  const foodById = new Map(foods.map((food) => [food.id, food]));
+  const itemsByMeal = new Map<string, typeof items>();
+  for (const item of items) {
+    const list = itemsByMeal.get(item.mealId) ?? [];
+    list.push(item);
+    itemsByMeal.set(item.mealId, list);
+  }
+  meals.sort(
+    (a, b) =>
+      a.date.localeCompare(b.date) ||
+      (a.time ?? '').localeCompare(b.time ?? '') ||
+      a.createdAt - b.createdAt,
+  );
+  const rows: string[][] = [
+    [
+      t('transfer.date'),
+      t('transfer.time'),
+      t('transfer.mealType'),
+      t('transfer.foodItem'),
+      t('transfer.amount'),
+      t('transfer.unit'),
+      t('transfer.note'),
+      t('transfer.mealItemId'),
+      t('transfer.mealId'),
+      t('transfer.foodItemId'),
+    ],
+  ];
+  let exportedItems = 0;
+  for (const meal of meals) {
+    const mealItems = (itemsByMeal.get(meal.id) ?? []).sort((a, b) => a.position - b.position);
+    if (!mealItems.length) {
+      rows.push([
+        meal.date,
+        meal.time ?? '',
+        meal.mealType,
+        '',
+        '',
+        '',
+        meal.note ?? '',
+        '',
+        meal.id,
+        '',
+      ]);
+      continue;
+    }
+    for (const item of mealItems) {
+      const food = foodById.get(item.foodItemId);
+      rows.push([
+        meal.date,
+        meal.time ?? '',
+        meal.mealType,
+        food?.name ?? item.foodItemId,
+        csvNumber(item.amount),
+        item.unit,
+        meal.note ?? '',
+        item.id,
+        meal.id,
+        item.foodItemId,
+      ]);
+      exportedItems += 1;
+    }
+  }
+  return {
+    filename: `gymlog-meals-${todayKey()}.csv`,
+    content: formatCsv(rows),
+    meals: meals.length,
+    items: exportedItems,
+  };
+}
+
 export async function importWorkouts(items: WorkoutImport[]): Promise<CsvImportResult> {
   if (!items.length) return { workouts: 0, sets: 0 };
 

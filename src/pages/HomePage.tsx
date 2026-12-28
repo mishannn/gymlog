@@ -1,12 +1,16 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { CalendarPlus, Plus } from 'lucide-react';
+import { CalendarPlus, Plus, Utensils } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { EmptyState } from '../components/ui/EmptyState';
-import { WorkoutSummaryCard } from '../components/WorkoutSummaryCard';
-import { useWeekStats, useWorkoutSummaries } from '../lib/queries';
-import { createWorkout } from '../lib/repo';
+import { JournalEntryCard } from '../components/MealSummaryCard';
+import { useJournalSummaries, useWeekStats } from '../lib/queries';
+import { createMeal, createWorkout } from '../lib/repo';
+import {
+  currentTimeValue,
+  mealTypeForTime,
+} from '../lib/nutrition';
 import { capitalize, formatDate, formatVolume, todayKey } from '../lib/utils';
 import { useI18n } from '../lib/i18n';
 
@@ -14,18 +18,34 @@ export function HomePage() {
   const navigate = useNavigate();
   const { t } = useI18n();
   const week = useWeekStats();
-  const summaries = useWorkoutSummaries(3);
+  const summaries = useJournalSummaries(3);
   const [date, setDate] = useState(todayKey);
-  const [creating, setCreating] = useState(false);
+  const [creating, setCreating] = useState<'workout' | 'meal' | null>(null);
 
-  const handleCreate = async () => {
-    if (!date) return;
-    setCreating(true);
+  const handleCreateWorkout = async () => {
+    if (!date || creating) return;
+    setCreating('workout');
     try {
       const id = await createWorkout(date);
       navigate(`/workout/${id}`);
     } finally {
-      setCreating(false);
+      setCreating(null);
+    }
+  };
+
+  const handleCreateMeal = async () => {
+    if (!date || creating) return;
+    setCreating('meal');
+    try {
+      const now = new Date();
+      const meal = await createMeal({
+        date,
+        time: currentTimeValue(now),
+        mealType: mealTypeForTime(now),
+      });
+      navigate(`/meal/${meal.id}`, { state: { new: true } });
+    } finally {
+      setCreating(null);
     }
   };
 
@@ -42,25 +62,35 @@ export function HomePage() {
         <div className="pointer-events-none absolute -right-12 -top-16 h-44 w-44 rounded-full bg-white/20 blur-2xl" />
         <div className="relative">
           <h2 className="text-[26px] font-bold leading-[1.15] tracking-tight">
-            {t('home.newWorkout')}
+            {t('home.newEntry')}
           </h2>
-          <div className="mt-4 flex flex-col gap-2 sm:flex-row">
-            <Input
-              type="date"
-              value={date}
-              onChange={(event) => setDate(event.target.value)}
-              aria-label={t('home.dateLabel')}
-              className="h-12 min-w-0 flex-1 rounded-xl border-brand-block-ink/15 bg-white/25 text-[15px] font-semibold text-brand-block-ink shadow-none [color-scheme:light] focus-visible:border-brand-block-ink/40 focus-visible:ring-brand-block-ink/20"
-            />
+          <Input
+            type="date"
+            value={date}
+            onChange={(event) => setDate(event.target.value)}
+            aria-label={t('home.dateLabel')}
+            className="mt-4 h-12 w-full min-w-0 rounded-xl border-brand-block-ink/15 bg-white/25 text-[15px] font-semibold text-brand-block-ink shadow-none [color-scheme:light] focus-visible:border-brand-block-ink/40 focus-visible:ring-brand-block-ink/20"
+          />
+          <div className="mt-2 grid grid-cols-2 gap-2">
             <Button
               variant="dark"
               size="lg"
-              className="shrink-0"
-              onClick={handleCreate}
-              disabled={creating || !date}
+              className="min-w-0 px-3"
+              onClick={() => void handleCreateWorkout()}
+              disabled={creating !== null || !date}
             >
               <CalendarPlus size={18} />
-              {t('home.create')}
+              {t('home.workoutAction')}
+            </Button>
+            <Button
+              variant="secondary"
+              size="lg"
+              className="min-w-0 border-white/20 bg-white/25 px-3 text-brand-block-ink hover:border-white/40 hover:bg-white/35"
+              onClick={() => void handleCreateMeal()}
+              disabled={creating !== null || !date}
+            >
+              <Utensils size={18} />
+              {t('home.mealAction')}
             </Button>
           </div>
         </div>
@@ -74,7 +104,9 @@ export function HomePage() {
           <p className="mt-0.5 text-[11px] font-medium text-quiet">{t('home.workouts')}</p>
         </div>
         <div className="rounded-2xl border border-line bg-panel px-3 py-3.5">
-          <p className="text-xl font-semibold tracking-tight tnum">{week ? week.sets : t('common.dash')}</p>
+          <p className="text-xl font-semibold tracking-tight tnum">
+            {week ? week.sets : t('common.dash')}
+          </p>
           <p className="mt-0.5 text-[11px] font-medium text-quiet">{t('home.sets')}</p>
         </div>
         <div className="rounded-2xl border border-line bg-panel px-3 py-3.5">
@@ -102,7 +134,14 @@ export function HomePage() {
         ) : summaries.length ? (
           <div className="space-y-2.5">
             {summaries.map((summary) => (
-              <WorkoutSummaryCard key={summary.workout.id} summary={summary} />
+              <JournalEntryCard
+                key={
+                  summary.kind === 'workout'
+                    ? `workout-${summary.workout.workout.id}`
+                    : `meal-${summary.meal.meal.id}`
+                }
+                summary={summary}
+              />
             ))}
           </div>
         ) : (

@@ -1,8 +1,26 @@
 import { db } from './db';
 import { buildSearchText } from './aliases';
-import type { Exercise, Workout, WorkoutExercise, WorkoutSet } from './types';
+import type {
+  Exercise,
+  FoodItem,
+  FoodUnit,
+  Meal,
+  MealItem,
+  MealType,
+  Workout,
+  WorkoutExercise,
+  WorkoutSet,
+} from './types';
 import { todayKey } from './utils';
 import { recordLocalDeletes } from './sync/engine';
+import {
+  isFoodUnit,
+  isMealType,
+  isValidFoodAmount,
+  MAX_FOOD_NAME_LENGTH,
+  normalizeFoodAmount,
+  normalizeFoodName,
+} from './nutrition';
 
 export async function createWorkout(date = todayKey()): Promise<string> {
   const now = Date.now();
@@ -194,4 +212,275 @@ export async function addWorkoutToHistory(
     if (entries.length) await db.workoutExercises.bulkAdd(entries);
     if (sets.length) await db.sets.bulkAdd(sets);
   });
+}
+
+export class FoodItemConflictError extends Error {
+  existing: FoodItem;
+
+  constructor(existing: FoodItem) {
+    super(existing.isActive ? 'FOOD_ITEM_EXISTS' : 'FOOD_ITEM_ARCHIVED');
+    this.name = 'FoodItemConflictError';
+    this.existing = existing;
+  }
+}
+
+export interface FoodItemInput {
+  name: string;
+  defaultUnit: FoodUnit;
+}
+
+function validateFoodItemInput(input: FoodItemInput) {
+  const name = input.name.trim().replace(/\s+/g, ' ');
+  if (!name) throw new Error('FOOD_NAME_REQUIRED');
+  if (name.length > MAX_FOOD_NAME_LENGTH) throw new Error('FOOD_NAME_TOO_LONG');
+  if (!isFoodUnit(input.defaultUnit)) throw new Error('INVALID_FOOD_UNIT');
+  return { name, normalizedName: normalizeFoodName(name), defaultUnit: input.defaultUnit };
+}
+
+function validateAmount(amount: number) {
+  if (!isValidFoodAmount(amount)) throw new Error('INVALID_FOOD_AMOUNT');
+  return normalizeFoodAmount(amount);
+}
+
+export async function createFoodItem(input: FoodItemInput) {
+  const prepared = validateFoodItemInput(input);
+  const existing = await db.foodItems.where('normalizedName').equals(prepared.normalizedName).first();
+  if (existing) throw new FoodItemConflictError(existing);
+  const now = Date.now();
+  const item: FoodItem = {
+    id: crypto.randomUUID(),
+    ...prepared,
+    isActive: true,
+    createdAt: now,
+    updatedAt: now,
+  };
+  await db.foodItems.add(item);
+  return item;
+}
+
+export async function updateFoodItem(id: string, input: FoodItemInput) {
+  const current = await db.foodItems.get(id);
+  if (!current) throw new Error('FOOD_ITEM_NOT_FOUND');
+  const prepared = validateFoodItemInput(input);
+  const existing = await db.foodItems.where('normalizedName').equals(prepared.normalizedName).first();
+  if (existing && existing.id !== id) throw new FoodItemConflictError(existing);
+  const next: FoodItem = {
+    ...current,
+    ...prepared,
+    updatedAt: Date.now(),
+  };
+  await db.foodItems.put(next);
+  return next;
+}
+
+export async function setFoodItemActive(id: string, isActive: boolean) {
+  const current = await db.foodItems.get(id);
+  if (!current) return null;
+  if (current.isActive === isActive) return current;
+  if (isActive) {
+    const existing = await db.foodItems
+      .where('normalizedName')
+      .equals(current.normalizedName)
+      .first();
+    if (existing && existing.id !== id) throw new FoodItemConflictError(existing);
+  }
+  const next = { ...current, isActive, updatedAt: Date.now() };
+  await db.foodItems.put(next);
+  return next;
+}
+
+export async function deleteFoodItem(id: string) {
+  return setFoodItemActive(id, false);
+}
+
+function validateMealFields(input: { time?: string; mealType: MealType; note?: string }) {
+  if (input.time && !/^([01]\d|2[0-3]):[0-5]\d$/.test(input.time)) {
+    throw new Error('INVALID_MEAL_TIME');
+  }
+  if (!isMealType(input.mealType)) throw new Error('INVALID_MEAL_TYPE');
+  const note = input.note?.trim() || undefined;
+  if (note && note.length > 2000) throw new Error('MEAL_NOTE_TOO_LONG');
+  return { time: input.time || undefined, mealType: input.mealType, note };
+}
+
+export async function createMeal(input: {
+  date?: string;
+  time?: string;
+  mealType: MealType;
+  note?: string;
+}) {
+  const date = input.date || todayKey();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error('INVALID_MEAL_DATE');
+  const fields = validateMealFields(input);
+  const now = Date.now();
+  const meal: Meal = {
+    id: crypto.randomUUID(),
+    date,
+    ...fields,
+    createdAt: now,
+    updatedAt: now,
+  };
+  await db.meals.add(meal);
+  return meal;
+}
+
+export async function updateMealFields(
+  mealId: string,
+  patch: Partial<Pick<Meal, 'date' | 'time' | 'mealType' | 'note'>>,
+) {
+  const current = await db.meals.get(mealId);
+  if (!current) return;
+  if (patch.date !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(patch.date)) {
+    throw new Error('INVALID_MEAL_DATE');
+  }
+  const nextFields = {
+    time: patch.time !== undefined ? patch.time || undefined : current.time,
+    mealType: patch.mealType ?? current.mealType,
+    note: patch.note !== undefined ? patch.note.trim() || undefined : current.note,
+  };
+  const valid = validateMealFields(nextFields);
+  await db.meals.update(mealId, {
+    ...(patch.date !== undefined ? { date: patch.date } : {}),
+    ...valid,
+    updatedAt: Date.now(),
+  });
+}
+
+export async function deleteMeal(mealId: string) {
+  let itemIds: string[] = [];
+  await db.transaction('rw', [db.meals, db.mealItems], async () => {
+    const items = await db.mealItems.where('mealId').equals(mealId).toArray();
+    itemIds = items.map((item) => item.id);
+    await db.mealItems.bulkDelete(itemIds);
+    await db.meals.delete(mealId);
+  });
+  await recordLocalDeletes({ mealIds: [mealId], mealItemIds: itemIds });
+}
+
+export async function addMealItem(
+  mealId: string,
+  foodItemId: string,
+  amount: number,
+  unit: FoodUnit,
+) {
+  const meal = await db.meals.get(mealId);
+  if (!meal) throw new Error('MEAL_NOT_FOUND');
+  const foodItem = await db.foodItems.get(foodItemId);
+  if (!foodItem) throw new Error('FOOD_ITEM_NOT_FOUND');
+  if (!isFoodUnit(unit)) throw new Error('INVALID_FOOD_UNIT');
+  const previous = await db.mealItems.where('mealId').equals(mealId).toArray();
+  const existing = previous.find((item) => item.foodItemId === foodItemId);
+  if (existing) {
+    const nextAmount = validateAmount(amount);
+    await db.mealItems.update(existing.id, { amount: nextAmount, unit, updatedAt: Date.now() });
+    await db.meals.update(mealId, { updatedAt: Date.now() });
+    return { ...existing, amount: nextAmount, unit };
+  }
+  const now = Date.now();
+  const item: MealItem = {
+    id: crypto.randomUUID(),
+    mealId,
+    foodItemId,
+    position: previous.reduce((max, entry) => Math.max(max, entry.position), 0) + 1,
+    amount: validateAmount(amount),
+    unit,
+    createdAt: now,
+    updatedAt: now,
+  };
+  await db.mealItems.add(item);
+  await db.meals.update(mealId, { updatedAt: now });
+  return item;
+}
+
+export async function createFoodItemAndAddToMeal(
+  mealId: string,
+  input: FoodItemInput & { amount: number },
+) {
+  const prepared = validateFoodItemInput(input);
+  const amount = validateAmount(input.amount);
+  return db.transaction(
+    'rw',
+    [db.foodItems, db.meals, db.mealItems],
+    async () => {
+      const meal = await db.meals.get(mealId);
+      if (!meal) throw new Error('MEAL_NOT_FOUND');
+      const now = Date.now();
+      let foodItem = await db.foodItems
+        .where('normalizedName')
+        .equals(prepared.normalizedName)
+        .first();
+      if (!foodItem) {
+        foodItem = {
+          id: crypto.randomUUID(),
+          ...prepared,
+          isActive: true,
+          createdAt: now,
+          updatedAt: now,
+        };
+        await db.foodItems.add(foodItem);
+      } else if (!foodItem.isActive) {
+        foodItem = {
+          ...foodItem,
+          name: prepared.name,
+          defaultUnit: prepared.defaultUnit,
+          isActive: true,
+          updatedAt: now,
+        };
+        await db.foodItems.put(foodItem);
+      }
+      const previous = await db.mealItems.where('mealId').equals(mealId).toArray();
+      const existing = previous.find((item) => item.foodItemId === foodItem.id);
+      if (existing) {
+        const updated = { ...existing, amount, unit: input.defaultUnit, updatedAt: now };
+        await db.mealItems.put(updated);
+        await db.meals.update(mealId, { updatedAt: now });
+        return { foodItem, item: updated, created: false };
+      }
+      const item: MealItem = {
+        id: crypto.randomUUID(),
+        mealId,
+        foodItemId: foodItem.id,
+        position: previous.reduce((max, entry) => Math.max(max, entry.position), 0) + 1,
+        amount,
+        unit: input.defaultUnit,
+        createdAt: now,
+        updatedAt: now,
+      };
+      await db.mealItems.add(item);
+      await db.meals.update(mealId, { updatedAt: now });
+      return { foodItem, item, created: true };
+    },
+  );
+}
+
+export async function updateMealItem(
+  itemId: string,
+  amount: number,
+  unit: FoodUnit,
+) {
+  const current = await db.mealItems.get(itemId);
+  if (!current) return;
+  if (!isFoodUnit(unit)) throw new Error('INVALID_FOOD_UNIT');
+  const now = Date.now();
+  await db.transaction('rw', [db.meals, db.mealItems], async () => {
+    await db.mealItems.update(itemId, { amount: validateAmount(amount), unit, updatedAt: now });
+    await db.meals.update(current.mealId, { updatedAt: now });
+  });
+}
+
+export async function getLastMealItemForFood(foodItemId: string) {
+  const items = await db.mealItems.where('foodItemId').equals(foodItemId).toArray();
+  if (!items.length) return null;
+  items.sort((a, b) => a.updatedAt - b.updatedAt);
+  return items[items.length - 1];
+}
+
+export async function deleteMealItem(itemId: string) {
+  const current = await db.mealItems.get(itemId);
+  if (!current) return;
+  await db.transaction('rw', [db.meals, db.mealItems], async () => {
+    await db.mealItems.delete(itemId);
+    await db.meals.update(current.mealId, { updatedAt: Date.now() });
+  });
+  await recordLocalDeletes({ mealItemIds: [itemId] });
 }

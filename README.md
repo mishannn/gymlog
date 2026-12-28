@@ -1,10 +1,10 @@
 # Gymlog
 
-AI-native workout diary: log exercises, sets, weight and reps, track history, records and progress, and let Claude or ChatGPT work with the same data through the built-in MCP server. **App:** https://mishannn.github.io/gymlog/
+AI-native workout and nutrition diary: log exercises, sets, meals and food items, track history, records and progress, and let Claude or ChatGPT work with the same data through the built-in MCP server. **App:** https://mishannn.github.io/gymlog/
 
 ## Product overview
 
-Gymlog makes it easy to log strength workouts without extra steps: pick a date, add exercises and sets, and the app calculates volume, then shows history and records. Entries live in the browser, so the diary opens and works offline, and the data stays on the device.
+Gymlog makes it easy to log strength workouts and meals without extra steps: pick a date, add exercises and sets or food items with an amount, and the app keeps both in one journal. Entries live in the browser, so the diary opens and works offline, and the data stays on the device.
 
 The app is for people who bring their phone to the gym and want to see progress per exercise instead of keeping a spreadsheet. A catalog of 1,324 exercises with instructions and GIFs helps you find the right movement quickly; the coach suggests how to distribute training load, and CSV lets you bring over an old history.
 
@@ -14,13 +14,15 @@ The server is optional. Without it, Gymlog works as a local diary. If you need s
 
 - **Fast workout logging.** Date, optional start and end times, a note, exercises and sets with weight and reps. An entry can be opened and edited later.
 - **Catalog of 1,324 exercises.** Search in Russian and English, filters by muscle group and equipment, GIF animations and step-by-step instructions. Russian names follow gym usage (the Russian equivalents of "bench press", "Romanian deadlift" and "triceps pushdown").
-- **History by month.** Every workout with its date, time and totals; you can jump back from history to view or edit an entry.
+- **Simple meal logging.** Breakfast, lunch, dinner or snack with date, optional time, note and items. Each item is one number in grams, milliliters or pieces. A new food item can be created directly from the meal picker and saved to the personal catalog.
+- **Food catalog.** Search, create, rename, archive and restore personal products and dishes. Archiving keeps historical meals intact; changing the default unit never rewrites past entries.
+- **History by month.** Workouts and meals share one journal, with filters for workouts and nutrition; you can jump back to view or edit an entry.
 - **Progress and personal records.** Each exercise shows its best result and a chart across workouts. For weighted exercises the record is the heaviest weight lifted; for bodyweight exercises it is the highest number of reps.
 - **Coach.** Load estimate across 11 muscle groups over the last 28 days, "Growth" and "Maintain" modes, up to three focus groups, and advice on volume, weight and recovery.
-- **CSV import and export.** Export the full history and import from another app: column mapping, exercise search with previews, and a review step before adding.
+- **CSV import and export.** Export workouts and meals as separate CSV files. Workout import supports column mapping, exercise search with previews and a review step.
 - **Custom exercises.** Add a personal exercise or hide an unwanted one from the dataset.
 - **Demo history.** Settings can enable 8 workouts over 4 weeks so you can explore statistics and charts right away.
-- **Sync and MCP.** OAuth sign-in, a copy of workouts in Neon PostgreSQL, and access to the same diary from Claude/ChatGPT through MCP.
+- **Sync and MCP.** OAuth sign-in, a copy of workouts, meals and the food catalog on the server, and access to the same diary from Claude/ChatGPT through MCP.
 - **Account & security.** A server-rendered `/account` page for the profile, password change and permanent account deletion, linked from Settings when sync is signed in. Password changes revoke OAuth grants; deleting the last active administrator needs an explicit warning confirmation. The server cannot erase the local copy in the browser — use **Settings → Reset**.
 - **Languages, themes and mobile UI.** English and Russian UI. By default the app follows the system language and falls back to English; a manual choice is saved in the browser. Light, dark and system themes; bottom navigation on phones, a sidebar on desktop; large controls made for use at the gym.
 
@@ -55,6 +57,9 @@ The MCP server gives Claude, ChatGPT and other MCP clients access to the same di
 - "What did I do this week, and how many sets went to my back?"
 - "Show my squat history and my record."
 - "Find dumbbell exercises for triceps."
+- "Log breakfast: 150 g cottage cheese and 2 eggs."
+- "Create buckwheat in my food catalog and add 180 g to lunch."
+- "What did I eat yesterday?"
 - "Delete the November 12 workout" — the agent first shows a preview and asks for confirmation.
 
 ### Connecting
@@ -72,22 +77,26 @@ The MCP server gives Claude, ChatGPT and other MCP clients access to the same di
 
 The agent gets only diary operations, with no access to other users' data:
 
-- read: `get_context`, `get_workout`, `list_workouts`, `get_exercise_history`, `get_week_summary`;
-- catalog: `get_exercise_facets`, `list_muscle_groups`, `list_equipment`, `list_exercise_categories`, `search_exercises`, `get_exercise`;
-- write: `log_workout`, `append_sets`, `update_set`, `delete_set`, `create_custom_exercise`, `set_profile`;
-- deletion and undo: `delete_workout`, `undo_last_change`.
+- read: `get_context`, `get_workout`, `list_workouts`, `get_exercise_history`, `get_week_summary`, `list_meals`, `get_meal`;
+- exercise catalog: `get_exercise_facets`, `list_muscle_groups`, `list_equipment`, `list_exercise_categories`, `search_exercises`, `get_exercise`;
+- workouts: `log_workout`, `append_sets`, `update_set`, `delete_set`, `create_custom_exercise`, `set_profile`;
+- food catalog: `search_food_items`, `create_food_item`, `update_food_item`, `delete_food_item`;
+- meals: `log_meal`, `update_meal`, `delete_meal`;
+- deletion and undo: `delete_workout`, `delete_food_item`, `delete_meal`, `undo_last_change`.
 
 ### Security
 
-- `delete_workout` works in two steps: without a `confirm_token` it returns a preview and a one-time token valid for 5 minutes, and it deletes only with that token. An accidental "delete" does nothing without confirmation.
-- `undo_last_change` reverts the last change made through MCP.
-- Every operation is tied to the user from the OAuth token. Before writing, the server checks the owner of the workout and set; a foreign ID rejects the whole request.
+- `delete_workout`, `delete_meal` and `delete_food_item` work in two steps: without a `confirm_token` they return a preview and a one-time token valid for 5 minutes. Workouts and meals are soft-deleted; food items are archived and remain in history. An accidental "delete" does nothing without confirmation.
+- `undo_last_change` reverts the last change made through MCP, including food catalog and meal changes.
+- Every operation is tied to the user from the OAuth token. Before writing, the server checks ownership of workouts, sets, meals, meal items and food items; a foreign ID rejects the whole request.
 
 ## Workout details
 
 **Workout.** Stored with a `YYYY-MM-DD` date, optional start and end times (`HH:mm`) and a note. Inside is an ordered list of exercises, each with its own sets. A set is a weight in kilograms and a number of reps. A workout can be created manually, opened from history and edited.
 
-**History.** Workouts are grouped by month. The list shows the date, the optional time range and totals at a glance; an entry opens for viewing and editing.
+**Meals and food catalog.** A meal has a date, optional time (`HH:mm`), type (`breakfast`, `lunch`, `dinner`, `snack`), optional note and one or more items. An item stores a product/dish from the personal catalog, an amount and a unit (`g`, `ml`, `pcs`). Amounts are not converted or summed across units; Gymlog does not calculate calories or macros. Creating a meal item can create a catalog item at the same time. Deleting a catalog item archives it so historical meals keep showing its name. MCP names the unit argument `unit` and defaults it to the item's `default_unit`.
+
+**History.** Workouts and meals are grouped by month in one journal. Filter chips switch between all entries, workouts and nutrition. The list shows the date, optional time and totals at a glance; an entry opens for viewing and editing.
 
 **Personal records.** For a weighted exercise the record is the maximum weight lifted; for a bodyweight exercise it is the maximum number of reps. A progress chart across workouts is shown next to the record.
 
@@ -95,9 +104,9 @@ The agent gets only diary operations, with no access to other users' data:
 
 **Offline and IndexedDB.** The interface reads data from Dexie on top of IndexedDB. The exercise catalog lives in `public/data/exercises.json` and is imported on first open; after that the diary needs no internet. Media (previews and GIFs) load from the jsDelivr CDN as you browse.
 
-**CSV.** Export writes all workouts: one row per set, with date, time, exercise, weight, reps, note and technical IDs for an exact re-import. The UTF-8 file with a BOM and `;` separator opens in Excel without configuration. Import has three steps: column mapping, exercise-name matching (search with previews and manual choice) and a review before adding. Dates, times, decimal numbers with commas, Windows-1251 encoding and exports from other apps are supported; rows with errors are shown separately.
+**CSV.** Export writes workouts (one row per set) and meals (one row per item) as separate files, with date, time, names, amounts and technical IDs. The UTF-8 files with a BOM and `;` separator open in Excel without configuration. Workout import has three steps: column mapping, exercise-name matching (search with previews and manual choice) and a review before adding. Dates, times, decimal numbers with commas, Windows-1251 encoding and exports from other apps are supported; rows with errors are shown separately. Meal import is not part of this version.
 
-**Sync.** After sign-in the app sends the full set of workouts, and the server merges it with the data it already has by ID, without conflict dialogs. If a workout or set was deleted, the server marks it `deletedAt` (soft delete): deleted items do not come back from another device's stale copy and are not shown through MCP. Before writing, the server checks ownership: a workout or set ID belonging to someone else rejects the entire request instead of creating partial data. Local workouts stay in Dexie; the server keeps a copy.
+**Sync.** After sign-in the app sends workouts, custom exercises, meals and the personal food catalog, and the server merges them by ID and `updatedAt`. If a workout, meal or meal item was deleted, the server marks it `deletedAt` (soft delete): deleted records do not come back from another device's stale copy and are not shown through MCP. Food items are archived instead of hard-deleted, and two devices creating the same normalized food name are merged to one catalog item with meal references remapped. Before writing, the server checks ownership: an ID belonging to someone else rejects the entire request instead of creating partial data. The backend must be upgraded before a frontend that syncs nutrition; local meals are kept if the server does not support them yet. Local diary data stays in Dexie; the server keeps a copy.
 
 ## Self-hosting
 
@@ -181,7 +190,7 @@ hashes, upgrading them to Argon2id on the next successful sign-in.
 - **Where to sign in.** Open the app at https://mishannn.github.io/gymlog/ and use **Settings → Sync → Sign in**. The app runs its own OAuth 2.1 + PKCE flow and stores bearer tokens; this is what enables sync. Opening the API host `https://gymlog.solamen.dev/` serves the API home page with an **Open Gymlog** link; it no longer redirects to the app.
 - **Register and manage the account.** Registration also happens in the app's OAuth flow, but the pending account can be reviewed in the admin panel. `<BETTER_AUTH_URL>/sign-in` and `<BETTER_AUTH_URL>/register` remain available for the admin panel and MCP/OAuth clients. Registration needs an email, a name, a password of at least 8 characters and confirmation. The result is always generic for an existing address, so registration does not reveal whether an account exists. The new account is in the pending queue and cannot sign in — including through a direct `POST /api/auth/sign-in/email` — until an administrator approves it.
 - **Form sign-in.** After a successful form login the server continues an OAuth query (`/api/auth/oauth2/authorize`) when one is present; otherwise it follows a safe local `next` (for example `/admin/panel`); otherwise it redirects to `/account`. `GET /sign-in` does the same for an existing cookie session when there is no OAuth query or `next`. The cookie session this creates covers `/account`, server-rendered pages and the admin panel, but it is separate from the SPA's bearer session: signing in on the API host does not by itself sign the app in or start sync.
-- **Account page.** `/account` is a server-rendered, `noindex` page in the app's visual style with English/Russian and a language switch. Without a cookie session it redirects to `/sign-in?next=%2Faccount&lang=...`. It shows email, name, role, registration date and approval status, and allows changing the password (current + new + confirmation, CSRF, same-origin, rate limits by user/IP). A change verifies the current password, stores the new hash, rotates the session cookie and revokes all OAuth access/refresh tokens and consents so the SPA and MCP clients reauthorize. Account deletion requires the current password and typing the email; the last active administrator must additionally confirm a warning that nobody will be left to approve registrations. The server signs out, atomically deletes workouts, sets, workout exercises, custom exercises, aliases, profile, idempotency keys, pending actions, MCP audit, approval, sessions, accounts, OAuth tokens and consents, and the user row, then redirects to `/sign-in?deleted=1&lang=...`. The server cannot delete the local copy in the browser: the danger zone and the sign-in message say to clear it in the app under **Settings → Reset**. The SPA exposes this page from **Settings → Account & security** whenever sync is configured: signed-in users see their email and **Manage account**, while signed-out users are prompted to sign in and the link redirects through `/sign-in?next=/account`. Admin navigation also links **My account**. There is no SPA `/account` route.
+- **Account page.** `/account` is a server-rendered, `noindex` page in the app's visual style with English/Russian and a language switch. Without a cookie session it redirects to `/sign-in?next=%2Faccount&lang=...`. It shows email, name, role, registration date and approval status, and allows changing the password (current + new + confirmation, CSRF, same-origin, rate limits by user/IP). A change verifies the current password, stores the new hash, rotates the session cookie and revokes all OAuth access/refresh tokens and consents so the SPA and MCP clients reauthorize. Account deletion requires the current password and typing the email; the last active administrator must additionally confirm a warning that nobody will be left to approve registrations. The server signs out, atomically deletes workouts, sets, workout exercises, meals, meal items, food items, custom exercises, aliases, profile, idempotency keys, pending actions, MCP audit, approval, sessions, accounts, OAuth tokens and consents, and the user row, then redirects to `/sign-in?deleted=1&lang=...`. The server cannot delete the local copy in the browser: the danger zone and the sign-in message say to clear it in the app under **Settings → Reset**. The SPA exposes this page from **Settings → Account & security** whenever sync is configured: signed-in users see their email and **Manage account**, while signed-out users are prompted to sign in and the link redirects through `/sign-in?next=/account`. Admin navigation also links **My account**. There is no SPA `/account` route.
 - **Admin panel.** `/admin/panel` is server-rendered and available only to `role=admin`. Sign in at `<BETTER_AUTH_URL>/sign-in?next=/admin/panel`, or open `/admin/panel`, which redirects there. It has a dashboard with counters and the registration queue, user search and statuses (pending/active/rejected/banned/admin), approve/reject, ban/unban and role changes (the last active admin and your own account are protected), permanent deletion behind an exact-email confirmation (self-deletion and the last active admin are refused; the same cleanup as `/account` runs and `user.delete` is audited), workout search by email/date/id, exercise and set details, soft-delete/restore, and an audit log. Sign-out is a CSRF-protected form.
 - **JSON admin API.** `/admin/users`, `/admin/oauth-clients` and `/admin/seed-exercises` remain available. Because they use the session cookie, every unsafe request also needs a CSRF token: `GET /admin/csrf` returns `{ "token": ... }` and sets the matching cookie, then send it as `X-CSRF-Token`. Bearer APIs (`/api/sync`, `/mcp`) do not use cookies and keep their existing CORS/token model without CSRF tokens.
 - **Languages.** Sign-in, registration, consent, account and admin pages are available in English and Russian. The SPA passes its current `lang=ru|en` into the OAuth authorize request; the server picks an explicit `lang` (query/form), then the saved cookie, then `Accept-Language` (Russian if it wins by quality, otherwise English), and persists the choice in a cookie. `<html lang>` follows the page language.

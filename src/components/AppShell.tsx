@@ -23,7 +23,9 @@ export function AppShell() {
   const location = useLocation();
   const { t } = useI18n();
   const settingsChild =
-    location.pathname.startsWith('/manage') || location.pathname.startsWith('/import');
+    location.pathname.startsWith('/manage') ||
+    location.pathname.startsWith('/import') ||
+    location.pathname.startsWith('/foods');
 
   const navItems = [
     { to: '/', label: t('nav.today'), icon: House },

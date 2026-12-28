@@ -49,15 +49,51 @@ export interface SyncCustomExerciseInput {
   updatedAt?: number;
 }
 
+export interface SyncFoodItemInput {
+  id: string;
+  name: string;
+  defaultUnit: string;
+  isActive: boolean;
+  createdAt?: number;
+  updatedAt?: number;
+}
+
+export interface SyncMealItemInput {
+  id: string;
+  foodItemId: string;
+  position?: number;
+  amount: number;
+  unit: string;
+  createdAt?: number;
+  updatedAt?: number;
+}
+
+export interface SyncMealInput {
+  meal: {
+    id: string;
+    date: string;
+    time?: string | null;
+    mealType: string;
+    note?: string | null;
+    createdAt?: number;
+    updatedAt?: number;
+  };
+  items: SyncMealItemInput[];
+}
+
 export interface SyncPayload {
   workouts: SyncWorkoutInput[];
   customExercises?: SyncCustomExerciseInput[];
+  foodItems?: SyncFoodItemInput[];
+  meals?: SyncMealInput[];
   /** Workouts deleted in this browser: the server sets deletedAt. */
   deletedWorkoutIds?: string[];
   /** Sets deleted in this browser: the server sets deletedAt. */
   deletedSetIds?: string[];
   /** Custom exercises deleted in this browser. */
   deletedExerciseIds?: string[];
+  deletedMealIds?: string[];
+  deletedMealItemIds?: string[];
 }
 
 export interface SyncWorkoutOutput {
@@ -110,9 +146,45 @@ export interface SyncCustomExerciseOutput {
   updatedAt: number;
 }
 
+export interface SyncFoodItemOutput {
+  id: string;
+  name: string;
+  normalizedName: string;
+  defaultUnit: string;
+  isActive: boolean;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface SyncMealOutput {
+  meal: {
+    id: string;
+    date: string;
+    time: string | null;
+    mealType: string;
+    note: string | null;
+    createdAt: number;
+    updatedAt: number;
+    deletedAt: number | null;
+    source: string;
+  };
+  items: Array<{
+    id: string;
+    foodItemId: string;
+    position: number;
+    amount: number;
+    unit: string;
+    createdAt: number;
+    updatedAt: number;
+    deletedAt: number | null;
+  }>;
+}
+
 export interface SyncResponse {
   workouts: SyncWorkoutOutput[];
   customExercises: SyncCustomExerciseOutput[];
+  foodItems?: SyncFoodItemOutput[];
+  meals?: SyncMealOutput[];
   syncedAt: number;
 }
 

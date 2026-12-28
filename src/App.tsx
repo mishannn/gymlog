@@ -9,6 +9,8 @@ import { PageLoading, PageNotFound } from './components/ui/PageState';
 import { InteractionFeedback } from './components/InteractionFeedback';
 import { HomePage } from './pages/HomePage';
 import { WorkoutPage } from './pages/WorkoutPage';
+import { MealPage } from './pages/MealPage';
+import { FoodsPage } from './pages/FoodsPage';
 import { HistoryPage } from './pages/HistoryPage';
 import { ExercisesPage } from './pages/ExercisesPage';
 import { CoachPage } from './pages/CoachPage';
@@ -101,6 +103,8 @@ export default function App() {
           <Route element={<AppShell />}>
             <Route path="/" element={<HomePage />} />
             <Route path="/workout/:id" element={<WorkoutPage />} />
+            <Route path="/meal/:id" element={<MealPage />} />
+            <Route path="/foods" element={<FoodsPage />} />
             <Route path="/history" element={<HistoryPage />} />
             <Route path="/coach" element={<CoachPage />} />
             <Route path="/exercises" element={<ExercisesPage />} />
