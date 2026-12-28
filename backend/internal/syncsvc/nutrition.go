@@ -63,6 +63,14 @@ func (s *Service) syncNutrition(ctx context.Context, userID string, payload map[
 		if !nutrition.ValidUnit(unit) {
 			return apperr.Tool("INVALID_INPUT", "Invalid food item unit: "+unit)
 		}
+		rawCalories, hasCalories := item["calories"]
+		var syncedCalories *float64
+		if hasCalories {
+			syncedCalories, err = nutrition.ValidateCalories(rawCalories)
+			if err != nil {
+				return err
+			}
+		}
 		isActive := true
 		if v, ok := item["isActive"].(bool); ok {
 			isActive = v
@@ -92,9 +100,13 @@ func (s *Service) syncNutrition(ctx context.Context, userID string, payload map[
 				continue
 			}
 			if updatedAt > existing.UpdatedAt {
+				nextCalories := existing.Calories
+				if hasCalories {
+					nextCalories = syncedCalories
+				}
 				if err := s.Store.UpdateFoodItemFields(ctx, sqlc.UpdateFoodItemFieldsParams{
 					ID: existing.ID, Name: name, NormalizedName: normalized,
-					DefaultUnit: unit, UpdatedAt: updatedAt, OwnerID: userID,
+					DefaultUnit: unit, Calories: nextCalories, UpdatedAt: updatedAt, OwnerID: userID,
 				}); err != nil {
 					return err
 				}
@@ -106,6 +118,7 @@ func (s *Service) syncNutrition(ctx context.Context, userID string, payload map[
 				existing.Name = name
 				existing.NormalizedName = normalized
 				existing.DefaultUnit = unit
+				existing.Calories = nextCalories
 				existing.IsActive = isActive
 				existing.UpdatedAt = updatedAt
 				canonicalByNorm[normalized] = existing
@@ -117,9 +130,13 @@ func (s *Service) syncNutrition(ctx context.Context, userID string, payload map[
 			// the canonical row and remap references from this device.
 			remapFood[id] = canonical.ID
 			if updatedAt > canonical.UpdatedAt {
+				nextCalories := canonical.Calories
+				if hasCalories {
+					nextCalories = syncedCalories
+				}
 				if err := s.Store.UpdateFoodItemFields(ctx, sqlc.UpdateFoodItemFieldsParams{
 					ID: canonical.ID, Name: name, NormalizedName: normalized,
-					DefaultUnit: unit, UpdatedAt: updatedAt, OwnerID: userID,
+					DefaultUnit: unit, Calories: nextCalories, UpdatedAt: updatedAt, OwnerID: userID,
 				}); err != nil {
 					return err
 				}
@@ -130,6 +147,7 @@ func (s *Service) syncNutrition(ctx context.Context, userID string, payload map[
 				}
 				canonical.Name = name
 				canonical.DefaultUnit = unit
+				canonical.Calories = nextCalories
 				canonical.IsActive = isActive
 				canonical.UpdatedAt = updatedAt
 			}
@@ -137,11 +155,13 @@ func (s *Service) syncNutrition(ctx context.Context, userID string, payload map[
 		}
 		row := sqlc.FoodItem{
 			ID: id, OwnerID: userID, Name: name, NormalizedName: normalized,
-			DefaultUnit: unit, IsActive: isActive, CreatedAt: createdAt, UpdatedAt: updatedAt,
+			DefaultUnit: unit, Calories: syncedCalories, IsActive: isActive,
+			CreatedAt: createdAt, UpdatedAt: updatedAt,
 		}
 		if err := s.Store.InsertFoodItem(ctx, sqlc.InsertFoodItemParams{
 			ID: row.ID, OwnerID: row.OwnerID, Name: row.Name, NormalizedName: row.NormalizedName,
-			DefaultUnit: row.DefaultUnit, IsActive: row.IsActive, CreatedAt: row.CreatedAt, UpdatedAt: row.UpdatedAt,
+			DefaultUnit: row.DefaultUnit, Calories: row.Calories, IsActive: row.IsActive,
+			CreatedAt: row.CreatedAt, UpdatedAt: row.UpdatedAt,
 		}); err != nil {
 			return err
 		}

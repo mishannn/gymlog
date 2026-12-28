@@ -1,6 +1,6 @@
 -- name: InsertFoodItem :exec
-INSERT INTO food_items (id, owner_id, name, normalized_name, default_unit, is_active, created_at, updated_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8);
+INSERT INTO food_items (id, owner_id, name, normalized_name, default_unit, calories, is_active, created_at, updated_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9);
 
 -- name: GetFoodItemByID :one
 SELECT * FROM food_items WHERE id = $1 LIMIT 1;
@@ -16,17 +16,17 @@ SELECT * FROM food_items WHERE owner_id = $1 ORDER BY is_active DESC, name ASC;
 
 -- name: UpdateFoodItemFields :exec
 UPDATE food_items
-SET name = $2, normalized_name = $3, default_unit = $4, updated_at = $5
-WHERE id = $1 AND owner_id = $6;
+SET name = $2, normalized_name = $3, default_unit = $4, calories = $5, updated_at = $6
+WHERE id = $1 AND owner_id = $7;
 
 -- name: SetFoodItemActive :exec
 UPDATE food_items SET is_active = $3, updated_at = $4 WHERE id = $1 AND owner_id = $2;
 
 -- name: UpdateFoodItemFull :exec
 UPDATE food_items
-SET name = $2, normalized_name = $3, default_unit = $4, is_active = $5,
-    created_at = $6, updated_at = $7
-WHERE id = $1 AND owner_id = $8;
+SET name = $2, normalized_name = $3, default_unit = $4, calories = $5, is_active = $6,
+    created_at = $7, updated_at = $8
+WHERE id = $1 AND owner_id = $9;
 
 -- name: DeleteUserFoodItems :exec
 DELETE FROM food_items WHERE owner_id = $1;

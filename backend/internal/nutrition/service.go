@@ -19,6 +19,7 @@ const (
 	MaxFoodNameLength = 120
 	MaxNoteLength     = 2000
 	MaxAmount         = 100000
+	MaxCalories       = 10000
 	MaxMealItems      = 100
 )
 
@@ -79,25 +80,47 @@ func ValidateNote(value string) (string, error) {
 	return note, nil
 }
 
+// ValidateCalories accepts nil (unknown calories) or a number from 0 to 10000.
+// Calories are stored per 100 g/ml for g/ml units or per piece for pcs.
+func ValidateCalories(value any) (*float64, error) {
+	if value == nil {
+		return nil, nil
+	}
+	calories, ok := jsonutil.AsFloat(value)
+	if !ok || math.IsNaN(calories) || math.IsInf(calories, 0) || calories < 0 || calories > MaxCalories {
+		return nil, apperr.Tool("INVALID_INPUT", "calories must be between 0 and 10000.")
+	}
+	rounded := math.Round(calories*10) / 10
+	return &rounded, nil
+}
+
+func nullableFloat(value *float64) any {
+	if value == nil {
+		return nil
+	}
+	return *value
+}
+
 func FoodItemValue(row sqlc.FoodItem) map[string]any {
 	return map[string]any{
 		"id": row.ID, "name": row.Name, "normalized_name": row.NormalizedName,
-		"default_unit": row.DefaultUnit, "is_active": row.IsActive,
-		"created_at": row.CreatedAt, "updated_at": row.UpdatedAt,
+		"default_unit": row.DefaultUnit, "calories": nullableFloat(row.Calories),
+		"is_active": row.IsActive, "created_at": row.CreatedAt, "updated_at": row.UpdatedAt,
 	}
 }
 
 func FoodItemSyncValue(row sqlc.FoodItem) map[string]any {
 	return map[string]any{
 		"id": row.ID, "name": row.Name, "normalizedName": row.NormalizedName,
-		"defaultUnit": row.DefaultUnit, "isActive": row.IsActive,
-		"createdAt": row.CreatedAt, "updatedAt": row.UpdatedAt,
+		"defaultUnit": row.DefaultUnit, "calories": nullableFloat(row.Calories),
+		"isActive": row.IsActive, "createdAt": row.CreatedAt, "updatedAt": row.UpdatedAt,
 	}
 }
 
 func FoodItemRef(row sqlc.FoodItem) map[string]any {
 	return map[string]any{
-		"id": row.ID, "name": row.Name, "defaultUnit": row.DefaultUnit, "isActive": row.IsActive,
+		"id": row.ID, "name": row.Name, "defaultUnit": row.DefaultUnit,
+		"calories": nullableFloat(row.Calories), "isActive": row.IsActive,
 	}
 }
 
@@ -167,13 +190,14 @@ func (s *Service) SearchFoodItems(ctx context.Context, userID, query string, inc
 	for _, match := range matches {
 		items = append(items, map[string]any{
 			"id": match.row.ID, "name": match.row.Name, "default_unit": match.row.DefaultUnit,
+			"calories":  nullableFloat(match.row.Calories),
 			"is_active": match.row.IsActive, "created_at": match.row.CreatedAt, "updated_at": match.row.UpdatedAt,
 		})
 	}
 	return items, nil
 }
 
-func (s *Service) CreateFoodItem(ctx context.Context, userID, nameRaw, unitRaw string) (map[string]any, error) {
+func (s *Service) CreateFoodItem(ctx context.Context, userID, nameRaw, unitRaw string, caloriesRaw any) (map[string]any, error) {
 	name, normalized, err := ValidateName(nameRaw)
 	if err != nil {
 		return nil, err
@@ -184,6 +208,10 @@ func (s *Service) CreateFoodItem(ctx context.Context, userID, nameRaw, unitRaw s
 	}
 	if !ValidUnit(unit) {
 		return nil, apperr.Tool("INVALID_INPUT", "default_unit: g | ml | pcs")
+	}
+	calories, err := ValidateCalories(caloriesRaw)
+	if err != nil {
+		return nil, err
 	}
 	if existing, err := s.Store.FindFoodItemByNormalizedName(ctx, sqlc.FindFoodItemByNormalizedNameParams{
 		OwnerID: userID, NormalizedName: normalized,
@@ -200,11 +228,12 @@ func (s *Service) CreateFoodItem(ctx context.Context, userID, nameRaw, unitRaw s
 	now := timeutil.NowMS()
 	row := sqlc.FoodItem{
 		ID: uuid.NewString(), OwnerID: userID, Name: name, NormalizedName: normalized,
-		DefaultUnit: unit, IsActive: true, CreatedAt: now, UpdatedAt: now,
+		DefaultUnit: unit, Calories: calories, IsActive: true, CreatedAt: now, UpdatedAt: now,
 	}
 	if err := s.Store.InsertFoodItem(ctx, sqlc.InsertFoodItemParams{
 		ID: row.ID, OwnerID: row.OwnerID, Name: row.Name, NormalizedName: row.NormalizedName,
-		DefaultUnit: row.DefaultUnit, IsActive: row.IsActive, CreatedAt: row.CreatedAt, UpdatedAt: row.UpdatedAt,
+		DefaultUnit: row.DefaultUnit, Calories: row.Calories, IsActive: row.IsActive,
+		CreatedAt: row.CreatedAt, UpdatedAt: row.UpdatedAt,
 	}); err != nil {
 		return nil, err
 	}
@@ -234,6 +263,14 @@ func (s *Service) UpdateFoodItem(ctx context.Context, userID, itemID string, pat
 			return nil, apperr.Tool("INVALID_INPUT", "default_unit: g | ml | pcs")
 		}
 	}
+	calories := row.Calories
+	if v, ok := patch["calories"]; ok {
+		parsed, err := ValidateCalories(v)
+		if err != nil {
+			return nil, err
+		}
+		calories = parsed
+	}
 	isActive := row.IsActive
 	if v, ok := patch["is_active"]; ok && v != nil {
 		b, okB := v.(bool)
@@ -253,7 +290,7 @@ func (s *Service) UpdateFoodItem(ctx context.Context, userID, itemID string, pat
 	now := timeutil.NowMS()
 	if err := s.Store.UpdateFoodItemFields(ctx, sqlc.UpdateFoodItemFieldsParams{
 		ID: row.ID, Name: name, NormalizedName: normalized, DefaultUnit: unit,
-		UpdatedAt: now, OwnerID: userID,
+		Calories: calories, UpdatedAt: now, OwnerID: userID,
 	}); err != nil {
 		return nil, err
 	}
@@ -373,7 +410,8 @@ func (s *Service) FoodItemSnapshot(ctx context.Context, userID, itemID string) (
 		"kind": "food_item",
 		"foodItem": map[string]any{
 			"id": row.ID, "name": row.Name, "defaultUnit": row.DefaultUnit,
-			"isActive": row.IsActive, "createdAt": row.CreatedAt, "updatedAt": row.UpdatedAt,
+			"calories": nullableFloat(row.Calories), "isActive": row.IsActive,
+			"createdAt": row.CreatedAt, "updatedAt": row.UpdatedAt,
 		},
 	}, nil
 }
@@ -399,6 +437,14 @@ func (s *Service) RestoreFoodItemSnapshot(ctx context.Context, userID string, sn
 	if !ValidUnit(unit) {
 		unit = row.DefaultUnit
 	}
+	calories := row.Calories
+	if raw, present := item["calories"]; present {
+		parsed, err := ValidateCalories(raw)
+		if err != nil {
+			return err
+		}
+		calories = parsed
+	}
 	isActive, ok := item["isActive"].(bool)
 	if !ok {
 		isActive = row.IsActive
@@ -413,7 +459,7 @@ func (s *Service) RestoreFoodItemSnapshot(ctx context.Context, userID string, sn
 	}
 	return s.Store.UpdateFoodItemFull(ctx, sqlc.UpdateFoodItemFullParams{
 		ID: row.ID, Name: name, NormalizedName: NormalizeFoodName(name), DefaultUnit: unit,
-		IsActive: isActive, CreatedAt: createdAt, UpdatedAt: updatedAt, OwnerID: userID,
+		Calories: calories, IsActive: isActive, CreatedAt: createdAt, UpdatedAt: updatedAt, OwnerID: userID,
 	})
 }
 

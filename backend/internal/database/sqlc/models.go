@@ -93,14 +93,15 @@ type ExerciseTarget struct {
 }
 
 type FoodItem struct {
-	ID             string `json:"id"`
-	OwnerID        string `json:"owner_id"`
-	Name           string `json:"name"`
-	NormalizedName string `json:"normalized_name"`
-	DefaultUnit    string `json:"default_unit"`
-	IsActive       bool   `json:"is_active"`
-	CreatedAt      int64  `json:"created_at"`
-	UpdatedAt      int64  `json:"updated_at"`
+	ID             string   `json:"id"`
+	OwnerID        string   `json:"owner_id"`
+	Name           string   `json:"name"`
+	NormalizedName string   `json:"normalized_name"`
+	DefaultUnit    string   `json:"default_unit"`
+	IsActive       bool     `json:"is_active"`
+	CreatedAt      int64    `json:"created_at"`
+	UpdatedAt      int64    `json:"updated_at"`
+	Calories       *float64 `json:"calories"`
 }
 
 type IdempotencyKey struct {

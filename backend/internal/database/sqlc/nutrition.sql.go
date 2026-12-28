@@ -87,7 +87,7 @@ func (q *Queries) DeleteUserMeals(ctx context.Context, userID string) error {
 }
 
 const findFoodItemByNormalizedName = `-- name: FindFoodItemByNormalizedName :one
-SELECT id, owner_id, name, normalized_name, default_unit, is_active, created_at, updated_at FROM food_items WHERE owner_id = $1 AND normalized_name = $2 LIMIT 1
+SELECT id, owner_id, name, normalized_name, default_unit, is_active, created_at, updated_at, calories FROM food_items WHERE owner_id = $1 AND normalized_name = $2 LIMIT 1
 `
 
 type FindFoodItemByNormalizedNameParams struct {
@@ -107,6 +107,7 @@ func (q *Queries) FindFoodItemByNormalizedName(ctx context.Context, arg FindFood
 		&i.IsActive,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Calories,
 	)
 	return i, err
 }
@@ -141,7 +142,7 @@ func (q *Queries) GetActiveMealItemForUser(ctx context.Context, arg GetActiveMea
 }
 
 const getFoodItemByID = `-- name: GetFoodItemByID :one
-SELECT id, owner_id, name, normalized_name, default_unit, is_active, created_at, updated_at FROM food_items WHERE id = $1 LIMIT 1
+SELECT id, owner_id, name, normalized_name, default_unit, is_active, created_at, updated_at, calories FROM food_items WHERE id = $1 LIMIT 1
 `
 
 func (q *Queries) GetFoodItemByID(ctx context.Context, id string) (FoodItem, error) {
@@ -156,12 +157,13 @@ func (q *Queries) GetFoodItemByID(ctx context.Context, id string) (FoodItem, err
 		&i.IsActive,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Calories,
 	)
 	return i, err
 }
 
 const getFoodItemForOwner = `-- name: GetFoodItemForOwner :one
-SELECT id, owner_id, name, normalized_name, default_unit, is_active, created_at, updated_at FROM food_items WHERE id = $1 AND owner_id = $2 LIMIT 1
+SELECT id, owner_id, name, normalized_name, default_unit, is_active, created_at, updated_at, calories FROM food_items WHERE id = $1 AND owner_id = $2 LIMIT 1
 `
 
 type GetFoodItemForOwnerParams struct {
@@ -181,6 +183,7 @@ func (q *Queries) GetFoodItemForOwner(ctx context.Context, arg GetFoodItemForOwn
 		&i.IsActive,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Calories,
 	)
 	return i, err
 }
@@ -317,19 +320,20 @@ func (q *Queries) HardDeleteMealItemsByMealID(ctx context.Context, mealID string
 }
 
 const insertFoodItem = `-- name: InsertFoodItem :exec
-INSERT INTO food_items (id, owner_id, name, normalized_name, default_unit, is_active, created_at, updated_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+INSERT INTO food_items (id, owner_id, name, normalized_name, default_unit, calories, is_active, created_at, updated_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
 `
 
 type InsertFoodItemParams struct {
-	ID             string `json:"id"`
-	OwnerID        string `json:"owner_id"`
-	Name           string `json:"name"`
-	NormalizedName string `json:"normalized_name"`
-	DefaultUnit    string `json:"default_unit"`
-	IsActive       bool   `json:"is_active"`
-	CreatedAt      int64  `json:"created_at"`
-	UpdatedAt      int64  `json:"updated_at"`
+	ID             string   `json:"id"`
+	OwnerID        string   `json:"owner_id"`
+	Name           string   `json:"name"`
+	NormalizedName string   `json:"normalized_name"`
+	DefaultUnit    string   `json:"default_unit"`
+	Calories       *float64 `json:"calories"`
+	IsActive       bool     `json:"is_active"`
+	CreatedAt      int64    `json:"created_at"`
+	UpdatedAt      int64    `json:"updated_at"`
 }
 
 func (q *Queries) InsertFoodItem(ctx context.Context, arg InsertFoodItemParams) error {
@@ -339,6 +343,7 @@ func (q *Queries) InsertFoodItem(ctx context.Context, arg InsertFoodItemParams) 
 		arg.Name,
 		arg.NormalizedName,
 		arg.DefaultUnit,
+		arg.Calories,
 		arg.IsActive,
 		arg.CreatedAt,
 		arg.UpdatedAt,
@@ -505,7 +510,7 @@ func (q *Queries) InsertMealItemIgnoreConflict(ctx context.Context, arg InsertMe
 }
 
 const listAllFoodItemsByOwner = `-- name: ListAllFoodItemsByOwner :many
-SELECT id, owner_id, name, normalized_name, default_unit, is_active, created_at, updated_at FROM food_items WHERE owner_id = $1 ORDER BY is_active DESC, name ASC
+SELECT id, owner_id, name, normalized_name, default_unit, is_active, created_at, updated_at, calories FROM food_items WHERE owner_id = $1 ORDER BY is_active DESC, name ASC
 `
 
 func (q *Queries) ListAllFoodItemsByOwner(ctx context.Context, ownerID string) ([]FoodItem, error) {
@@ -526,6 +531,7 @@ func (q *Queries) ListAllFoodItemsByOwner(ctx context.Context, ownerID string) (
 			&i.IsActive,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.Calories,
 		); err != nil {
 			return nil, err
 		}
@@ -784,17 +790,18 @@ func (q *Queries) SoftDeleteMealItemForUser(ctx context.Context, arg SoftDeleteM
 
 const updateFoodItemFields = `-- name: UpdateFoodItemFields :exec
 UPDATE food_items
-SET name = $2, normalized_name = $3, default_unit = $4, updated_at = $5
-WHERE id = $1 AND owner_id = $6
+SET name = $2, normalized_name = $3, default_unit = $4, calories = $5, updated_at = $6
+WHERE id = $1 AND owner_id = $7
 `
 
 type UpdateFoodItemFieldsParams struct {
-	ID             string `json:"id"`
-	Name           string `json:"name"`
-	NormalizedName string `json:"normalized_name"`
-	DefaultUnit    string `json:"default_unit"`
-	UpdatedAt      int64  `json:"updated_at"`
-	OwnerID        string `json:"owner_id"`
+	ID             string   `json:"id"`
+	Name           string   `json:"name"`
+	NormalizedName string   `json:"normalized_name"`
+	DefaultUnit    string   `json:"default_unit"`
+	Calories       *float64 `json:"calories"`
+	UpdatedAt      int64    `json:"updated_at"`
+	OwnerID        string   `json:"owner_id"`
 }
 
 func (q *Queries) UpdateFoodItemFields(ctx context.Context, arg UpdateFoodItemFieldsParams) error {
@@ -803,6 +810,7 @@ func (q *Queries) UpdateFoodItemFields(ctx context.Context, arg UpdateFoodItemFi
 		arg.Name,
 		arg.NormalizedName,
 		arg.DefaultUnit,
+		arg.Calories,
 		arg.UpdatedAt,
 		arg.OwnerID,
 	)
@@ -811,20 +819,21 @@ func (q *Queries) UpdateFoodItemFields(ctx context.Context, arg UpdateFoodItemFi
 
 const updateFoodItemFull = `-- name: UpdateFoodItemFull :exec
 UPDATE food_items
-SET name = $2, normalized_name = $3, default_unit = $4, is_active = $5,
-    created_at = $6, updated_at = $7
-WHERE id = $1 AND owner_id = $8
+SET name = $2, normalized_name = $3, default_unit = $4, calories = $5, is_active = $6,
+    created_at = $7, updated_at = $8
+WHERE id = $1 AND owner_id = $9
 `
 
 type UpdateFoodItemFullParams struct {
-	ID             string `json:"id"`
-	Name           string `json:"name"`
-	NormalizedName string `json:"normalized_name"`
-	DefaultUnit    string `json:"default_unit"`
-	IsActive       bool   `json:"is_active"`
-	CreatedAt      int64  `json:"created_at"`
-	UpdatedAt      int64  `json:"updated_at"`
-	OwnerID        string `json:"owner_id"`
+	ID             string   `json:"id"`
+	Name           string   `json:"name"`
+	NormalizedName string   `json:"normalized_name"`
+	DefaultUnit    string   `json:"default_unit"`
+	Calories       *float64 `json:"calories"`
+	IsActive       bool     `json:"is_active"`
+	CreatedAt      int64    `json:"created_at"`
+	UpdatedAt      int64    `json:"updated_at"`
+	OwnerID        string   `json:"owner_id"`
 }
 
 func (q *Queries) UpdateFoodItemFull(ctx context.Context, arg UpdateFoodItemFullParams) error {
@@ -833,6 +842,7 @@ func (q *Queries) UpdateFoodItemFull(ctx context.Context, arg UpdateFoodItemFull
 		arg.Name,
 		arg.NormalizedName,
 		arg.DefaultUnit,
+		arg.Calories,
 		arg.IsActive,
 		arg.CreatedAt,
 		arg.UpdatedAt,

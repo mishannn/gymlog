@@ -33,14 +33,14 @@ func TestFoodItemsMealsMCPAndUndo(t *testing.T) {
 	}
 
 	curd := tool(t, token, "create_food_item", map[string]any{
-		"request_id": "food-curd-1", "name": "Творог", "default_unit": "g",
+		"request_id": "food-curd-1", "name": "Творог", "default_unit": "g", "calories": 121,
 	})
-	if curd["ok"] != true || curd["duplicate"] != false {
+	if curd["ok"] != true || curd["duplicate"] != false || mapAt(curd, "food_item", "calories") != float64(121) {
 		t.Fatalf("create curd: %v", curd)
 	}
 	curdID := asString(mapAt(curd, "food_item", "id"))
 	replay := tool(t, token, "create_food_item", map[string]any{
-		"request_id": "food-curd-1", "name": "Творог", "default_unit": "g",
+		"request_id": "food-curd-1", "name": "Творог", "default_unit": "g", "calories": 121,
 	})
 	if replay["duplicate"] != true || asString(mapAt(replay, "food_item", "id")) != curdID {
 		t.Fatalf("create replay: %v", replay)
@@ -52,13 +52,19 @@ func TestFoodItemsMealsMCPAndUndo(t *testing.T) {
 		t.Fatalf("duplicate name: %v", duplicate)
 	}
 	egg := tool(t, token, "create_food_item", map[string]any{
-		"request_id": "food-egg-1", "name": "Яйцо", "default_unit": "pcs",
+		"request_id": "food-egg-1", "name": "Яйцо", "default_unit": "pcs", "calories": 70,
 	})
 	eggID := asString(mapAt(egg, "food_item", "id"))
 	milk := tool(t, token, "create_food_item", map[string]any{
-		"request_id": "food-milk-1", "name": "Молоко", "default_unit": "ml",
+		"request_id": "food-milk-1", "name": "Молоко", "default_unit": "ml", "calories": 60,
 	})
 	milkID := asString(mapAt(milk, "food_item", "id"))
+	badCalories := tool(t, token, "create_food_item", map[string]any{
+		"request_id": "food-bad-cal-1", "name": "Ошибка", "default_unit": "g", "calories": -1,
+	})
+	if badCalories["ok"] != false || asString(mapAt(badCalories, "error", "code")) != "INVALID_INPUT" {
+		t.Fatalf("invalid calories accepted: %v", badCalories)
+	}
 
 	search := tool(t, token, "search_food_items", map[string]any{"query": "твор"})
 	if search["ok"] != true || len(search["items"].([]any)) != 1 {
@@ -77,6 +83,9 @@ func TestFoodItemsMealsMCPAndUndo(t *testing.T) {
 		t.Fatalf("log meal: %v", meal)
 	}
 	mealID := asString(mapAt(meal, "meal", "meal", "id"))
+	if mapAt(meal, "meal", "calories") != float64(321.5) || mapAt(meal, "meal", "calories_complete") != true {
+		t.Fatalf("meal calories: %v", meal)
+	}
 	items := mapAt(meal, "meal", "items").([]any)
 	if len(items) != 2 {
 		t.Fatalf("meal items: %v", meal)
@@ -86,7 +95,7 @@ func TestFoodItemsMealsMCPAndUndo(t *testing.T) {
 		it := raw.(map[string]any)
 		if asString(mapAt(it, "foodItem", "id")) == curdID {
 			curdItemID = asString(it["id"])
-			if it["amount"] != float64(150) || it["unit"] != "g" {
+			if it["amount"] != float64(150) || it["unit"] != "g" || it["calories"] != float64(181.5) {
 				t.Fatalf("curd item: %v", it)
 			}
 		}
@@ -123,6 +132,9 @@ func TestFoodItemsMealsMCPAndUndo(t *testing.T) {
 	if len(updatedItems) != 2 {
 		t.Fatalf("updated items: %v", updatedItems)
 	}
+	if mapAt(updated, "meal", "calories") != float64(392) {
+		t.Fatalf("updated meal calories: %v", updated)
+	}
 	kept := false
 	for _, raw := range updatedItems {
 		it := raw.(map[string]any)
@@ -134,16 +146,33 @@ func TestFoodItemsMealsMCPAndUndo(t *testing.T) {
 		t.Fatalf("existing item id was not preserved: %v", updatedItems)
 	}
 
-	// Rename changes history, archived items are refused for new meals.
+	// Rename and calories change update history, archived items are refused for new meals.
 	renamed := tool(t, token, "update_food_item", map[string]any{
-		"request_id": "food-rename-1", "food_item_id": curdID, "name": "Творог 5%",
+		"request_id": "food-rename-1", "food_item_id": curdID, "name": "Творог 5%", "calories": 130,
 	})
-	if renamed["ok"] != true {
+	if renamed["ok"] != true || mapAt(renamed, "food_item", "calories") != float64(130) {
 		t.Fatalf("rename food: %v", renamed)
 	}
 	got := tool(t, token, "get_meal", map[string]any{"meal_id": mealID})
-	if !strings.Contains(fmt.Sprint(got["meal"]), "Творог 5%") {
+	if !strings.Contains(fmt.Sprint(got["meal"]), "Творог 5%") || mapAt(got, "meal", "calories") != float64(410) {
 		t.Fatalf("renamed food not reflected: %v", got)
+	}
+	searched := tool(t, token, "search_food_items", map[string]any{"query": "творог"})
+	searchItems := searched["items"].([]any)
+	if len(searchItems) != 1 || mapAt(searchItems[0].(map[string]any), "calories") != float64(130) {
+		t.Fatalf("search calories: %v", searched)
+	}
+	cleared := tool(t, token, "update_food_item", map[string]any{
+		"request_id": "food-clear-cal-1", "food_item_id": curdID, "calories": nil,
+	})
+	if cleared["ok"] != true || mapAt(cleared, "food_item", "calories") != nil {
+		t.Fatalf("clear calories: %v", cleared)
+	}
+	restoredCal := tool(t, token, "update_food_item", map[string]any{
+		"request_id": "food-restore-cal-1", "food_item_id": curdID, "calories": 130,
+	})
+	if restoredCal["ok"] != true {
+		t.Fatalf("restore calories: %v", restoredCal)
 	}
 	preview := tool(t, token, "delete_food_item", map[string]any{
 		"request_id": "food-delete-preview", "food_item_id": milkID,
@@ -265,7 +294,7 @@ func TestNutritionSyncAndOwnership(t *testing.T) {
 	status, state := push(apiToken, map[string]any{
 		"workouts": []any{},
 		"foodItems": []any{
-			map[string]any{"id": foodID, "name": "Гречка", "defaultUnit": "g", "isActive": true, "createdAt": 100, "updatedAt": 100},
+			map[string]any{"id": foodID, "name": "Гречка", "defaultUnit": "g", "calories": 343, "isActive": true, "createdAt": 100, "updatedAt": 100},
 		},
 		"meals": []any{map[string]any{
 			"meal":  map[string]any{"id": mealID, "date": "2026-12-03", "time": "13:00", "mealType": "lunch", "note": "sync", "createdAt": 100, "updatedAt": 100},
@@ -279,6 +308,16 @@ func TestNutritionSyncAndOwnership(t *testing.T) {
 	meals, _ := state["meals"].([]any)
 	if len(foods) != 1 || len(meals) != 1 {
 		t.Fatalf("nutrition sync state: %v", state)
+	}
+	if mapAt(foods[0].(map[string]any), "calories") != float64(343) {
+		t.Fatalf("synced food calories: %v", foods[0])
+	}
+	syncedBundle := meals[0].(map[string]any)
+	syncedItems := syncedBundle["items"].([]any)
+	if mapAt(syncedBundle, "calories") != float64(617.4) ||
+		len(syncedItems) != 1 ||
+		mapAt(syncedItems[0].(map[string]any), "calories") != float64(617.4) {
+		t.Fatalf("synced meal calories: %v", syncedBundle)
 	}
 
 	// Same normalized name from another device is remapped to the canonical item.

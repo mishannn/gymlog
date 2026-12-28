@@ -11,7 +11,7 @@ The Gymlog backend written in Go. It provides:
 - the `/mcp` Streamable HTTP server with the same 28 tools, idempotency,
   audit trail, confirm tokens and undo;
 - the seeded exercise catalog, search, aliases, facets and Russian labels;
-- a personal food catalog, meals and meal items with amounts and units (`g`, `ml`, `pcs`);
+- a personal food catalog with optional calories, meals and meal items with amounts and units (`g`, `ml`, `pcs`);
 - durable rate limits, CSRF, security headers, audit logging and complete
   account deletion.
 
@@ -211,7 +211,11 @@ keep exact matching.
   before a frontend that syncs nutrition. Meal and meal-item deletion uses
   `deleted_at` tombstones; food catalog deletion is an `is_active=false` archive.
   Food names are unique per owner after normalization; sync merges duplicate
-  names from different devices and remaps meal item references.
+  names from different devices and remaps meal item references. Food calories
+  are nullable and additive: `g`/`ml` store kcal per 100 g/ml, `pcs` stores kcal
+  per piece. Older clients that omit `calories` keep the existing value; an
+  explicit `null` clears it. Meal responses include computed item `calories`
+  and bundle-level `calories` / `calories_complete`.
 - MCP: `POST /mcp` with a token whose audience is `<BETTER_AUTH_URL>/mcp`.
   Scopes: `gymlog:read`, `gymlog:write`, optionally `offline_access`.
 - Discovery:
@@ -225,11 +229,14 @@ keep exact matching.
   and food catalog changes.
 - Nutrition MCP tools: `search_food_items`, `list_meals`, `get_meal` (read) and
   `create_food_item`, `update_food_item`, `delete_food_item`, `log_meal`,
-  `update_meal`, `delete_meal` (write). `log_meal` resolves `food_item` by id
-  or name, defaults `unit` from the catalog, and refuses unknown, ambiguous or
-  archived items instead of creating them silently. `update_meal` with `items`
-  replaces the complete list while preserving existing item ids for the same
-  food; omitted items are soft-deleted.
+  `update_meal`, `delete_meal` (write). Food tools accept optional `calories`
+  (per 100 g/ml for `g`/`ml`, per piece for `pcs`), and meal responses include
+  computed item calories and totals with `calories_complete`. `log_meal`
+  resolves `food_item` by id or name, defaults `unit` from the catalog, and
+  refuses unknown, ambiguous or archived items instead of creating them
+  silently. `update_meal` with `items` replaces the complete list while
+  preserving existing item ids for the same food; omitted items are
+  soft-deleted.
 
 The SPA reads `/api/sync` and the OAuth endpoints; set its `VITE_API_URL` (or
 the server address in Settings) to the API URL.
@@ -246,7 +253,7 @@ The suite covers discovery/CORS/hardening, bootstrap and admin CSRF, approval
 registration, sign-in and `next`, full PKCE authorization with consent, audience
 separation, refresh replay and revocation, sync unions and tombstones,
 foreign-ID rejection, custom exercises, MCP vocabulary/read/write/idempotency/
-confirm/undo, nutrition MCP tools, meal/food sync tombstones and name remapping,
+confirm/undo, nutrition MCP tools and calories, meal/food sync tombstones and name remapping,
 account password change and OAuth revocation, account deletion cleanup, admin
 soft-delete and restore, ban/unban, permanent deletion and rate limits.
 

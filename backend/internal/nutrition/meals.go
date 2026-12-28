@@ -2,6 +2,7 @@ package nutrition
 
 import (
 	"context"
+	"math"
 	"sort"
 	"strings"
 
@@ -37,16 +38,33 @@ func mealValue(row sqlc.Meal) map[string]any {
 	}
 }
 
+// MealItemCalories computes calories for a meal item. Food calories are per
+// 100 g/ml for g/ml units and per piece for pcs; an item in another unit has
+// unknown calories because there is no density/conversion data.
+func MealItemCalories(food sqlc.FoodItem, item sqlc.MealItem) *float64 {
+	if food.Calories == nil || food.DefaultUnit != item.Unit {
+		return nil
+	}
+	factor := item.Amount
+	if item.Unit != "pcs" {
+		factor /= 100
+	}
+	calories := math.Round(*food.Calories*factor*10) / 10
+	return &calories
+}
+
 func mealItemValue(item sqlc.MealItem, food sqlc.FoodItem) map[string]any {
 	ref := FoodItemRef(food)
 	if food.ID == "" {
 		ref = map[string]any{
-			"id": item.FoodItemID, "name": item.FoodItemID, "defaultUnit": item.Unit, "isActive": false,
+			"id": item.FoodItemID, "name": item.FoodItemID, "defaultUnit": item.Unit,
+			"calories": nil, "isActive": false,
 		}
 	}
 	return map[string]any{
 		"id": item.ID, "mealId": item.MealID, "foodItemId": item.FoodItemID,
 		"foodItem": ref, "position": item.Position, "amount": item.Amount, "unit": item.Unit,
+		"calories":  nullableFloat(MealItemCalories(food, item)),
 		"createdAt": item.CreatedAt, "updatedAt": item.UpdatedAt, "deletedAt": nullableInt64(item.DeletedAt),
 	}
 }
@@ -112,11 +130,28 @@ func (s *Service) AssembleMealBundles(ctx context.Context, userID string, meals 
 			return items[i].CreatedAt < items[j].CreatedAt
 		})
 		outItems := make([]map[string]any, 0, len(items))
+		activeItems := 0
+		knownCalories := 0
+		totalCalories := 0.0
 		for _, item := range items {
-			outItems = append(outItems, mealItemValue(item, foods[item.FoodItemID]))
+			food := foods[item.FoodItemID]
+			outItems = append(outItems, mealItemValue(item, food))
+			if item.DeletedAt != nil {
+				continue
+			}
+			activeItems++
+			if calories := MealItemCalories(food, item); calories != nil {
+				knownCalories++
+				totalCalories += *calories
+			}
+		}
+		var calories any
+		if knownCalories > 0 {
+			calories = math.Round(totalCalories*10) / 10
 		}
 		bundles = append(bundles, map[string]any{
 			"meal": mealValue(meal), "items": outItems,
+			"calories": calories, "calories_complete": activeItems > 0 && knownCalories == activeItems,
 		})
 	}
 	return bundles, nil
@@ -188,12 +223,13 @@ func (s *Service) ListMeals(ctx context.Context, userID string, input map[string
 			food := jsonutil.AsMap(item["foodItem"])
 			preview = append(preview, map[string]any{
 				"id": item["id"], "food_item_id": item["foodItemId"], "name": food["name"],
-				"amount": item["amount"], "unit": item["unit"],
+				"amount": item["amount"], "unit": item["unit"], "calories": item["calories"],
 			})
 		}
 		items = append(items, map[string]any{
 			"id": meal["id"], "date": meal["date"], "time": meal["time"],
 			"meal_type": meal["mealType"], "note": meal["note"],
+			"calories": bundle["calories"], "calories_complete": bundle["calories_complete"],
 			"item_count": len(preview), "items": preview,
 		})
 	}
