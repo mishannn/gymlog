@@ -13,7 +13,7 @@ export function CatalogPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const tab: CatalogTab = searchParams.get('tab') === 'food' ? 'food' : 'exercises';
   const exercises = useAllExercises();
-  const foodItems = useFoodItems(true);
+  const foodItems = useFoodItems();
 
   const selectTab = (next: CatalogTab) => {
     const params = new URLSearchParams();
@@ -25,10 +25,7 @@ export function CatalogPage() {
   if (tab === 'exercises' && exercises) {
     kicker = t('common.exercises', { count: exercises.length });
   } else if (tab === 'food' && foodItems) {
-    kicker = t('foods.counts', {
-      active: foodItems.filter((item) => item.isActive).length,
-      archived: foodItems.filter((item) => !item.isActive).length,
-    });
+    kicker = t('common.items', { count: foodItems.length });
   }
 
   return (

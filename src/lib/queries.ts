@@ -272,14 +272,14 @@ export type JournalSummary =
   | { kind: 'workout'; workout: WorkoutSummary }
   | { kind: 'meal'; meal: MealSummary };
 
-export function useFoodItems(includeArchived = false) {
+export function useFoodItems() {
   const { locale } = useI18n();
   return useLiveQuery(async () => {
     const items = await db.foodItems.toArray();
     return items
-      .filter((item) => includeArchived || item.isActive)
+      .filter((item) => item.isActive)
       .sort((a, b) => a.name.localeCompare(b.name, locale === 'ru' ? 'ru' : 'en'));
-  }, [includeArchived, locale]);
+  }, [locale]);
 }
 
 export function useFoodUsageCounts() {

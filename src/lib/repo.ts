@@ -220,7 +220,7 @@ export class FoodItemConflictError extends Error {
   existing: FoodItem;
 
   constructor(existing: FoodItem) {
-    super(existing.isActive ? 'FOOD_ITEM_EXISTS' : 'FOOD_ITEM_ARCHIVED');
+    super('FOOD_ITEM_EXISTS');
     this.name = 'FoodItemConflictError';
     this.existing = existing;
   }
@@ -258,8 +258,19 @@ function validateAmount(amount: number) {
 export async function createFoodItem(input: FoodItemInput) {
   const prepared = validateFoodItemInput(input);
   const existing = await db.foodItems.where('normalizedName').equals(prepared.normalizedName).first();
-  if (existing) throw new FoodItemConflictError(existing);
+  if (existing?.isActive) throw new FoodItemConflictError(existing);
   const now = Date.now();
+  if (existing) {
+    // Reuse the deleted row so historical meals keep resolving this id.
+    const item: FoodItem = {
+      ...existing,
+      ...prepared,
+      isActive: true,
+      updatedAt: now,
+    };
+    await db.foodItems.put(item);
+    return item;
+  }
   const item: FoodItem = {
     id: crypto.randomUUID(),
     ...prepared,
@@ -273,7 +284,7 @@ export async function createFoodItem(input: FoodItemInput) {
 
 export async function updateFoodItem(id: string, input: FoodItemInput) {
   const current = await db.foodItems.get(id);
-  if (!current) throw new Error('FOOD_ITEM_NOT_FOUND');
+  if (!current || !current.isActive) throw new Error('FOOD_ITEM_NOT_FOUND');
   const prepared = validateFoodItemInput(input);
   const existing = await db.foodItems.where('normalizedName').equals(prepared.normalizedName).first();
   if (existing && existing.id !== id) throw new FoodItemConflictError(existing);
@@ -286,24 +297,13 @@ export async function updateFoodItem(id: string, input: FoodItemInput) {
   return next;
 }
 
-export async function setFoodItemActive(id: string, isActive: boolean) {
+export async function deleteFoodItem(id: string) {
   const current = await db.foodItems.get(id);
   if (!current) return null;
-  if (current.isActive === isActive) return current;
-  if (isActive) {
-    const existing = await db.foodItems
-      .where('normalizedName')
-      .equals(current.normalizedName)
-      .first();
-    if (existing && existing.id !== id) throw new FoodItemConflictError(existing);
-  }
-  const next = { ...current, isActive, updatedAt: Date.now() };
+  if (!current.isActive) return current;
+  const next: FoodItem = { ...current, isActive: false, updatedAt: Date.now() };
   await db.foodItems.put(next);
   return next;
-}
-
-export async function deleteFoodItem(id: string) {
-  return setFoodItemActive(id, false);
 }
 
 function validateMealFields(input: { time?: string; mealType: MealType; note?: string }) {

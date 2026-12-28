@@ -1,18 +1,18 @@
 import { useMemo, useState, type FormEvent } from 'react';
-import { Eye, EyeOff, Pencil, Plus, Search, Utensils } from 'lucide-react';
+import { Pencil, Plus, Search, Trash2, Utensils } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { ResponsiveSheet } from '@/components/ui/responsive-sheet';
 import { Input } from '@/components/ui/input';
-import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { FoodCaloriesField } from './FoodCaloriesField';
 import { FoodUnitSelect } from './FoodUnitSelect';
 import { useFoodItems, useFoodUsageCounts } from '../lib/queries';
 import {
   createFoodItem,
+  deleteFoodItem,
   FoodItemConflictError,
-  setFoodItemActive,
   updateFoodItem,
 } from '../lib/repo';
 import {
@@ -23,28 +23,25 @@ import {
   MAX_FOOD_NAME_LENGTH,
 } from '../lib/nutrition';
 import type { FoodItem, FoodUnit } from '../lib/types';
-import { cn } from '../lib/utils';
 import { useI18n } from '../lib/i18n';
 import { PageLoading } from '@/components/ui/PageState';
 
 export function FoodCatalogView() {
   const { t } = useI18n();
-  const items = useFoodItems(true);
+  const items = useFoodItems();
   const usage = useFoodUsageCounts();
   const [query, setQuery] = useState('');
-  const [tab, setTab] = useState<'active' | 'archived'>('active');
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState<FoodItem | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<FoodItem | null>(null);
 
   const normalizedQuery = normalizeFoodName(query);
 
   const filtered = useMemo(() => {
-    return (items ?? []).filter((item) => {
-      if (tab === 'active' ? !item.isActive : item.isActive) return false;
-      if (normalizedQuery && !item.normalizedName.includes(normalizedQuery)) return false;
-      return true;
-    });
-  }, [items, tab, normalizedQuery]);
+    return (items ?? []).filter(
+      (item) => !normalizedQuery || item.normalizedName.includes(normalizedQuery),
+    );
+  }, [items, normalizedQuery]);
 
   const openCreate = () => {
     setEditing(null);
@@ -56,13 +53,15 @@ export function FoodCatalogView() {
     setFormOpen(true);
   };
 
-  const toggleActive = async (item: FoodItem) => {
+  const handleDelete = async () => {
+    if (!deleteTarget) return;
+    const target = deleteTarget;
+    setDeleteTarget(null);
     try {
-      await setFoodItemActive(item.id, !item.isActive);
-      toast.success(item.isActive ? t('foods.archivedToast') : t('foods.restoredToast'));
-    } catch (reason) {
-      if (reason instanceof FoodItemConflictError) toast.error(t('foods.nameExists'));
-      else toast.error(t('foods.saveError'));
+      await deleteFoodItem(target.id);
+      toast.success(t('foods.deletedToast'));
+    } catch {
+      toast.error(t('foods.saveError'));
     }
   };
 
@@ -89,23 +88,10 @@ export function FoodCatalogView() {
         </Button>
       </div>
 
-      <SegmentedControl
-        value={tab}
-        onChange={setTab}
-        ariaLabel={t('foods.title')}
-        options={[
-          { value: 'active', label: t('foods.tabActive') },
-          { value: 'archived', label: t('foods.tabArchived') },
-        ]}
-      />
-
       {filtered.length ? (
         <div className="divide-y divide-line/60">
           {filtered.map((item) => (
-            <div
-              key={item.id}
-              className={cn('flex items-center gap-2', !item.isActive && 'opacity-60')}
-            >
+            <div key={item.id} className="flex items-center gap-2">
               <button
                 type="button"
                 onClick={() => openEdit(item)}
@@ -134,15 +120,11 @@ export function FoodCatalogView() {
                 </button>
                 <button
                   type="button"
-                  onClick={() => void toggleActive(item)}
-                  aria-label={
-                    item.isActive
-                      ? t('foods.archiveAria', { name: item.name })
-                      : t('foods.restoreAria', { name: item.name })
-                  }
-                  className="grid h-8 w-8 place-items-center rounded-lg text-quiet transition-colors hover:bg-ink/5 hover:text-ink"
+                  onClick={() => setDeleteTarget(item)}
+                  aria-label={t('foods.deleteAria', { name: item.name })}
+                  className="grid h-8 w-8 place-items-center rounded-lg text-quiet transition-colors hover:bg-danger/10 hover:text-danger"
                 >
-                  {item.isActive ? <EyeOff size={15} /> : <Eye size={15} />}
+                  <Trash2 size={14} />
                 </button>
               </div>
             </div>
@@ -150,7 +132,7 @@ export function FoodCatalogView() {
         </div>
       ) : normalizedQuery ? (
         <p className="px-2 py-12 text-center text-sm text-quiet">{t('foods.nothingFound')}</p>
-      ) : tab === 'active' ? (
+      ) : (
         <EmptyState
           icon={Utensils}
           title={t('foods.emptyActive')}
@@ -161,8 +143,6 @@ export function FoodCatalogView() {
             </Button>
           }
         />
-      ) : (
-        <p className="px-2 py-12 text-center text-sm text-quiet">{t('foods.emptyArchived')}</p>
       )}
 
       <ResponsiveSheet
@@ -179,6 +159,20 @@ export function FoodCatalogView() {
           }}
         />
       </ResponsiveSheet>
+
+      <ConfirmDialog
+        open={Boolean(deleteTarget)}
+        onClose={() => setDeleteTarget(null)}
+        title={t('foods.deleteTitle')}
+        description={
+          deleteTarget
+            ? t('foods.deleteDescription', { name: deleteTarget.name })
+            : undefined
+        }
+        confirmLabel={t('common.delete')}
+        confirmVariant="danger"
+        onConfirm={handleDelete}
+      />
     </div>
   );
 }
@@ -216,16 +210,7 @@ function FoodForm({
         await updateFoodItem(initial.id, input);
         onSaved(t('foods.savedEdit'));
       } else {
-        try {
-          await createFoodItem(input);
-        } catch (reason) {
-          if (reason instanceof FoodItemConflictError && !reason.existing.isActive) {
-            await updateFoodItem(reason.existing.id, input);
-            await setFoodItemActive(reason.existing.id, true);
-          } else {
-            throw reason;
-          }
-        }
+        await createFoodItem(input);
         onSaved(t('foods.savedNew'));
       }
     } catch (reason) {
@@ -259,11 +244,6 @@ function FoodForm({
         </p>
       </div>
       <FoodCaloriesField unit={unit} value={calories} onChange={setCalories} showHint />
-      {initial && initial.isActive ? (
-        <p className="rounded-xl border border-line bg-panel-2 px-3 py-2 text-[11px] leading-relaxed text-quiet">
-          {t('foods.archiveHint')}
-        </p>
-      ) : null}
       {error ? <p className="text-xs font-medium text-danger">{error}</p> : null}
       <Button type="submit" size="lg" className="w-full" disabled={saving}>
         {t('common.save')}

@@ -54,7 +54,7 @@ export function SettingsPage() {
   const { t, locale } = useI18n();
   const exercises = useAllExercisesIncludingHidden();
   const workoutCount = useWorkoutCount();
-  const foodItems = useFoodItems(true);
+  const foodItems = useFoodItems();
   const mealCount = useMealCount();
   const sync = useSyncStatus();
   const [demoOpen, setDemoOpen] = useState(false);
@@ -71,7 +71,7 @@ export function SettingsPage() {
 
   const tag = locale === 'ru' ? 'ru-RU' : 'en-US';
   const totalCount = exercises?.length ?? 0;
-  const foodCount = foodItems?.filter((item) => item.isActive).length ?? 0;
+  const foodCount = foodItems?.length ?? 0;
   const signedIn = sync.status !== 'signed-out';
   const syncing = sync.status === 'syncing';
 

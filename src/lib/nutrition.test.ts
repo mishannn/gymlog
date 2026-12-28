@@ -5,10 +5,10 @@ import {
   createFoodItem,
   createFoodItemAndAddToMeal,
   createMeal,
+  deleteFoodItem,
   deleteMeal,
   deleteMealItem,
   FoodItemConflictError,
-  setFoodItemActive,
   updateFoodItem,
   updateMealFields,
   updateMealItem,
@@ -49,10 +49,19 @@ describe('nutrition local data', () => {
     const cleared = await updateFoodItem(curd.id, { name: 'Творог 5%', defaultUnit: 'ml' });
     expect(cleared.calories).toBeUndefined();
 
-    const archived = await setFoodItemActive(curd.id, false);
-    expect(archived?.isActive).toBe(false);
-    const restored = await setFoodItemActive(curd.id, true);
-    expect(restored?.isActive).toBe(true);
+    const deleted = await deleteFoodItem(curd.id);
+    expect(deleted?.isActive).toBe(false);
+    await expect(
+      updateFoodItem(curd.id, { name: 'Творог 5%', defaultUnit: 'ml' }),
+    ).rejects.toThrow('FOOD_ITEM_NOT_FOUND');
+    const recreated = await createFoodItem({
+      name: 'Творог 5%',
+      defaultUnit: 'g',
+      calories: 100,
+    });
+    expect(recreated.id).toBe(curd.id);
+    expect(recreated.isActive).toBe(true);
+    expect(recreated.calories).toBe(100);
   });
 
   it('creates a food item and meal item atomically, then edits the amount', async () => {
@@ -112,7 +121,7 @@ describe('nutrition local data', () => {
     expect(await db.foodItems.get(first.foodItem.id)).toBeDefined();
   });
 
-  it('keeps archived foods in history and exports meal CSV', async () => {
+  it('keeps deleted foods in history and exports meal CSV', async () => {
     const meal = await createMeal({ date: '2026-12-28', mealType: 'dinner', note: 'Ужин' });
     const added = await createFoodItemAndAddToMeal(meal.id, {
       name: 'Молоко',
@@ -120,7 +129,7 @@ describe('nutrition local data', () => {
       calories: 60,
       amount: 250,
     });
-    await setFoodItemActive(added.foodItem.id, false);
+    await deleteFoodItem(added.foodItem.id);
 
     const food = await db.foodItems.get(added.foodItem.id);
     expect(food?.isActive).toBe(false);
