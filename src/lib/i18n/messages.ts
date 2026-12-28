@@ -103,8 +103,6 @@ export const en = {
   'language.native.ru': 'Русский',
 
   'settings.title': 'Settings',
-  'settings.exercises': 'Exercises',
-  'settings.catalogCount': '{count} in the catalog · custom: {custom}',
   'settings.manage': 'Manage',
   'settings.accountTitle': 'Account & security',
   'settings.accountDescription':
@@ -197,6 +195,7 @@ export const en = {
   'home.workouts': 'Workouts',
   'home.sets': 'Sets',
   'home.volume': 'Volume',
+  'home.caloriesToday': 'Calories today',
   'home.recent': 'Recent entries',
   'home.allHistory': 'All history',
   'home.empty': 'No entries yet',
@@ -204,7 +203,7 @@ export const en = {
   'history.count': '{count} workouts',
   'history.emptyCount': 'Nothing yet',
   'history.title': 'History',
-  'history.new': 'New',
+  'history.new': 'Workout',
   'history.emptyTitle': 'Nothing here yet',
   'history.create': 'Create workout',
 
@@ -245,6 +244,8 @@ export const en = {
   'workout.volumeLabel': 'volume',
 
   'catalog.title': 'Catalog',
+  'catalog.tabExercises': 'Exercises',
+  'catalog.tabFood': 'Food',
   'catalog.pickExercise': 'Choose exercise',
   'catalog.recent': 'Recent',
   'catalog.allExercises': 'All exercises',
@@ -277,7 +278,7 @@ export const en = {
   'exercise.attribution':
     'Exercise from the open exercises-dataset (data — MIT). Media: © Gym visual.',
 
-  'manage.toSettings': 'Settings',
+  'manage.toCatalog': 'Catalog',
   'manage.counts': 'Custom: {custom} · From dataset: {dataset}',
   'manage.title': 'Exercises',
   'manage.custom': 'Custom',
@@ -832,6 +833,14 @@ export const en = {
   'nutrition.type.dinner': 'Dinner',
   'nutrition.type.snack': 'Snack',
   'nutrition.quantity': '{amount} {unit}',
+  'nutrition.calories': 'Calories',
+  'nutrition.caloriesValue': '{value} kcal',
+  'nutrition.caloriesApprox': '≈ {value} kcal',
+  'nutrition.caloriesUnknown': 'Calories not specified',
+  'nutrition.kcalPer100': 'kcal / 100 {unit}',
+  'nutrition.kcalPerPiece': 'kcal / pc',
+  'nutrition.kcalPer100Long': 'kcal per 100 {unit}',
+  'nutrition.kcalPerPieceLong': 'kcal per piece',
 
   'home.newEntry': 'New entry',
   'home.workoutAction': 'Workout',
@@ -856,6 +865,8 @@ export const en = {
   'meal.removeTime': 'Remove time',
   'meal.invalidTime': 'Enter a valid time (HH:mm).',
   'meal.items': 'Items',
+  'meal.itemsLabel': { one: 'item', other: 'items' },
+  'meal.caloriesLabel': 'calories',
   'meal.catalog': 'Food catalog',
   'meal.addItem': 'Add item',
   'meal.addFirstItem': 'Add your first item',
@@ -892,7 +903,6 @@ export const en = {
   'picker.nameRequired': 'Enter a food name.',
 
   'foods.title': 'Food catalog',
-  'foods.toSettings': 'Settings',
   'foods.new': 'New item',
   'foods.counts': '{active} active · {archived} archived',
   'foods.searchPlaceholder': 'Search food…',
@@ -908,6 +918,9 @@ export const en = {
   'foods.defaultUnit': 'Default unit',
   'foods.defaultUnitHint':
     'Used for new meal entries. Changing it does not change entries already logged.',
+  'foods.caloriesPlaceholder': 'Optional',
+  'foods.caloriesHint': 'For g/ml — per 100 g/ml, for pcs — per piece. Used for meal calories.',
+  'foods.caloriesInvalid': 'Enter calories between 0 and 10000.',
   'foods.archiveHint':
     'Archiving hides the item from new entries but keeps it in meal history. It can be restored at any time.',
   'foods.uses': { one: '{count} use', other: '{count} uses' },
@@ -922,8 +935,9 @@ export const en = {
   'foods.archiveAria': 'Archive {name}',
   'foods.restoreAria': 'Restore {name}',
 
-  'settings.foods': 'Food catalog',
-  'settings.foodsCount': '{count} active items · meals: {meals}',
+  'settings.catalog': 'Catalog',
+  'settings.catalogSummary':
+    '{exercises} exercises · {foods} active food items · {meals} meals',
   'settings.downloadMealsCsv': 'Download meal CSV',
   'settings.exportMealsEmpty': 'No meals to export yet.',
   'settings.exportedMeals': { one: 'Exported {count} meal', other: 'Exported {count} meals' },
@@ -933,6 +947,7 @@ export const en = {
   'transfer.foodItem': 'Food item',
   'transfer.amount': 'Amount',
   'transfer.unit': 'Unit',
+  'transfer.calories': 'Calories (kcal)',
   'transfer.mealItemId': 'Meal item ID',
   'transfer.mealId': 'Meal ID',
   'transfer.foodItemId': 'Food item ID',
@@ -1040,8 +1055,6 @@ const ru: Record<MessageKey, Message> = {
   'language.native.ru': 'Русский',
 
   'settings.title': 'Настройки',
-  'settings.exercises': 'Упражнения',
-  'settings.catalogCount': '{count} в каталоге · своих: {custom}',
   'settings.manage': 'Управление',
   'settings.accountTitle': 'Аккаунт и безопасность',
   'settings.accountDescription':
@@ -1141,7 +1154,6 @@ const ru: Record<MessageKey, Message> = {
   'history.count': '{count} тренировок',
   'history.emptyCount': 'Пока пусто',
   'history.title': 'История',
-  'history.new': 'Новая',
   'history.emptyTitle': 'Записей пока нет',
   'history.create': 'Создать тренировку',
 
@@ -1182,6 +1194,8 @@ const ru: Record<MessageKey, Message> = {
   'workout.volumeLabel': 'объём',
 
   'catalog.title': 'Каталог',
+  'catalog.tabExercises': 'Упражнения',
+  'catalog.tabFood': 'Еда',
   'catalog.pickExercise': 'Выбери упражнение',
   'catalog.recent': 'Недавние',
   'catalog.allExercises': 'Все упражнения',
@@ -1214,7 +1228,7 @@ const ru: Record<MessageKey, Message> = {
   'exercise.attribution':
     'Упражнение из открытого exercises-dataset (данные — MIT). Медиа: © Gym visual.',
 
-  'manage.toSettings': 'Настройки',
+  'manage.toCatalog': 'Каталог',
   'manage.counts': 'Своих: {custom} · Из датасета: {dataset}',
   'manage.title': 'Упражнения',
   'manage.custom': 'Своё',
@@ -1782,10 +1796,19 @@ const ru: Record<MessageKey, Message> = {
   'nutrition.type.dinner': 'Ужин',
   'nutrition.type.snack': 'Перекус',
   'nutrition.quantity': '{amount} {unit}',
+  'nutrition.calories': 'Калорийность',
+  'nutrition.caloriesValue': '{value} ккал',
+  'nutrition.caloriesApprox': '≈ {value} ккал',
+  'nutrition.caloriesUnknown': 'Калорийность не указана',
+  'nutrition.kcalPer100': 'ккал / 100 {unit}',
+  'nutrition.kcalPerPiece': 'ккал / шт.',
+  'nutrition.kcalPer100Long': 'ккал на 100 {unit}',
+  'nutrition.kcalPerPieceLong': 'ккал за штуку',
 
   'home.newEntry': 'Новая запись',
   'home.workoutAction': 'Тренировка',
   'home.mealAction': 'Приём пищи',
+  'home.caloriesToday': 'Калории сегодня',
 
   'history.recordsCount': {
     one: '{count} запись',
@@ -1797,6 +1820,7 @@ const ru: Record<MessageKey, Message> = {
   'history.filterWorkouts': 'Тренировки',
   'history.filterMeals': 'Питание',
   'history.filterEmpty': 'В этом разделе пока ничего нет.',
+  'history.new': 'Тренировка',
   'history.newMeal': 'Приём',
   'history.createMeal': 'Записать приём',
 
@@ -1811,6 +1835,13 @@ const ru: Record<MessageKey, Message> = {
   'meal.removeTime': 'Убрать время',
   'meal.invalidTime': 'Укажите корректное время (ЧЧ:ММ).',
   'meal.items': 'Позиции',
+  'meal.itemsLabel': {
+    one: 'позиция',
+    few: 'позиции',
+    many: 'позиций',
+    other: 'позиции',
+  },
+  'meal.caloriesLabel': 'калорийность',
   'meal.catalog': 'Каталог питания',
   'meal.addItem': 'Добавить позицию',
   'meal.addFirstItem': 'Добавить первую позицию',
@@ -1847,7 +1878,6 @@ const ru: Record<MessageKey, Message> = {
   'picker.nameRequired': 'Введите название позиции.',
 
   'foods.title': 'Каталог питания',
-  'foods.toSettings': 'Настройки',
   'foods.new': 'Новая позиция',
   'foods.counts': 'Активных: {active} · в архиве: {archived}',
   'foods.searchPlaceholder': 'Найти продукт…',
@@ -1863,6 +1893,10 @@ const ru: Record<MessageKey, Message> = {
   'foods.defaultUnit': 'Единица по умолчанию',
   'foods.defaultUnitHint':
     'Используется для новых записей. Изменение не затрагивает уже записанные приёмы.',
+  'foods.caloriesPlaceholder': 'Необязательно',
+  'foods.caloriesHint':
+    'Для г/мл — на 100 г/мл, для шт. — за штуку. Используется для калорийности приёмов.',
+  'foods.caloriesInvalid': 'Укажите калорийность от 0 до 10 000.',
   'foods.archiveHint':
     'Архивная позиция не предлагается для новых записей, но остаётся в истории приёмов. Её можно восстановить.',
   'foods.uses': {
@@ -1882,8 +1916,9 @@ const ru: Record<MessageKey, Message> = {
   'foods.archiveAria': 'Архивировать {name}',
   'foods.restoreAria': 'Восстановить {name}',
 
-  'settings.foods': 'Каталог питания',
-  'settings.foodsCount': 'Активных позиций: {count} · приёмов: {meals}',
+  'settings.catalog': 'Каталог',
+  'settings.catalogSummary':
+    'Упражнений: {exercises} · продуктов: {foods} · приёмов: {meals}',
   'settings.downloadMealsCsv': 'Скачать CSV питания',
   'settings.exportMealsEmpty': 'Приёмов пищи для экспорта пока нет.',
   'settings.exportedMeals': {
@@ -1898,6 +1933,7 @@ const ru: Record<MessageKey, Message> = {
   'transfer.foodItem': 'Позиция',
   'transfer.amount': 'Количество',
   'transfer.unit': 'Единица',
+  'transfer.calories': 'Калорийность (ккал)',
   'transfer.mealItemId': 'ID позиции приёма',
   'transfer.mealId': 'ID приёма',
   'transfer.foodItemId': 'ID позиции каталога',

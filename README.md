@@ -13,9 +13,9 @@ The server is optional. Without it, Gymlog works as a local diary. If you need s
 ## Features
 
 - **Fast workout logging.** Date, optional start and end times, a note, exercises and sets with weight and reps. An entry can be opened and edited later.
-- **Catalog of 1,324 exercises.** Search in Russian and English, filters by muscle group and equipment, GIF animations and step-by-step instructions. Russian names follow gym usage (the Russian equivalents of "bench press", "Romanian deadlift" and "triceps pushdown").
-- **Simple meal logging.** Breakfast, lunch, dinner or snack with date, optional time, note and items. Each item is one number in grams, milliliters or pieces. A new food item can be created directly from the meal picker and saved to the personal catalog.
-- **Food catalog.** Search, create, rename, archive and restore personal products and dishes. Archiving keeps historical meals intact; changing the default unit never rewrites past entries.
+- **Unified catalog.** One **Catalog** item in the navigation opens tabs for **Exercises** and **Food**. The exercise tab has search in Russian and English, filters by muscle group and equipment, GIF animations and step-by-step instructions; Russian names follow gym usage (the Russian equivalents of "bench press", "Romanian deadlift" and "triceps pushdown").
+- **Simple meal logging with calories.** Breakfast, lunch, dinner or snack with date, optional time, note and items. Each item is one number in grams, milliliters or pieces; calories are calculated from the catalog when they are set, with totals on meal cards, the meal screen and the home summary. A new food item can be created directly from the meal picker and saved to the personal catalog.
+- **Food catalog and calories.** Search, create, rename, archive and restore personal products and dishes. Calories are optional and stored per 100 g/ml for `g`/`ml`, or per piece for `pcs`; there is no cross-unit conversion or macro tracking. Archiving keeps historical meals intact; changing the default unit never rewrites past entries.
 - **History by month.** Workouts and meals share one journal, with filters for workouts and nutrition; you can jump back to view or edit an entry.
 - **Progress and personal records.** Each exercise shows its best result and a chart across workouts. For weighted exercises the record is the heaviest weight lifted; for bodyweight exercises it is the highest number of reps.
 - **Coach.** Load estimate across 11 muscle groups over the last 28 days, "Growth" and "Maintain" modes, up to three focus groups, and advice on volume, weight and recovery.
@@ -58,8 +58,8 @@ The MCP server gives Claude, ChatGPT and other MCP clients access to the same di
 - "Show my squat history and my record."
 - "Find dumbbell exercises for triceps."
 - "Log breakfast: 150 g cottage cheese and 2 eggs."
-- "Create buckwheat in my food catalog and add 180 g to lunch."
-- "What did I eat yesterday?"
+- "Create buckwheat in my food catalog, 343 kcal per 100 g, and add 180 g to lunch."
+- "What did I eat yesterday, and how many calories was it?"
 - "Delete the November 12 workout" — the agent first shows a preview and asks for confirmation.
 
 ### Connecting
@@ -80,7 +80,7 @@ The agent gets only diary operations, with no access to other users' data:
 - read: `get_context`, `get_workout`, `list_workouts`, `get_exercise_history`, `get_week_summary`, `list_meals`, `get_meal`;
 - exercise catalog: `get_exercise_facets`, `list_muscle_groups`, `list_equipment`, `list_exercise_categories`, `search_exercises`, `get_exercise`;
 - workouts: `log_workout`, `append_sets`, `update_set`, `delete_set`, `create_custom_exercise`, `set_profile`;
-- food catalog: `search_food_items`, `create_food_item`, `update_food_item`, `delete_food_item`;
+- food catalog: `search_food_items`, `create_food_item`, `update_food_item`, `delete_food_item` (optional calories, per 100 g/ml or per piece);
 - meals: `log_meal`, `update_meal`, `delete_meal`;
 - deletion and undo: `delete_workout`, `delete_food_item`, `delete_meal`, `undo_last_change`.
 
@@ -94,7 +94,7 @@ The agent gets only diary operations, with no access to other users' data:
 
 **Workout.** Stored with a `YYYY-MM-DD` date, optional start and end times (`HH:mm`) and a note. Inside is an ordered list of exercises, each with its own sets. A set is a weight in kilograms and a number of reps. A workout can be created manually, opened from history and edited.
 
-**Meals and food catalog.** A meal has a date, optional time (`HH:mm`), type (`breakfast`, `lunch`, `dinner`, `snack`), optional note and one or more items. An item stores a product/dish from the personal catalog, an amount and a unit (`g`, `ml`, `pcs`). Amounts are not converted or summed across units; Gymlog does not calculate calories or macros. Creating a meal item can create a catalog item at the same time. Deleting a catalog item archives it so historical meals keep showing its name. MCP names the unit argument `unit` and defaults it to the item's `default_unit`.
+**Meals, calories and food catalog.** A meal has a date, optional time (`HH:mm`), type (`breakfast`, `lunch`, `dinner`, `snack`), optional note and one or more items. An item stores a product/dish from the personal catalog, an amount and a unit (`g`, `ml`, `pcs`). A catalog item may have optional calories: kcal per 100 g or 100 ml for `g`/`ml`, or kcal per piece for `pcs`. Meal calories are computed for items logged in the catalog default unit; amounts are not converted or summed across units, and there is no density conversion or macro tracking. If some items have no calories, totals are marked as approximate. Creating a meal item can create a catalog item at the same time. Deleting a catalog item archives it so historical meals keep showing its name. MCP names the unit argument `unit` and defaults it to the item's `default_unit`; food tools accept `calories`, and meal responses include computed item calories and totals.
 
 **History.** Workouts and meals are grouped by month in one journal. Filter chips switch between all entries, workouts and nutrition. The list shows the date, optional time and totals at a glance; an entry opens for viewing and editing.
 
@@ -104,9 +104,9 @@ The agent gets only diary operations, with no access to other users' data:
 
 **Offline and IndexedDB.** The interface reads data from Dexie on top of IndexedDB. The exercise catalog lives in `public/data/exercises.json` and is imported on first open; after that the diary needs no internet. Media (previews and GIFs) load from the jsDelivr CDN as you browse.
 
-**CSV.** Export writes workouts (one row per set) and meals (one row per item) as separate files, with date, time, names, amounts and technical IDs. The UTF-8 files with a BOM and `;` separator open in Excel without configuration. Workout import has three steps: column mapping, exercise-name matching (search with previews and manual choice) and a review before adding. Dates, times, decimal numbers with commas, Windows-1251 encoding and exports from other apps are supported; rows with errors are shown separately. Meal import is not part of this version.
+**CSV.** Export writes workouts (one row per set) and meals (one row per item) as separate files, with date, time, names, amounts, calculated meal-item calories and technical IDs. The UTF-8 files with a BOM and `;` separator open in Excel without configuration. Workout import has three steps: column mapping, exercise-name matching (search with previews and manual choice) and a review before adding. Dates, times, decimal numbers with commas, Windows-1251 encoding and exports from other apps are supported; rows with errors are shown separately. Meal import is not part of this version.
 
-**Sync.** After sign-in the app sends workouts, custom exercises, meals and the personal food catalog, and the server merges them by ID and `updatedAt`. If a workout, meal or meal item was deleted, the server marks it `deletedAt` (soft delete): deleted records do not come back from another device's stale copy and are not shown through MCP. Food items are archived instead of hard-deleted, and two devices creating the same normalized food name are merged to one catalog item with meal references remapped. Before writing, the server checks ownership: an ID belonging to someone else rejects the entire request instead of creating partial data. The backend must be upgraded before a frontend that syncs nutrition; local meals are kept if the server does not support them yet. Local diary data stays in Dexie; the server keeps a copy.
+**Sync.** After sign-in the app sends workouts, custom exercises, meals and the personal food catalog, and the server merges them by ID and `updatedAt`. If a workout, meal or meal item was deleted, the server marks it `deletedAt` (soft delete): deleted records do not come back from another device's stale copy and are not shown through MCP. Food items (including their optional calories) are archived instead of hard-deleted, and two devices creating the same normalized food name are merged to one catalog item with meal references remapped. Before writing, the server checks ownership: an ID belonging to someone else rejects the entire request instead of creating partial data. The backend must be upgraded before a frontend that syncs nutrition; local meals are kept if the server does not support them yet. Local diary data stays in Dexie; the server keeps a copy.
 
 ## Self-hosting
 

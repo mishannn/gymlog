@@ -17,8 +17,10 @@ import {
   isFoodUnit,
   isMealType,
   isValidFoodAmount,
+  isValidFoodCalories,
   MAX_FOOD_NAME_LENGTH,
   normalizeFoodAmount,
+  normalizeFoodCalories,
   normalizeFoodName,
 } from './nutrition';
 
@@ -227,6 +229,7 @@ export class FoodItemConflictError extends Error {
 export interface FoodItemInput {
   name: string;
   defaultUnit: FoodUnit;
+  calories?: number;
 }
 
 function validateFoodItemInput(input: FoodItemInput) {
@@ -234,7 +237,17 @@ function validateFoodItemInput(input: FoodItemInput) {
   if (!name) throw new Error('FOOD_NAME_REQUIRED');
   if (name.length > MAX_FOOD_NAME_LENGTH) throw new Error('FOOD_NAME_TOO_LONG');
   if (!isFoodUnit(input.defaultUnit)) throw new Error('INVALID_FOOD_UNIT');
-  return { name, normalizedName: normalizeFoodName(name), defaultUnit: input.defaultUnit };
+  let calories: number | undefined;
+  if (input.calories !== undefined) {
+    if (!isValidFoodCalories(input.calories)) throw new Error('INVALID_FOOD_CALORIES');
+    calories = normalizeFoodCalories(input.calories);
+  }
+  return {
+    name,
+    normalizedName: normalizeFoodName(name),
+    defaultUnit: input.defaultUnit,
+    calories,
+  };
 }
 
 function validateAmount(amount: number) {
@@ -423,6 +436,7 @@ export async function createFoodItemAndAddToMeal(
           ...foodItem,
           name: prepared.name,
           defaultUnit: prepared.defaultUnit,
+          calories: prepared.calories,
           isActive: true,
           updatedAt: now,
         };

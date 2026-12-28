@@ -6,7 +6,6 @@ import {
   Clock,
   Pencil,
   Plus,
-  Settings2,
   Trash2,
   Utensils,
   X,
@@ -29,9 +28,13 @@ import {
 } from '../lib/repo';
 import {
   currentTimeValue,
+  foodCaloriesMeta,
+  formatCalories,
   formatFoodQuantity,
   foodUnitLabel,
+  mealItemCalories,
   mealTypeLabel,
+  summarizeMealCalories,
   MEAL_TYPES,
   MAX_FOOD_AMOUNT,
   MAX_MEAL_NOTE_LENGTH,
@@ -89,6 +92,14 @@ export function MealPage() {
 
   const { meal, items } = bundle;
   const invalidTime = Boolean(timeDraft && !/^([01]\d|2[0-3]):[0-5]\d$/.test(timeDraft));
+  const calories = summarizeMealCalories(
+    items.map((entry) => entry.item),
+    new Map(items.map((entry) => [entry.foodItem.id, entry.foodItem])),
+  );
+  const caloriesText =
+    calories.total === null
+      ? t('common.dash')
+      : formatCalories(calories.total, calories.incomplete);
 
   const saveFields = async (
     patch: Partial<Pick<typeof meal, 'date' | 'time' | 'mealType' | 'note'>>,
@@ -236,18 +247,28 @@ export function MealPage() {
       </section>
 
       <section className="rounded-2xl border border-line bg-panel p-4">
-        <div className="flex items-start justify-between gap-3">
-          <div>
-            <p className="text-sm font-semibold">{t('meal.items')}</p>
-            <p className="mt-0.5 text-xs text-quiet">
-              {t('common.items', { count: items.length })}
+        <div className="grid grid-cols-2 divide-x divide-line/60">
+          <div className="pr-3">
+            <p className="text-lg font-semibold leading-none tracking-tight tnum">{items.length}</p>
+            <p className="mt-1 text-[10px] text-quiet">
+              {t('meal.itemsLabel', { count: items.length })}
             </p>
           </div>
+          <div className="pl-3">
+            <p className="text-lg font-semibold leading-none tracking-tight tnum">{caloriesText}</p>
+            <p className="mt-1 text-[10px] text-quiet">{t('meal.caloriesLabel')}</p>
+          </div>
+        </div>
+      </section>
+
+      <section className="rounded-2xl border border-line bg-panel p-4">
+        <div className="flex items-center justify-between gap-3">
+          <p className="text-sm font-semibold">{t('meal.items')}</p>
           <Link
-            to="/foods"
+            to="/catalog?tab=food"
             className="inline-flex items-center gap-1.5 text-xs font-medium text-quiet transition-colors hover:text-ink"
           >
-            <Settings2 size={14} />
+            <Utensils size={14} />
             {t('meal.catalog')}
           </Link>
         </div>
@@ -265,8 +286,13 @@ export function MealPage() {
           </button>
         ) : (
           <div className="mt-3 space-y-1.5">
-            {items.map((entry, index) =>
-              editingItemId === entry.item.id ? (
+            {items.map((entry, index) => {
+              const itemCalories = mealItemCalories(
+                entry.foodItem,
+                entry.item.amount,
+                entry.item.unit,
+              );
+              return editingItemId === entry.item.id ? (
                 <MealItemEditor
                   key={entry.item.id}
                   entry={entry}
@@ -290,10 +316,15 @@ export function MealPage() {
                       {formatFoodQuantity(entry.item.amount, entry.item.unit)}
                     </span>
                   </span>
+                  {itemCalories !== null ? (
+                    <span className="shrink-0 text-xs font-medium text-quiet tnum">
+                      {formatCalories(itemCalories)}
+                    </span>
+                  ) : null}
                   <Pencil size={13} className="text-quiet/60" />
                 </button>
-              ),
-            )}
+              );
+            })}
           </div>
         )}
 
@@ -369,6 +400,7 @@ function MealItemEditor({
   const [amount, setAmount] = useState(entry.item.amount);
   const [unit, setUnit] = useState<FoodUnit>(entry.item.unit);
   const [busy, setBusy] = useState(false);
+  const calories = mealItemCalories(entry.foodItem, amount, unit);
 
   const save = async () => {
     setBusy(true);
@@ -407,6 +439,13 @@ function MealItemEditor({
         />
         <FoodUnitSelect value={unit} onChange={setUnit} />
       </div>
+      <p className="px-0.5 text-[11px] text-quiet tnum">
+        {calories === null
+          ? entry.foodItem.calories !== undefined
+            ? foodCaloriesMeta(entry.foodItem)
+            : t('nutrition.caloriesUnknown')
+          : formatCalories(calories)}
+      </p>
       <div className="flex gap-2">
         <Button size="sm" className="flex-1" onClick={save} disabled={busy}>
           <Check size={15} />

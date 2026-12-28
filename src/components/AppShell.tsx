@@ -22,16 +22,21 @@ function Brand() {
 export function AppShell() {
   const location = useLocation();
   const { t } = useI18n();
-  const settingsChild =
+  const catalogChild =
+    location.pathname.startsWith('/catalog') ||
+    location.pathname.startsWith('/exercises') ||
     location.pathname.startsWith('/manage') ||
-    location.pathname.startsWith('/import') ||
     location.pathname.startsWith('/foods');
+  const settingsChild = location.pathname.startsWith('/import');
+
+  const isNavActive = (itemTo: string, isActive: boolean) =>
+    itemTo === '/catalog' ? catalogChild : itemTo === '/settings' ? isActive || settingsChild : isActive;
 
   const navItems = [
     { to: '/', label: t('nav.today'), icon: House },
     { to: '/history', label: t('nav.history'), icon: CalendarDays },
     { to: '/coach', label: t('nav.coach'), icon: Target },
-    { to: '/exercises', label: t('nav.catalog'), icon: Dumbbell },
+    { to: '/catalog', label: t('nav.catalog'), icon: Dumbbell },
     { to: '/settings', label: t('nav.settings'), icon: Settings },
   ];
 
@@ -48,7 +53,7 @@ export function AppShell() {
               className={({ isActive }) =>
                 cn(
                   'flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition-colors',
-                  isActive || (item.to === '/settings' && settingsChild)
+                  isNavActive(item.to, isActive)
                     ? 'bg-brand/10 text-brand'
                     : 'text-quiet hover:bg-ink/5 hover:text-ink',
                 )
@@ -91,9 +96,7 @@ export function AppShell() {
               className={({ isActive }) =>
                 cn(
                   'relative flex flex-col items-center gap-1 pb-2.5 pt-2 text-[10px] font-medium transition-colors',
-                  isActive || (item.to === '/settings' && settingsChild)
-                    ? 'text-brand'
-                    : 'text-quiet',
+                  isNavActive(item.to, isActive) ? 'text-brand' : 'text-quiet',
                 )
               }
             >

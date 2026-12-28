@@ -110,6 +110,11 @@ export interface FoodItem {
   name: string;
   normalizedName: string;
   defaultUnit: FoodUnit;
+  /**
+   * Optional calories for the default unit: kcal per 100 g/ml for g/ml,
+   * or kcal per piece for pcs.
+   */
+  calories?: number;
   isActive: boolean;
   createdAt: number;
   updatedAt: number;

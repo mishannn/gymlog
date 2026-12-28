@@ -5,10 +5,11 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { EmptyState } from '../components/ui/EmptyState';
 import { JournalEntryCard } from '../components/MealSummaryCard';
-import { useJournalSummaries, useWeekStats } from '../lib/queries';
+import { useJournalSummaries, useTodayNutrition, useWeekStats } from '../lib/queries';
 import { createMeal, createWorkout } from '../lib/repo';
 import {
   currentTimeValue,
+  formatCalories,
   mealTypeForTime,
 } from '../lib/nutrition';
 import { capitalize, formatDate, formatVolume, todayKey } from '../lib/utils';
@@ -18,6 +19,7 @@ export function HomePage() {
   const navigate = useNavigate();
   const { t } = useI18n();
   const week = useWeekStats();
+  const todayNutrition = useTodayNutrition();
   const summaries = useJournalSummaries(3);
   const [date, setDate] = useState(todayKey);
   const [creating, setCreating] = useState<'workout' | 'meal' | null>(null);
@@ -96,7 +98,7 @@ export function HomePage() {
         </div>
       </section>
 
-      <section className="grid grid-cols-3 gap-2.5">
+      <section className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
         <div className="rounded-2xl border border-line bg-panel px-3 py-3.5">
           <p className="text-xl font-semibold tracking-tight tnum">
             {week ? week.workouts : t('common.dash')}
@@ -114,6 +116,18 @@ export function HomePage() {
             {week ? formatVolume(week.volume) : t('common.dash')}
           </p>
           <p className="mt-0.5 text-[11px] font-medium text-quiet">{t('home.volume')}</p>
+        </div>
+        <div className="rounded-2xl border border-line bg-panel px-3 py-3.5">
+          <p className="text-xl font-semibold tracking-tight tnum">
+            {todayNutrition === undefined
+              ? t('common.dash')
+              : todayNutrition.calories === null
+                ? t('common.dash')
+                : formatCalories(todayNutrition.calories, todayNutrition.caloriesIncomplete)}
+          </p>
+          <p className="mt-0.5 text-[11px] font-medium text-quiet">
+            {t('home.caloriesToday')}
+          </p>
         </div>
       </section>
 

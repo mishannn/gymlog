@@ -16,7 +16,6 @@ import {
   Sparkles,
   Upload,
   UserRound,
-  Utensils,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
@@ -71,7 +70,6 @@ export function SettingsPage() {
   const [serverHasOverride, setServerHasOverride] = useState(hasStoredApiUrl);
 
   const tag = locale === 'ru' ? 'ru-RU' : 'en-US';
-  const customCount = exercises?.filter((exercise) => exercise.source === 'custom').length ?? 0;
   const totalCount = exercises?.length ?? 0;
   const foodCount = foodItems?.filter((item) => item.isActive).length ?? 0;
   const signedIn = sync.status !== 'signed-out';
@@ -229,40 +227,20 @@ export function SettingsPage() {
         </div>
       </section>
 
-      <section className="divide-y divide-line rounded-2xl border border-line bg-panel">
+      <section className="rounded-2xl border border-line bg-panel">
         <Link
-          to="/manage"
+          to="/catalog"
           className="flex items-center justify-between gap-3 px-4 py-3.5 transition-colors hover:bg-ink/[0.03]"
         >
-          <div>
-            <p className="text-sm font-semibold">{t('settings.exercises')}</p>
-            <p className="mt-0.5 text-xs text-quiet tnum">
-              {t('settings.catalogCount', {
-                count: totalCount.toLocaleString(tag),
-                custom: customCount,
+          <div className="min-w-0">
+            <p className="text-sm font-semibold">{t('settings.catalog')}</p>
+            <p className="mt-0.5 text-xs leading-relaxed text-quiet tnum">
+              {t('settings.catalogSummary', {
+                exercises: totalCount.toLocaleString(tag),
+                foods: foodCount,
+                meals: mealCount ?? 0,
               })}
             </p>
-          </div>
-          <span className="flex items-center gap-1 text-xs font-medium text-quiet">
-            {t('settings.manage')}
-            <ChevronRight size={16} />
-          </span>
-        </Link>
-        <Link
-          to="/foods"
-          className="flex items-center justify-between gap-3 px-4 py-3.5 transition-colors hover:bg-ink/[0.03]"
-        >
-          <div className="flex min-w-0 items-center gap-2.5">
-            <Utensils size={15} className="shrink-0 text-brand" />
-            <div className="min-w-0">
-              <p className="text-sm font-semibold">{t('settings.foods')}</p>
-              <p className="mt-0.5 text-xs text-quiet tnum">
-                {t('settings.foodsCount', {
-                  count: foodCount,
-                  meals: mealCount ?? 0,
-                })}
-              </p>
-            </div>
           </div>
           <span className="flex shrink-0 items-center gap-1 text-xs font-medium text-quiet">
             {t('settings.manage')}

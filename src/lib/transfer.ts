@@ -9,6 +9,7 @@ import type {
   WorkoutSet,
 } from './types';
 import { todayKey } from './utils';
+import { mealItemCalories, normalizeFoodCalories } from './nutrition';
 import { t } from './i18n';
 
 function exportHeaders() {
@@ -181,6 +182,7 @@ export async function exportMealsCsv(): Promise<MealCsvExportResult> {
       t('transfer.foodItem'),
       t('transfer.amount'),
       t('transfer.unit'),
+      t('transfer.calories'),
       t('transfer.note'),
       t('transfer.mealItemId'),
       t('transfer.mealId'),
@@ -198,6 +200,7 @@ export async function exportMealsCsv(): Promise<MealCsvExportResult> {
         '',
         '',
         '',
+        '',
         meal.note ?? '',
         '',
         meal.id,
@@ -207,6 +210,7 @@ export async function exportMealsCsv(): Promise<MealCsvExportResult> {
     }
     for (const item of mealItems) {
       const food = foodById.get(item.foodItemId);
+      const calories = mealItemCalories(food, item.amount, item.unit);
       rows.push([
         meal.date,
         meal.time ?? '',
@@ -214,6 +218,7 @@ export async function exportMealsCsv(): Promise<MealCsvExportResult> {
         food?.name ?? item.foodItemId,
         csvNumber(item.amount),
         item.unit,
+        calories === null ? '' : csvNumber(normalizeFoodCalories(calories)),
         meal.note ?? '',
         item.id,
         meal.id,

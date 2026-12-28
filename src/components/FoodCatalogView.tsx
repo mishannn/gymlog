@@ -1,13 +1,13 @@
 import { useMemo, useState, type FormEvent } from 'react';
-import { Link } from 'react-router-dom';
-import { ChevronLeft, Eye, EyeOff, Pencil, Plus, Search } from 'lucide-react';
+import { Eye, EyeOff, Pencil, Plus, Search, Utensils } from 'lucide-react';
 import { toast } from 'sonner';
-import { PageLoading } from '../components/ui/PageState';
 import { Button } from '@/components/ui/button';
 import { ResponsiveSheet } from '@/components/ui/responsive-sheet';
 import { Input } from '@/components/ui/input';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { FoodUnitSelect } from '../components/FoodUnitSelect';
+import { EmptyState } from '@/components/ui/EmptyState';
+import { FoodCaloriesField } from './FoodCaloriesField';
+import { FoodUnitSelect } from './FoodUnitSelect';
 import { useFoodItems, useFoodUsageCounts } from '../lib/queries';
 import {
   createFoodItem,
@@ -16,15 +16,18 @@ import {
   updateFoodItem,
 } from '../lib/repo';
 import {
-  foodUnitLabel,
+  foodCaloriesInputValue,
+  foodCaloriesMeta,
   normalizeFoodName,
+  parseFoodCaloriesInput,
   MAX_FOOD_NAME_LENGTH,
 } from '../lib/nutrition';
 import type { FoodItem, FoodUnit } from '../lib/types';
 import { cn } from '../lib/utils';
 import { useI18n } from '../lib/i18n';
+import { PageLoading } from '@/components/ui/PageState';
 
-export function FoodsPage() {
+export function FoodCatalogView() {
   const { t } = useI18n();
   const items = useFoodItems(true);
   const usage = useFoodUsageCounts();
@@ -42,9 +45,6 @@ export function FoodsPage() {
       return true;
     });
   }, [items, tab, normalizedQuery]);
-
-  const activeCount = items?.filter((item) => item.isActive).length ?? 0;
-  const archivedCount = items?.filter((item) => !item.isActive).length ?? 0;
 
   const openCreate = () => {
     setEditing(null);
@@ -70,38 +70,23 @@ export function FoodsPage() {
 
   return (
     <div className="space-y-4">
-      <Link
-        to="/settings"
-        className="inline-flex items-center gap-1 text-sm font-medium text-quiet transition-colors hover:text-ink"
-      >
-        <ChevronLeft size={17} />
-        {t('foods.toSettings')}
-      </Link>
-
-      <header className="flex items-start justify-between gap-3">
-        <div>
-          <p className="text-[13px] font-medium text-quiet tnum">
-            {t('foods.counts', { active: activeCount, archived: archivedCount })}
-          </p>
-          <h1 className="mt-1 text-2xl font-semibold tracking-tight">{t('foods.title')}</h1>
+      <div className="flex gap-2">
+        <div className="relative min-w-0 flex-1">
+          <Search
+            size={17}
+            className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-quiet"
+          />
+          <Input
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            placeholder={t('foods.searchPlaceholder')}
+            className="h-11 rounded-xl border-border bg-card pl-9"
+          />
         </div>
-        <Button size="sm" onClick={openCreate} className="shrink-0">
+        <Button onClick={openCreate} className="h-11 shrink-0">
           <Plus size={16} />
           {t('foods.new')}
         </Button>
-      </header>
-
-      <div className="relative">
-        <Search
-          size={17}
-          className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-quiet"
-        />
-        <Input
-          value={query}
-          onChange={(event) => setQuery(event.target.value)}
-          placeholder={t('foods.searchPlaceholder')}
-          className="h-11 rounded-xl border-border bg-card pl-9"
-        />
       </div>
 
       <Tabs value={tab} onValueChange={(value) => setTab(value as 'active' | 'archived')}>
@@ -126,20 +111,23 @@ export function FoodsPage() {
           {filtered.map((item) => (
             <div
               key={item.id}
-              className={cn(
-                'flex items-center gap-3 px-2 py-3',
-                !item.isActive && 'opacity-70',
-              )}
+              className={cn('flex items-center gap-2', !item.isActive && 'opacity-60')}
             >
               <button
                 type="button"
                 onClick={() => openEdit(item)}
-                className="min-w-0 flex-1 text-left"
+                className="flex min-w-0 flex-1 items-center gap-3 rounded-xl px-1 py-1.5 text-left transition-colors hover:bg-ink/[0.03] active:bg-ink/5"
               >
-                <span className="block truncate text-sm font-semibold">{item.name}</span>
-                <span className="mt-0.5 block text-[11px] text-quiet">
-                  {foodUnitLabel(item.defaultUnit)} ·{' '}
-                  {t('foods.uses', { count: usage?.get(item.id) ?? 0 })}
+                <span className="grid h-14 w-14 shrink-0 place-items-center overflow-hidden rounded-xl border border-line bg-panel-2 text-quiet">
+                  <Utensils size={20} />
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-[15px] font-semibold text-ink">
+                    {item.name}
+                  </span>
+                  <span className="mt-0.5 block truncate text-xs text-quiet tnum">
+                    {foodCaloriesMeta(item)} · {t('foods.uses', { count: usage?.get(item.id) ?? 0 })}
+                  </span>
                 </span>
               </button>
               <div className="flex shrink-0 items-center gap-0.5">
@@ -167,22 +155,21 @@ export function FoodsPage() {
             </div>
           ))}
         </div>
-      ) : (
-        <div className="px-4 py-12 text-center">
-          <p className="text-sm text-quiet">
-            {normalizedQuery
-              ? t('foods.nothingFound')
-              : tab === 'active'
-                ? t('foods.emptyActive')
-                : t('foods.emptyArchived')}
-          </p>
-          {!normalizedQuery && tab === 'active' ? (
-            <Button className="mt-4" onClick={openCreate}>
+      ) : normalizedQuery ? (
+        <p className="px-2 py-12 text-center text-sm text-quiet">{t('foods.nothingFound')}</p>
+      ) : tab === 'active' ? (
+        <EmptyState
+          icon={Utensils}
+          title={t('foods.emptyActive')}
+          action={
+            <Button onClick={openCreate}>
               <Plus size={16} />
               {t('foods.new')}
             </Button>
-          ) : null}
-        </div>
+          }
+        />
+      ) : (
+        <p className="px-2 py-12 text-center text-sm text-quiet">{t('foods.emptyArchived')}</p>
       )}
 
       <ResponsiveSheet
@@ -213,6 +200,7 @@ function FoodForm({
   const { t } = useI18n();
   const [name, setName] = useState(initial?.name ?? '');
   const [unit, setUnit] = useState<FoodUnit>(initial?.defaultUnit ?? 'g');
+  const [calories, setCalories] = useState(foodCaloriesInputValue(initial?.calories));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
 
@@ -222,18 +210,24 @@ function FoodForm({
       setError(t('foods.nameRequired'));
       return;
     }
+    const parsedCalories = parseFoodCaloriesInput(calories);
+    if (!parsedCalories.ok) {
+      setError(t('foods.caloriesInvalid'));
+      return;
+    }
     setSaving(true);
     setError('');
     try {
+      const input = { name, defaultUnit: unit, calories: parsedCalories.value };
       if (initial) {
-        await updateFoodItem(initial.id, { name, defaultUnit: unit });
+        await updateFoodItem(initial.id, input);
         onSaved(t('foods.savedEdit'));
       } else {
         try {
-          await createFoodItem({ name, defaultUnit: unit });
+          await createFoodItem(input);
         } catch (reason) {
           if (reason instanceof FoodItemConflictError && !reason.existing.isActive) {
-            await updateFoodItem(reason.existing.id, { name, defaultUnit: unit });
+            await updateFoodItem(reason.existing.id, input);
             await setFoodItemActive(reason.existing.id, true);
           } else {
             throw reason;
@@ -271,6 +265,7 @@ function FoodForm({
           {t('foods.defaultUnitHint')}
         </p>
       </div>
+      <FoodCaloriesField unit={unit} value={calories} onChange={setCalories} showHint />
       {initial && initial.isActive ? (
         <p className="rounded-xl border border-line bg-panel-2 px-3 py-2 text-[11px] leading-relaxed text-quiet">
           {t('foods.archiveHint')}

@@ -11,15 +11,20 @@ import {
   getLastMealItemForFood,
 } from '../lib/repo';
 import {
+  foodCaloriesMeta,
+  formatCalories,
   formatFoodQuantity,
   foodUnitLabel,
   isFoodUnit,
+  mealItemCalories,
   normalizeFoodName,
+  parseFoodCaloriesInput,
   MAX_FOOD_AMOUNT,
   MAX_FOOD_NAME_LENGTH,
 } from '../lib/nutrition';
 import type { FoodItem, FoodUnit } from '../lib/types';
 import { FoodUnitSelect } from './FoodUnitSelect';
+import { FoodCaloriesField } from './FoodCaloriesField';
 import { useI18n } from '../lib/i18n';
 
 function defaultAmount(unit: FoodUnit) {
@@ -48,6 +53,7 @@ export function FoodItemPicker({ open, onClose, mealId, existingIds }: FoodItemP
   const [createMode, setCreateMode] = useState(false);
   const [createName, setCreateName] = useState('');
   const [createUnit, setCreateUnit] = useState<FoodUnit>('g');
+  const [createCalories, setCreateCalories] = useState('');
   const [createAmount, setCreateAmount] = useState(100);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -94,6 +100,7 @@ export function FoodItemPicker({ open, onClose, mealId, existingIds }: FoodItemP
     const initialUnit: FoodUnit = 'g';
     setCreateName(query.trim().slice(0, MAX_FOOD_NAME_LENGTH));
     setCreateUnit(initialUnit);
+    setCreateCalories('');
     setCreateAmount(defaultAmount(initialUnit));
     setError('');
     setCreateMode(true);
@@ -124,12 +131,18 @@ export function FoodItemPicker({ open, onClose, mealId, existingIds }: FoodItemP
       setError(t('picker.nameRequired'));
       return;
     }
+    const parsedCalories = parseFoodCaloriesInput(createCalories);
+    if (!parsedCalories.ok) {
+      setError(t('foods.caloriesInvalid'));
+      return;
+    }
     setSaving(true);
     setError('');
     try {
       await createFoodItemAndAddToMeal(mealId, {
         name: createName,
         defaultUnit: createUnit,
+        calories: parsedCalories.value,
         amount: createAmount,
       });
       onClose();
@@ -145,6 +158,8 @@ export function FoodItemPicker({ open, onClose, mealId, existingIds }: FoodItemP
     : createMode
       ? t('picker.createTitle')
       : t('picker.title');
+
+  const selectedCalories = selected ? mealItemCalories(selected, amount, unit) : null;
 
   return (
     <ResponsiveSheet
@@ -184,8 +199,13 @@ export function FoodItemPicker({ open, onClose, mealId, existingIds }: FoodItemP
             />
             <FoodUnitSelect value={unit} onChange={setUnit} />
           </div>
-          <p className="text-center text-xs text-quiet">
-            {formatFoodQuantity(amount, unit)}
+          <p className="text-center text-xs text-quiet tnum">
+            {formatFoodQuantity(amount, unit)} ·{' '}
+            {selectedCalories === null
+              ? selected?.calories !== undefined
+                ? foodCaloriesMeta(selected)
+                : t('nutrition.caloriesUnknown')
+              : formatCalories(selectedCalories)}
           </p>
           {error ? <p className="text-xs font-medium text-danger">{error}</p> : null}
           <Button size="lg" className="w-full" onClick={submitExisting} disabled={saving}>
@@ -223,6 +243,7 @@ export function FoodItemPicker({ open, onClose, mealId, existingIds }: FoodItemP
             </span>
             <FoodUnitSelect value={createUnit} onChange={changeCreateUnit} />
           </div>
+          <FoodCaloriesField unit={createUnit} value={createCalories} onChange={setCreateCalories} />
           <div>
             <span className="mb-1 block text-xs font-medium text-quiet">
               {t('picker.amount')}
@@ -345,12 +366,17 @@ function FoodRow({
     <button
       type="button"
       onClick={onClick}
-      className="flex w-full items-center justify-between gap-3 px-2 py-3 text-left transition-colors hover:bg-ink/[0.03]"
+      className="flex w-full items-center justify-between gap-3 rounded-xl px-1 py-1.5 text-left transition-colors hover:bg-ink/[0.03] active:bg-ink/5"
     >
-      <span className="min-w-0">
-        <span className="block truncate text-sm font-semibold">{item.name}</span>
-        <span className="mt-0.5 block text-[11px] text-quiet">
-          {foodUnitLabel(item.defaultUnit)}
+      <span className="flex min-w-0 flex-1 items-center gap-3">
+        <span className="grid h-14 w-14 shrink-0 place-items-center overflow-hidden rounded-xl border border-line bg-panel-2 text-quiet">
+          <Utensils size={20} />
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-[15px] font-semibold text-ink">{item.name}</span>
+          <span className="mt-0.5 block truncate text-xs text-quiet tnum">
+            {foodCaloriesMeta(item)}
+          </span>
         </span>
       </span>
       {inMeal ? (

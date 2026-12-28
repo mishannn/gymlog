@@ -86,11 +86,11 @@ export function ManagePage() {
   return (
     <div className="space-y-4">
       <Link
-        to="/settings"
+        to="/catalog"
         className="inline-flex items-center gap-1 text-sm font-medium text-quiet transition-colors hover:text-ink"
       >
         <ChevronLeft size={17} />
-        {t('manage.toSettings')}
+        {t('manage.toCatalog')}
       </Link>
 
       <header className="flex items-start justify-between gap-3">

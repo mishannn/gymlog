@@ -1,11 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import {
-  Link,
-  useLocation,
-  useNavigate,
-  useNavigationType,
-  useSearchParams,
-} from 'react-router-dom';
+import { Link, useNavigate, useNavigationType, useSearchParams } from 'react-router-dom';
 import { ChevronDown, Plus, Search, SlidersHorizontal } from 'lucide-react';
 import { useAllExercises } from '../lib/queries';
 import { createWorkoutWithExercise } from '../lib/repo';
@@ -17,9 +11,9 @@ import {
 } from '../lib/labels';
 import type { Exercise } from '../lib/types';
 import { cn } from '../lib/utils';
-import { ExerciseListItem } from '../components/ExerciseListItem';
+import { ExerciseListItem } from './ExerciseListItem';
 import { Input } from '@/components/ui/input';
-import { PageLoading } from '../components/ui/PageState';
+import { PageLoading } from '@/components/ui/PageState';
 import { useI18n } from '../lib/i18n';
 
 const RESULT_LIMIT = 200;
@@ -46,11 +40,10 @@ function writeFilters(filters: Filters) {
   return params;
 }
 
-export function ExercisesPage() {
+export function ExerciseCatalogView() {
   const { t, locale } = useI18n();
   const exercises = useAllExercises();
   const navigate = useNavigate();
-  const location = useLocation();
   const navigationType = useNavigationType();
   const [searchParams, setSearchParams] = useSearchParams();
   const [filters, setFilters] = useState<Filters>(() => readFilters(searchParams));
@@ -67,13 +60,19 @@ export function ExercisesPage() {
   const updateFilters = (patch: FilterPatch) => {
     const next = { ...filters, ...patch };
     setFilters(next);
-    setSearchParams(writeFilters(next), { replace: true });
+    const params = new URLSearchParams(searchParams);
+    for (const key of FILTER_KEYS) {
+      const value = next[key];
+      if (value && value !== FILTER_DEFAULTS[key]) params.set(key, value);
+      else params.delete(key);
+    }
+    setSearchParams(params, { replace: true });
   };
 
   const openExercise = (id: string) => {
     const search = writeFilters(filters).toString();
     navigate(`/exercises/${id}`, {
-      state: { from: `${location.pathname}${search ? `?${search}` : ''}` },
+      state: { from: `/catalog${search ? `?${search}` : ''}` },
     });
   };
 
@@ -117,33 +116,26 @@ export function ExercisesPage() {
 
   return (
     <div className="space-y-4">
-      <header className="flex items-start justify-between gap-3">
-        <div>
-          <p className="text-[13px] font-medium text-quiet tnum">
-            {t('common.exercises', { count: exercises.length })}
-          </p>
-          <h1 className="mt-1 text-2xl font-semibold tracking-tight">{t('catalog.title')}</h1>
+      <div className="flex gap-2">
+        <div className="relative min-w-0 flex-1">
+          <Search
+            size={17}
+            className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-quiet"
+          />
+          <Input
+            value={query}
+            onChange={(event) => updateFilters({ q: event.target.value })}
+            placeholder={t('catalog.searchPlaceholder')}
+            className="h-11 rounded-xl border-border bg-card pl-9"
+          />
         </div>
         <Link
           to="/manage"
           aria-label={t('catalog.manageAria')}
-          className="grid h-10 w-10 place-items-center rounded-xl border border-line bg-panel-2 text-quiet transition-colors hover:text-ink"
+          className="grid h-11 w-11 shrink-0 place-items-center rounded-xl border border-line bg-panel-2 text-quiet transition-colors hover:text-ink"
         >
           <SlidersHorizontal size={17} />
         </Link>
-      </header>
-
-      <div className="relative">
-        <Search
-          size={17}
-          className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-quiet"
-        />
-        <Input
-          value={query}
-          onChange={(event) => updateFilters({ q: event.target.value })}
-          placeholder={t('catalog.searchPlaceholder')}
-          className="h-11 rounded-xl border-border bg-card pl-9"
-        />
       </div>
 
       <div className="no-scrollbar -mx-4 flex gap-1.5 overflow-x-auto px-4">

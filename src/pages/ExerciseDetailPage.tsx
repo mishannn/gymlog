@@ -38,7 +38,7 @@ export function ExerciseDetailPage() {
   const stats = useExerciseStats(id);
   const [imageBroken, setImageBroken] = useState(false);
   const [working, setWorking] = useState(false);
-  const catalogPath = (location.state as { from?: string } | null)?.from ?? '/exercises';
+  const catalogPath = (location.state as { from?: string } | null)?.from ?? '/catalog';
 
   if (exercise === undefined) return <PageLoading />;
   if (exercise === null) return <PageNotFound message={t('exercise.notFound')} />;

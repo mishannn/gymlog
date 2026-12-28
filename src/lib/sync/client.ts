@@ -53,6 +53,7 @@ export interface SyncFoodItemInput {
   id: string;
   name: string;
   defaultUnit: string;
+  calories?: number | null;
   isActive: boolean;
   createdAt?: number;
   updatedAt?: number;
@@ -151,6 +152,7 @@ export interface SyncFoodItemOutput {
   name: string;
   normalizedName: string;
   defaultUnit: string;
+  calories?: number | null;
   isActive: boolean;
   createdAt: number;
   updatedAt: number;

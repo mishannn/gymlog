@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
-import { BrowserRouter, Route, Routes, useLocation } from 'react-router-dom';
+import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { Dumbbell, RefreshCw } from 'lucide-react';
 import { ensureSeeded } from './lib/db';
 import { AppShell } from './components/AppShell';
@@ -10,9 +10,8 @@ import { InteractionFeedback } from './components/InteractionFeedback';
 import { HomePage } from './pages/HomePage';
 import { WorkoutPage } from './pages/WorkoutPage';
 import { MealPage } from './pages/MealPage';
-import { FoodsPage } from './pages/FoodsPage';
+import { CatalogPage } from './pages/CatalogPage';
 import { HistoryPage } from './pages/HistoryPage';
-import { ExercisesPage } from './pages/ExercisesPage';
 import { CoachPage } from './pages/CoachPage';
 import { ManagePage } from './pages/ManagePage';
 import { SettingsPage } from './pages/SettingsPage';
@@ -104,10 +103,11 @@ export default function App() {
             <Route path="/" element={<HomePage />} />
             <Route path="/workout/:id" element={<WorkoutPage />} />
             <Route path="/meal/:id" element={<MealPage />} />
-            <Route path="/foods" element={<FoodsPage />} />
+            <Route path="/catalog" element={<CatalogPage />} />
+            <Route path="/foods" element={<Navigate to="/catalog?tab=food" replace />} />
             <Route path="/history" element={<HistoryPage />} />
             <Route path="/coach" element={<CoachPage />} />
-            <Route path="/exercises" element={<ExercisesPage />} />
+            <Route path="/exercises" element={<Navigate to="/catalog" replace />} />
             <Route
               path="/exercises/:id"
               element={

@@ -2,6 +2,7 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { db } from './db';
 import { exerciseDisplayName } from './labels';
 import { normalizeProfile, PROFILE_KEY } from './profile';
+import { summarizeMealCalories } from './nutrition';
 import type {
   Exercise,
   FoodItem,
@@ -263,6 +264,8 @@ export interface MealSummary {
   meal: Meal;
   foodNames: string[];
   itemCount: number;
+  calories: number | null;
+  caloriesIncomplete: boolean;
 }
 
 export type JournalSummary =
@@ -340,7 +343,14 @@ export function useMealSummaries(limit?: number) {
         const food = foodMap.get(item.foodItemId);
         if (food && !foodNames.includes(food.name)) foodNames.push(food.name);
       }
-      return { meal, foodNames, itemCount: mealItems.length };
+      const calories = summarizeMealCalories(mealItems, foodMap);
+      return {
+        meal,
+        foodNames,
+        itemCount: mealItems.length,
+        calories: calories.total,
+        caloriesIncomplete: calories.incomplete,
+      };
     });
   }, [limit, locale]);
 }
@@ -395,7 +405,14 @@ export function useJournalSummaries(limit?: number) {
         const food = foodMap.get(item.foodItemId);
         if (food && !foodNames.includes(food.name)) foodNames.push(food.name);
       }
-      return { meal, foodNames, itemCount: items.length };
+      const calories = summarizeMealCalories(items, foodMap);
+      return {
+        meal,
+        foodNames,
+        itemCount: items.length,
+        calories: calories.total,
+        caloriesIncomplete: calories.incomplete,
+      };
     });
 
     const combined: JournalSummary[] = [
@@ -452,6 +469,33 @@ export function useLastMealItemForFood(foodItemId?: string) {
 
 export function useMealCount() {
   return useLiveQuery(() => db.meals.count(), []);
+}
+
+export interface TodayNutrition {
+  meals: number;
+  calories: number | null;
+  caloriesIncomplete: boolean;
+}
+
+export function useTodayNutrition() {
+  return useLiveQuery(async () => {
+    const today = todayKey();
+    const meals = await db.meals.where('date').equals(today).toArray();
+    if (!meals.length) {
+      return { meals: 0, calories: null, caloriesIncomplete: false } satisfies TodayNutrition;
+    }
+    const [items, foodItems] = await Promise.all([
+      db.mealItems.where('mealId').anyOf(meals.map((meal) => meal.id)).toArray(),
+      db.foodItems.toArray(),
+    ]);
+    const foodMap = new Map(foodItems.map((food) => [food.id, food]));
+    const calories = summarizeMealCalories(items, foodMap);
+    return {
+      meals: meals.length,
+      calories: calories.total,
+      caloriesIncomplete: calories.incomplete,
+    } satisfies TodayNutrition;
+  }, []);
 }
 
 export interface CoachData {
