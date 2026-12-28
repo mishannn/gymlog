@@ -14,6 +14,7 @@ import (
 	"gymlog/internal/database/sqlc"
 	"gymlog/internal/exercises"
 	"gymlog/internal/jsonutil"
+	"gymlog/internal/nutrition"
 	"gymlog/internal/timeutil"
 	"gymlog/internal/workouts"
 )
@@ -22,10 +23,14 @@ type Service struct {
 	Store     *database.Store
 	Exercises *exercises.Service
 	Workouts  *workouts.Service
+	Nutrition *nutrition.Service
 }
 
 func New(store *database.Store) *Service {
-	return &Service{Store: store, Exercises: exercises.New(store), Workouts: workouts.New(store)}
+	return &Service{
+		Store: store, Exercises: exercises.New(store), Workouts: workouts.New(store),
+		Nutrition: nutrition.New(store),
+	}
 }
 
 func ValidateShape(payload map[string]any) error {
@@ -53,7 +58,10 @@ func ValidateShape(payload map[string]any) error {
 			}
 		}
 	}
-	for _, key := range []string{"deletedWorkoutIds", "deletedSetIds", "deletedExerciseIds"} {
+	for _, key := range []string{
+		"deletedWorkoutIds", "deletedSetIds", "deletedExerciseIds",
+		"deletedMealIds", "deletedMealItemIds",
+	} {
 		value, present := payload[key]
 		if !present || value == nil {
 			continue
@@ -73,6 +81,28 @@ func ValidateShape(payload map[string]any) error {
 		list, ok := value.([]any)
 		if !ok || len(list) > 5000 {
 			return apperr.Tool("INVALID_INPUT", "customExercises must be an array of at most 5000 items.")
+		}
+	}
+	if value, present := payload["foodItems"]; present && value != nil {
+		list, ok := value.([]any)
+		if !ok || len(list) > 5000 {
+			return apperr.Tool("INVALID_INPUT", "foodItems must be an array of at most 5000 items.")
+		}
+	}
+	if value, present := payload["meals"]; present && value != nil {
+		list, ok := value.([]any)
+		if !ok || len(list) > 5000 {
+			return apperr.Tool("INVALID_INPUT", "meals must be an array of at most 5000 items.")
+		}
+		for _, raw := range list {
+			meal, ok := raw.(map[string]any)
+			if !ok {
+				return apperr.Tool("INVALID_INPUT", "Invalid meal bundle.")
+			}
+			items, ok := meal["items"].([]any)
+			if !ok || len(items) > nutrition.MaxMealItems {
+				return apperr.Tool("INVALID_INPUT", "meal items must be an array of at most 100 items.")
+			}
 		}
 	}
 	return nil
@@ -641,6 +671,9 @@ func (s *Service) SyncAll(ctx context.Context, userID string, payload map[string
 			return nil, err
 		}
 	}
+	if err := s.syncNutrition(ctx, userID, payload); err != nil {
+		return nil, err
+	}
 	return s.GetFullSyncState(ctx, userID)
 }
 
@@ -734,7 +767,24 @@ func (s *Service) GetFullSyncState(ctx context.Context, userID string) (map[stri
 		}
 		customExercises = append(customExercises, value)
 	}
+	foodRows, err := s.Store.ListAllFoodItemsByOwner(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	foodItems := make([]map[string]any, 0, len(foodRows))
+	for _, row := range foodRows {
+		foodItems = append(foodItems, nutrition.FoodItemSyncValue(row))
+	}
+	mealRows, err := s.Store.ListAllMealsForUser(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	mealBundles, err := s.Nutrition.AssembleMealBundles(ctx, userID, mealRows, true)
+	if err != nil {
+		return nil, err
+	}
 	return map[string]any{
-		"workouts": bundles, "customExercises": customExercises, "syncedAt": timeutil.NowMS(),
+		"workouts": bundles, "customExercises": customExercises,
+		"foodItems": foodItems, "meals": mealBundles, "syncedAt": timeutil.NowMS(),
 	}, nil
 }

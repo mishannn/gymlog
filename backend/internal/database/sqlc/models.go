@@ -92,6 +92,17 @@ type ExerciseTarget struct {
 	LabelEn string `json:"label_en"`
 }
 
+type FoodItem struct {
+	ID             string `json:"id"`
+	OwnerID        string `json:"owner_id"`
+	Name           string `json:"name"`
+	NormalizedName string `json:"normalized_name"`
+	DefaultUnit    string `json:"default_unit"`
+	IsActive       bool   `json:"is_active"`
+	CreatedAt      int64  `json:"created_at"`
+	UpdatedAt      int64  `json:"updated_at"`
+}
+
 type IdempotencyKey struct {
 	UserID       string `json:"user_id"`
 	RequestID    string `json:"request_id"`
@@ -120,6 +131,31 @@ type McpAudit struct {
 	BeforeJson    *string `json:"before_json"`
 	AfterJson     *string `json:"after_json"`
 	CreatedAt     int64   `json:"created_at"`
+}
+
+type Meal struct {
+	ID        string  `json:"id"`
+	UserID    string  `json:"user_id"`
+	Date      string  `json:"date"`
+	Time      *string `json:"time"`
+	MealType  string  `json:"meal_type"`
+	Note      *string `json:"note"`
+	CreatedAt int64   `json:"created_at"`
+	UpdatedAt int64   `json:"updated_at"`
+	DeletedAt *int64  `json:"deleted_at"`
+	Source    string  `json:"source"`
+}
+
+type MealItem struct {
+	ID         string  `json:"id"`
+	MealID     string  `json:"meal_id"`
+	FoodItemID string  `json:"food_item_id"`
+	Position   int     `json:"position"`
+	Amount     float64 `json:"amount"`
+	Unit       string  `json:"unit"`
+	CreatedAt  int64   `json:"created_at"`
+	UpdatedAt  int64   `json:"updated_at"`
+	DeletedAt  *int64  `json:"deleted_at"`
 }
 
 type MuscleGroup struct {

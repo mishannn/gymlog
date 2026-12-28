@@ -22,6 +22,7 @@ type Querier interface {
 	CountExercisesByEquipment(ctx context.Context, ownerID *string) ([]CountExercisesByEquipmentRow, error)
 	CountExercisesByMuscleGroup(ctx context.Context, ownerID *string) ([]CountExercisesByMuscleGroupRow, error)
 	CountExercisesByTarget(ctx context.Context, ownerID *string) ([]CountExercisesByTargetRow, error)
+	CountFoodItemUses(ctx context.Context, arg CountFoodItemUsesParams) (int64, error)
 	CountPendingUsers(ctx context.Context, banreason *string) (int64, error)
 	CountSetsByExerciseID(ctx context.Context, exerciseID string) (int64, error)
 	CountUsers(ctx context.Context) (int64, error)
@@ -33,9 +34,11 @@ type Querier interface {
 	DeleteAuthorizationCodesForUser(ctx context.Context, userid string) error
 	DeleteDatasetAliasesByExerciseID(ctx context.Context, exerciseID string) error
 	DeleteEntriesByWorkoutID(ctx context.Context, workoutID string) error
+	DeleteFoodItemByIDAndOwner(ctx context.Context, arg DeleteFoodItemByIDAndOwnerParams) error
 	DeleteIdempotencyKey(ctx context.Context, arg DeleteIdempotencyKeyParams) error
 	DeleteIdempotencyKeysForUser(ctx context.Context, userID string) error
 	DeleteMcpAuditForUser(ctx context.Context, userID string) error
+	DeleteMealByIDAndUser(ctx context.Context, arg DeleteMealByIDAndUserParams) (int64, error)
 	DeleteOAuthAccessTokensForUser(ctx context.Context, userid *string) error
 	DeleteOAuthConsentsForUser(ctx context.Context, userid *string) error
 	DeleteOAuthRefreshTokensForUser(ctx context.Context, userid string) error
@@ -49,6 +52,9 @@ type Querier interface {
 	DeleteUserExerciseAliases(ctx context.Context, userID *string) error
 	DeleteUserExerciseSecondaryGroups(ctx context.Context, ownerID *string) error
 	DeleteUserExercises(ctx context.Context, ownerID *string) error
+	DeleteUserFoodItems(ctx context.Context, ownerID string) error
+	DeleteUserMealItems(ctx context.Context, userID string) error
+	DeleteUserMeals(ctx context.Context, userID string) error
 	DeleteUserProfile(ctx context.Context, userID string) error
 	DeleteUserSessions(ctx context.Context, userid string) error
 	DeleteUserSessionsExcept(ctx context.Context, arg DeleteUserSessionsExceptParams) error
@@ -57,7 +63,9 @@ type Querier interface {
 	DeleteUserWorkouts(ctx context.Context, userID string) error
 	DeleteWorkoutByIDAndUser(ctx context.Context, arg DeleteWorkoutByIDAndUserParams) (int64, error)
 	ExtendRateLimitBlockedUntil(ctx context.Context, arg ExtendRateLimitBlockedUntilParams) error
+	FindFoodItemByNormalizedName(ctx context.Context, arg FindFoodItemByNormalizedNameParams) (FoodItem, error)
 	FindWorkoutForUser(ctx context.Context, arg FindWorkoutForUserParams) (Workout, error)
+	GetActiveMealItemForUser(ctx context.Context, arg GetActiveMealItemForUserParams) (MealItem, error)
 	GetActiveSetForUser(ctx context.Context, arg GetActiveSetForUserParams) (Set, error)
 	GetAdminWorkout(ctx context.Context, id string) (GetAdminWorkoutRow, error)
 	GetApprovalByUserID(ctx context.Context, userID string) (UserApproval, error)
@@ -65,10 +73,17 @@ type Querier interface {
 	GetAuthorizationCode(ctx context.Context, id string) (OauthAuthorizationCode, error)
 	GetExerciseByID(ctx context.Context, id string) (Exercise, error)
 	GetExerciseRowByID(ctx context.Context, arg GetExerciseRowByIDParams) (GetExerciseRowByIDRow, error)
+	GetFoodItemByID(ctx context.Context, id string) (FoodItem, error)
+	GetFoodItemForOwner(ctx context.Context, arg GetFoodItemForOwnerParams) (FoodItem, error)
 	GetIdempotencyKey(ctx context.Context, arg GetIdempotencyKeyParams) (IdempotencyKey, error)
 	GetJWKByID(ctx context.Context, id string) (Jwk, error)
 	GetLastMcpAuditForUndo(ctx context.Context, arg GetLastMcpAuditForUndoParams) (McpAudit, error)
+	GetLatestMealForUser(ctx context.Context, userID string) (Meal, error)
 	GetLatestWorkoutForUser(ctx context.Context, userID string) (Workout, error)
+	GetMealByID(ctx context.Context, id string) (Meal, error)
+	GetMealForUser(ctx context.Context, arg GetMealForUserParams) (Meal, error)
+	GetMealForUserActive(ctx context.Context, arg GetMealForUserActiveParams) (Meal, error)
+	GetMealItemByID(ctx context.Context, id string) (MealItem, error)
 	GetOAuthAccessTokenByID(ctx context.Context, id string) (OauthAccessToken, error)
 	GetOAuthClientByClientID(ctx context.Context, clientid string) (OauthClient, error)
 	GetOAuthClientResource(ctx context.Context, arg GetOAuthClientResourceParams) (OauthClientResource, error)
@@ -86,6 +101,7 @@ type Querier interface {
 	GetWorkoutByID(ctx context.Context, id string) (Workout, error)
 	GetWorkoutForUser(ctx context.Context, arg GetWorkoutForUserParams) (Workout, error)
 	GetWorkoutForUserActive(ctx context.Context, arg GetWorkoutForUserActiveParams) (Workout, error)
+	HardDeleteMealItemsByMealID(ctx context.Context, mealID string) error
 	HardDeleteSetByID(ctx context.Context, id string) error
 	HardDeleteSetsByWorkoutID(ctx context.Context, workoutID string) error
 	InsertAdminAudit(ctx context.Context, arg InsertAdminAuditParams) error
@@ -96,9 +112,15 @@ type Querier interface {
 	InsertExerciseAlias(ctx context.Context, arg InsertExerciseAliasParams) error
 	InsertExerciseAliasIgnoreConflict(ctx context.Context, arg InsertExerciseAliasIgnoreConflictParams) error
 	InsertExerciseIgnoreConflict(ctx context.Context, arg InsertExerciseIgnoreConflictParams) error
+	InsertFoodItem(ctx context.Context, arg InsertFoodItemParams) error
 	InsertIdempotencyKeyIgnoreConflict(ctx context.Context, arg InsertIdempotencyKeyIgnoreConflictParams) error
 	InsertJWKIgnoreConflict(ctx context.Context, arg InsertJWKIgnoreConflictParams) error
 	InsertMcpAudit(ctx context.Context, arg InsertMcpAuditParams) error
+	InsertMeal(ctx context.Context, arg InsertMealParams) error
+	InsertMealIgnoreConflict(ctx context.Context, arg InsertMealIgnoreConflictParams) error
+	InsertMealItem(ctx context.Context, arg InsertMealItemParams) error
+	InsertMealItemFull(ctx context.Context, arg InsertMealItemFullParams) error
+	InsertMealItemIgnoreConflict(ctx context.Context, arg InsertMealItemIgnoreConflictParams) error
 	InsertOAuthAccessToken(ctx context.Context, arg InsertOAuthAccessTokenParams) error
 	InsertOAuthClient(ctx context.Context, arg InsertOAuthClientParams) error
 	InsertOAuthClientIgnoreConflict(ctx context.Context, arg InsertOAuthClientIgnoreConflictParams) error
@@ -123,6 +145,8 @@ type Querier interface {
 	ListAdminAuditsForTarget(ctx context.Context, arg ListAdminAuditsForTargetParams) ([]ListAdminAuditsForTargetRow, error)
 	ListAdminWorkoutEntries(ctx context.Context, workoutID string) ([]ListAdminWorkoutEntriesRow, error)
 	ListAliasesForExercise(ctx context.Context, arg ListAliasesForExerciseParams) ([]ListAliasesForExerciseRow, error)
+	ListAllFoodItemsByOwner(ctx context.Context, ownerID string) ([]FoodItem, error)
+	ListAllMealsForUser(ctx context.Context, userID string) ([]Meal, error)
 	ListAllWorkoutsForUser(ctx context.Context, userID string) ([]Workout, error)
 	ListCustomExercisesByOwner(ctx context.Context, ownerID *string) ([]Exercise, error)
 	ListEntriesByWorkoutID(ctx context.Context, workoutID string) ([]WorkoutExercise, error)
@@ -130,6 +154,9 @@ type Querier interface {
 	ListExerciseCardSets(ctx context.Context, arg ListExerciseCardSetsParams) ([]ListExerciseCardSetsRow, error)
 	ListExerciseCategories(ctx context.Context) ([]ExerciseCategory, error)
 	ListExerciseTargets(ctx context.Context) ([]ExerciseTarget, error)
+	ListMealItemsByMealIDActive(ctx context.Context, mealID string) ([]MealItem, error)
+	ListMealItemsByMealIDAll(ctx context.Context, mealID string) ([]MealItem, error)
+	ListMealsForUser(ctx context.Context, arg ListMealsForUserParams) ([]Meal, error)
 	ListMuscleGroups(ctx context.Context) ([]MuscleGroup, error)
 	ListOAuthClients(ctx context.Context) ([]OauthClient, error)
 	ListOAuthConsents(ctx context.Context, arg ListOAuthConsentsParams) ([]OauthConsent, error)
@@ -150,6 +177,10 @@ type Querier interface {
 	RotateOAuthRefreshToken(ctx context.Context, arg RotateOAuthRefreshTokenParams) error
 	ScrubAdminAuditForUser(ctx context.Context, arg ScrubAdminAuditForUserParams) error
 	SearchUsersWithApproval(ctx context.Context, arg SearchUsersWithApprovalParams) ([]SearchUsersWithApprovalRow, error)
+	SetFoodItemActive(ctx context.Context, arg SetFoodItemActiveParams) error
+	SoftDeleteMealForUser(ctx context.Context, arg SoftDeleteMealForUserParams) (int64, error)
+	SoftDeleteMealItemByID(ctx context.Context, arg SoftDeleteMealItemByIDParams) error
+	SoftDeleteMealItemForUser(ctx context.Context, arg SoftDeleteMealItemForUserParams) (int64, error)
 	SoftDeleteSetByID(ctx context.Context, arg SoftDeleteSetByIDParams) error
 	SoftDeleteWorkoutForUser(ctx context.Context, arg SoftDeleteWorkoutForUserParams) (int64, error)
 	UnbanUser(ctx context.Context, arg UnbanUserParams) error
@@ -157,7 +188,15 @@ type Querier interface {
 	UpdateApprovalRejected(ctx context.Context, arg UpdateApprovalRejectedParams) error
 	UpdateAuthAccountPassword(ctx context.Context, arg UpdateAuthAccountPasswordParams) error
 	UpdateCustomExercise(ctx context.Context, arg UpdateCustomExerciseParams) error
+	UpdateFoodItemFields(ctx context.Context, arg UpdateFoodItemFieldsParams) error
+	UpdateFoodItemFull(ctx context.Context, arg UpdateFoodItemFullParams) error
 	UpdateIdempotencyKeyResponse(ctx context.Context, arg UpdateIdempotencyKeyResponseParams) error
+	UpdateMealFields(ctx context.Context, arg UpdateMealFieldsParams) error
+	UpdateMealFull(ctx context.Context, arg UpdateMealFullParams) error
+	UpdateMealItemAmountUnit(ctx context.Context, arg UpdateMealItemAmountUnitParams) error
+	UpdateMealItemFull(ctx context.Context, arg UpdateMealItemFullParams) error
+	UpdateMealItemSync(ctx context.Context, arg UpdateMealItemSyncParams) error
+	UpdateMealUpdatedAt(ctx context.Context, arg UpdateMealUpdatedAtParams) error
 	UpdateOAuthClient(ctx context.Context, arg UpdateOAuthClientParams) error
 	UpdateOAuthClientCIMD(ctx context.Context, arg UpdateOAuthClientCIMDParams) error
 	UpdateOAuthConsent(ctx context.Context, arg UpdateOAuthConsentParams) error

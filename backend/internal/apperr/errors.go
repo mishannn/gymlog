@@ -98,7 +98,9 @@ func HTTPStatus(err error) (status int, code string, message string) {
 	}
 	if te, ok := ToolErr(err); ok {
 		status = http.StatusBadRequest
-		if te.Code == "WORKOUT_ID_CONFLICT" || te.Code == "SET_ID_CONFLICT" {
+		if te.Code == "WORKOUT_ID_CONFLICT" || te.Code == "SET_ID_CONFLICT" ||
+			te.Code == "MEAL_ID_CONFLICT" || te.Code == "MEAL_ITEM_ID_CONFLICT" ||
+			te.Code == "FOOD_ITEM_ID_CONFLICT" {
 			status = http.StatusConflict
 		}
 		return status, te.Code, te.Message

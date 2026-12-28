@@ -12,6 +12,7 @@ import (
 	"gymlog/internal/database"
 	"gymlog/internal/exercises"
 	"gymlog/internal/idempotency"
+	"gymlog/internal/nutrition"
 	"gymlog/internal/oauth"
 	"gymlog/internal/ratelimit"
 	"gymlog/internal/syncsvc"
@@ -28,6 +29,7 @@ type Set struct {
 	Audit       *audit.Service
 	Exercises   *exercises.Service
 	Workouts    *workouts.Service
+	Nutrition   *nutrition.Service
 	Sync        *syncsvc.Service
 	Idempotency *idempotency.Service
 	Admin       *admin.Service
@@ -49,6 +51,7 @@ func (s *Set) WithStore(store *database.Store) *Set {
 		Audit:       audit.New(store),
 		Exercises:   exercises.New(store),
 		Workouts:    workouts.New(store),
+		Nutrition:   nutrition.New(store),
 		Sync:        syncsvc.New(store),
 		Idempotency: &idempotency.Service{DB: s.DB, Store: store},
 		Admin:       admin.New(store, s.Settings),

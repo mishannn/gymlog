@@ -301,5 +301,122 @@ func (s *Store) SecondaryGroupsByExerciseIDs(ctx context.Context, ids []string) 
 	return out, nil
 }
 
+// FoodItemsByIDs returns all food items (including archived) by id.
+func (s *Store) FoodItemsByIDs(ctx context.Context, ids []string) ([]sqlc.FoodItem, error) {
+	var out []sqlc.FoodItem
+	for _, part := range chunks(ids, batchChunkSize) {
+		query := `SELECT id, owner_id, name, normalized_name, default_unit, is_active, created_at, updated_at
+			FROM food_items WHERE id IN (` + placeholders(1, len(part)) + `)`
+		rows, err := s.QueryContext(ctx, query, stringArgs(part)...)
+		if err != nil {
+			return nil, err
+		}
+		for rows.Next() {
+			var item sqlc.FoodItem
+			if err := rows.Scan(&item.ID, &item.OwnerID, &item.Name, &item.NormalizedName,
+				&item.DefaultUnit, &item.IsActive, &item.CreatedAt, &item.UpdatedAt); err != nil {
+				rows.Close()
+				return nil, err
+			}
+			out = append(out, item)
+		}
+		if err := rows.Close(); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
+}
+
+// MealsByIDs returns all meals (including soft-deleted) by id.
+func (s *Store) MealsByIDs(ctx context.Context, ids []string) ([]sqlc.Meal, error) {
+	var out []sqlc.Meal
+	for _, part := range chunks(ids, batchChunkSize) {
+		query := `SELECT id, user_id, date, time, meal_type, note, created_at, updated_at, deleted_at, source
+			FROM meals WHERE id IN (` + placeholders(1, len(part)) + `)`
+		rows, err := s.QueryContext(ctx, query, stringArgs(part)...)
+		if err != nil {
+			return nil, err
+		}
+		for rows.Next() {
+			var m sqlc.Meal
+			if err := rows.Scan(&m.ID, &m.UserID, &m.Date, &m.Time, &m.MealType, &m.Note,
+				&m.CreatedAt, &m.UpdatedAt, &m.DeletedAt, &m.Source); err != nil {
+				rows.Close()
+				return nil, err
+			}
+			out = append(out, m)
+		}
+		if err := rows.Close(); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
+}
+
+// MealItemsByMealIDs returns meal items for the given meals ordered by position.
+func (s *Store) MealItemsByMealIDs(ctx context.Context, ids []string, includeDeleted bool) ([]sqlc.MealItem, error) {
+	var out []sqlc.MealItem
+	for _, part := range chunks(ids, batchChunkSize) {
+		query := `SELECT id, meal_id, food_item_id, position, amount, unit, created_at, updated_at, deleted_at
+			FROM meal_items WHERE meal_id IN (` + placeholders(1, len(part)) + `)`
+		if !includeDeleted {
+			query += ` AND deleted_at IS NULL`
+		}
+		query += ` ORDER BY position, created_at`
+		rows, err := s.QueryContext(ctx, query, stringArgs(part)...)
+		if err != nil {
+			return nil, err
+		}
+		for rows.Next() {
+			var item sqlc.MealItem
+			if err := rows.Scan(&item.ID, &item.MealID, &item.FoodItemID, &item.Position,
+				&item.Amount, &item.Unit, &item.CreatedAt, &item.UpdatedAt, &item.DeletedAt); err != nil {
+				rows.Close()
+				return nil, err
+			}
+			out = append(out, item)
+		}
+		if err := rows.Close(); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
+}
+
+// MealItemWithOwner couples a meal item with the owner of its meal.
+type MealItemWithOwner struct {
+	Item   sqlc.MealItem
+	UserID string
+}
+
+// MealItemsWithOwnersByIDs loads meal items joined with meal owners.
+func (s *Store) MealItemsWithOwnersByIDs(ctx context.Context, ids []string) ([]MealItemWithOwner, error) {
+	var out []MealItemWithOwner
+	for _, part := range chunks(ids, batchChunkSize) {
+		query := `SELECT mi.id, mi.meal_id, mi.food_item_id, mi.position, mi.amount, mi.unit,
+			mi.created_at, mi.updated_at, mi.deleted_at, m.user_id
+			FROM meal_items mi JOIN meals m ON m.id = mi.meal_id
+			WHERE mi.id IN (` + placeholders(1, len(part)) + `)`
+		rows, err := s.QueryContext(ctx, query, stringArgs(part)...)
+		if err != nil {
+			return nil, err
+		}
+		for rows.Next() {
+			var item MealItemWithOwner
+			if err := rows.Scan(&item.Item.ID, &item.Item.MealID, &item.Item.FoodItemID,
+				&item.Item.Position, &item.Item.Amount, &item.Item.Unit, &item.Item.CreatedAt,
+				&item.Item.UpdatedAt, &item.Item.DeletedAt, &item.UserID); err != nil {
+				rows.Close()
+				return nil, err
+			}
+			out = append(out, item)
+		}
+		if err := rows.Close(); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
+}
+
 // IsNotFound reports whether err is sql.ErrNoRows.
 func IsNotFound(err error) bool { return errors.Is(err, sql.ErrNoRows) }

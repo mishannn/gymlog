@@ -107,13 +107,18 @@ func (s *Service) withIdempotencyTx(ctx context.Context, tx *database.Store, use
 }
 
 func (s *Service) CreateDeleteWorkoutConfirm(ctx context.Context, userID, workoutID string) (map[string]any, error) {
+	return s.CreateConfirm(ctx, userID, "delete_workout", map[string]any{"workoutId": workoutID})
+}
+
+// CreateConfirm issues a one-time token bound to an action and payload.
+func (s *Service) CreateConfirm(ctx context.Context, userID, action string, payload map[string]any) (map[string]any, error) {
 	token := uuid.NewString()
 	now := timeutil.NowMS()
 	expiresAt := now + pendingTTLMS
-	payload, _ := json.Marshal(map[string]any{"workoutId": workoutID})
+	raw, _ := json.Marshal(payload)
 	if err := s.Store.InsertPendingAction(ctx, sqlc.InsertPendingActionParams{
-		ID: token, UserID: userID, Action: "delete_workout",
-		PayloadJson: string(payload), ExpiresAt: expiresAt,
+		ID: token, UserID: userID, Action: action,
+		PayloadJson: string(raw), ExpiresAt: expiresAt,
 	}); err != nil {
 		return nil, err
 	}

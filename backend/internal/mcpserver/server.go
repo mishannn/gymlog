@@ -100,8 +100,8 @@ func (s *Service) HandleMessage(ctx context.Context, identity *oauth.Identity, r
 				"tools": map[string]any{"listChanged": false},
 			},
 			"serverInfo": map[string]any{"name": "gymlog", "version": "0.1.0"},
-			"instructions": "Gymlog workout diary. Start with get_exercise_facets or get_context, " +
-				"then search and write. All write tools require request_id.",
+			"instructions": "Gymlog workout and nutrition diary. Start with get_context, get_exercise_facets " +
+				"or search_food_items, then search and write. All write tools require request_id.",
 		}
 	case "ping":
 		result = map[string]any{}

@@ -35,6 +35,8 @@ var (
 	WriteTools  = map[string]bool{
 		"log_workout": true, "append_sets": true, "update_set": true, "delete_set": true,
 		"delete_workout": true, "create_custom_exercise": true, "set_profile": true, "undo_last_change": true,
+		"create_food_item": true, "update_food_item": true, "delete_food_item": true,
+		"log_meal": true, "update_meal": true, "delete_meal": true,
 	}
 )
 

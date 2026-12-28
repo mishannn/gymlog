@@ -9,6 +9,7 @@ import (
 	"gymlog/internal/database/sqlc"
 	"gymlog/internal/exercises"
 	"gymlog/internal/jsonutil"
+	"gymlog/internal/nutrition"
 	"gymlog/internal/workouts"
 )
 
@@ -16,10 +17,14 @@ type Service struct {
 	Store     *database.Store
 	Workouts  *workouts.Service
 	Exercises *exercises.Service
+	Nutrition *nutrition.Service
 }
 
 func New(store *database.Store) *Service {
-	return &Service{Store: store, Workouts: workouts.New(store), Exercises: exercises.New(store)}
+	return &Service{
+		Store: store, Workouts: workouts.New(store), Exercises: exercises.New(store),
+		Nutrition: nutrition.New(store),
+	}
 }
 
 func (s *Service) UndoLastChange(ctx context.Context, userID string) (map[string]any, error) {
@@ -80,6 +85,29 @@ func (s *Service) UndoLastChange(ctx context.Context, userID string) (map[string
 	case "profile":
 		if len(before) > 0 && jsonutil.AsString(before["kind"]) == "profile" {
 			if err := s.Workouts.RestoreProfileSnapshot(ctx, userID, jsonutil.AsMap(before["profile"])); err != nil {
+				return nil, err
+			}
+		}
+	case "food_item":
+		itemID := jsonutil.AsString(jsonutil.AsMap(target["foodItem"])["id"])
+		if len(before) == 0 {
+			if err := s.Nutrition.UndoCreateFoodItem(ctx, userID, itemID); err != nil {
+				return nil, err
+			}
+		} else if jsonutil.AsString(before["kind"]) == "food_item" {
+			if err := s.Nutrition.RestoreFoodItemSnapshot(ctx, userID, before); err != nil {
+				return nil, err
+			}
+		}
+	case "meal":
+		meal := jsonutil.AsMap(target["meal"])
+		mealID := jsonutil.AsString(meal["id"])
+		if len(before) == 0 {
+			if err := s.Nutrition.HardDeleteMeal(ctx, userID, mealID); err != nil {
+				return nil, err
+			}
+		} else if jsonutil.AsString(before["kind"]) == "meal" {
+			if err := s.Nutrition.RestoreMealSnapshot(ctx, userID, before); err != nil {
 				return nil, err
 			}
 		}

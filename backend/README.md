@@ -6,10 +6,12 @@ The Gymlog backend written in Go. It provides:
   registration, account and admin pages in English and Russian;
 - OAuth 2.1 authorization-code + PKCE for the SPA and MCP clients, refresh
   tokens, consent, CIMD client metadata documents and standards discovery;
-- `/api/sync` with the same merge, soft-delete, tombstone and ownership rules;
-- the `/mcp` Streamable HTTP server with the same 19 tools, idempotency,
+- `/api/sync` for workouts, meals and the personal food catalog with merge,
+  soft-delete, tombstone and ownership rules;
+- the `/mcp` Streamable HTTP server with the same 28 tools, idempotency,
   audit trail, confirm tokens and undo;
 - the seeded exercise catalog, search, aliases, facets and Russian labels;
+- a personal food catalog, meals and meal items with amounts and units (`g`, `ml`, `pcs`);
 - durable rate limits, CSRF, security headers, audit logging and complete
   account deletion.
 
@@ -55,12 +57,13 @@ internal/
   oauth/                     JWK/JWT, grants, clients, consent, CIMD, metadata
   exercises/                 catalog search, resolution, custom exercises, seeding, sync merge
   workouts/                  workouts, sets, history, week summaries, profile, snapshots
-  syncsvc/                   /api/sync merge, tombstones and ownership rules
+  nutrition/                 food catalog, meals, meal items, snapshots and ownership checks
+  syncsvc/                   /api/sync merge, nutrition sync, tombstones and ownership rules
   audit/                     MCP audit snapshots/undo and admin audit feed
   idempotency/               request_id idempotency and one-time confirm tokens
   ratelimit/                 durable database-backed rate limits
   admin/                     admin queries: user views, stats, workout search, OAuth clients
-  mcpserver/                 MCP Streamable HTTP JSON-RPC server and 19 tools
+  mcpserver/                 MCP Streamable HTTP JSON-RPC server and 28 tools
   httpapi/                   chi router, middleware and HTTP/SSR handlers
   httpx/                     JSON/response/form helpers
   apperr/                    domain errors with stable codes and HTTP mapping
@@ -202,7 +205,13 @@ keep exact matching.
   exchange via `POST /api/auth/spa/exchange`, refresh via
   `POST /api/auth/spa/refresh`.
 - Sync: `GET/POST /api/sync` with a Bearer access token whose audience is
-  `<BETTER_AUTH_URL>/api`; write requests need `gymlog:write`.
+  `<BETTER_AUTH_URL>/api`; write requests need `gymlog:write`. Nutrition fields
+  (`foodItems`, `meals`, `deletedMealIds`, `deletedMealItemIds`) are additive;
+  older clients that send only `workouts` keep working. Deploy the backend
+  before a frontend that syncs nutrition. Meal and meal-item deletion uses
+  `deleted_at` tombstones; food catalog deletion is an `is_active=false` archive.
+  Food names are unique per owner after normalization; sync merges duplicate
+  names from different devices and remaps meal item references.
 - MCP: `POST /mcp` with a token whose audience is `<BETTER_AUTH_URL>/mcp`.
   Scopes: `gymlog:read`, `gymlog:write`, optionally `offline_access`.
 - Discovery:
@@ -210,8 +219,17 @@ keep exact matching.
   - `/.well-known/oauth-protected-resource/api`
   - `/.well-known/oauth-authorization-server/api/auth`
   - `/.well-known/openid-configuration`
-- `delete_workout` needs a second call with the returned `confirm_token`
-  (5-minute TTL). `undo_last_change` rolls back the latest MCP write.
+- `delete_workout`, `delete_meal` and `delete_food_item` need a second call
+  with the returned `confirm_token` (5-minute TTL). Food item deletion archives
+  the item. `undo_last_change` rolls back the latest MCP write, including meal
+  and food catalog changes.
+- Nutrition MCP tools: `search_food_items`, `list_meals`, `get_meal` (read) and
+  `create_food_item`, `update_food_item`, `delete_food_item`, `log_meal`,
+  `update_meal`, `delete_meal` (write). `log_meal` resolves `food_item` by id
+  or name, defaults `unit` from the catalog, and refuses unknown, ambiguous or
+  archived items instead of creating them silently. `update_meal` with `items`
+  replaces the complete list while preserving existing item ids for the same
+  food; omitted items are soft-deleted.
 
 The SPA reads `/api/sync` and the OAuth endpoints; set its `VITE_API_URL` (or
 the server address in Settings) to the API URL.
@@ -228,9 +246,9 @@ The suite covers discovery/CORS/hardening, bootstrap and admin CSRF, approval
 registration, sign-in and `next`, full PKCE authorization with consent, audience
 separation, refresh replay and revocation, sync unions and tombstones,
 foreign-ID rejection, custom exercises, MCP vocabulary/read/write/idempotency/
-confirm/undo, account password change and OAuth revocation, account deletion
-cleanup, admin soft-delete and restore, ban/unban, permanent deletion and rate
-limits.
+confirm/undo, nutrition MCP tools, meal/food sync tombstones and name remapping,
+account password change and OAuth revocation, account deletion cleanup, admin
+soft-delete and restore, ban/unban, permanent deletion and rate limits.
 
 ## Docker and GitHub Container Registry
 

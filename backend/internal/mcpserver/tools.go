@@ -45,7 +45,7 @@ func setInputSchema() map[string]any {
 	}, "weight", "reps")
 }
 
-var ToolSpecs = []ToolSpec{
+var coreToolSpecs = []ToolSpec{
 	{
 		Name: "get_exercise_facets", Title: "Exercise vocabulary",
 		Description: "Return all muscle groups, equipment, categories and targets with exercise counts. Call this first if you do not know the ids for search_exercises.",
@@ -221,6 +221,8 @@ var ToolSpecs = []ToolSpec{
 	},
 }
 
+var ToolSpecs = append(coreToolSpecs, nutritionToolSpecs...)
+
 func Result(payload map[string]any, isError bool) map[string]any {
 	text := jsonutil.Marshal(payload)
 	return map[string]any{
@@ -295,6 +297,9 @@ func strArg(args map[string]any, key string) string {
 func DispatchTool(ctx context.Context, svcs *services.Set, identity *oauth.Identity, name string, args map[string]any) (map[string]any, error) {
 	userID := identity.UserID
 	clientPtr := identity.ClientID
+	if handled, payload, err := dispatchNutritionTool(ctx, svcs, identity, name, args); handled {
+		return payload, err
+	}
 	switch name {
 	case "get_exercise_facets":
 		if err := ensureScope(identity, oauth.ScopeRead); err != nil {

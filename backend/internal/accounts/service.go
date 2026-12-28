@@ -433,6 +433,15 @@ func (s *Service) DeleteUserData(ctx context.Context, userID, actorUserID, actio
 	if err := s.Store.DeleteUserWorkouts(ctx, userID); err != nil {
 		return err
 	}
+	if err := s.Store.DeleteUserMealItems(ctx, userID); err != nil {
+		return err
+	}
+	if err := s.Store.DeleteUserMeals(ctx, userID); err != nil {
+		return err
+	}
+	if err := s.Store.DeleteUserFoodItems(ctx, userID); err != nil {
+		return err
+	}
 	uid := userID
 	if err := s.Store.DeleteUserExerciseAliases(ctx, &uid); err != nil {
 		return err
