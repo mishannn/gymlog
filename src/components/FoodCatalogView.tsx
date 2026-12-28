@@ -4,7 +4,7 @@ import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { ResponsiveSheet } from '@/components/ui/responsive-sheet';
 import { Input } from '@/components/ui/input';
-import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { FoodCaloriesField } from './FoodCaloriesField';
 import { FoodUnitSelect } from './FoodUnitSelect';
@@ -89,22 +89,15 @@ export function FoodCatalogView() {
         </Button>
       </div>
 
-      <Tabs value={tab} onValueChange={(value) => setTab(value as 'active' | 'archived')}>
-        <TabsList className="h-auto w-full rounded-xl border border-border bg-card p-1">
-          <TabsTrigger
-            value="active"
-            className="h-8 rounded-lg text-xs font-semibold data-[state=active]:bg-secondary data-[state=active]:text-foreground"
-          >
-            {t('foods.tabActive')}
-          </TabsTrigger>
-          <TabsTrigger
-            value="archived"
-            className="h-8 rounded-lg text-xs font-semibold data-[state=active]:bg-secondary data-[state=active]:text-foreground"
-          >
-            {t('foods.tabArchived')}
-          </TabsTrigger>
-        </TabsList>
-      </Tabs>
+      <SegmentedControl
+        value={tab}
+        onChange={setTab}
+        ariaLabel={t('foods.title')}
+        options={[
+          { value: 'active', label: t('foods.tabActive') },
+          { value: 'archived', label: t('foods.tabArchived') },
+        ]}
+      />
 
       {filtered.length ? (
         <div className="divide-y divide-line/60">

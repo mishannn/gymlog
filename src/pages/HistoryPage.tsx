@@ -6,6 +6,7 @@ import { createMeal, createWorkout } from '../lib/repo';
 import { JournalEntryCard } from '../components/MealSummaryCard';
 import { EmptyState } from '../components/ui/EmptyState';
 import { Button } from '@/components/ui/button';
+import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import { PageLoading } from '../components/ui/PageState';
 import { dateKeyToTs, formatMonthYear } from '../lib/utils';
 import {
@@ -13,7 +14,6 @@ import {
   mealTypeForTime,
 } from '../lib/nutrition';
 import { useI18n } from '../lib/i18n';
-import { cn } from '../lib/utils';
 
 type JournalFilter = 'all' | 'workouts' | 'meals';
 
@@ -103,24 +103,12 @@ export function HistoryPage() {
         </div>
       </header>
 
-      <div className="grid grid-cols-3 gap-1 rounded-xl border border-border bg-card p-1">
-        {filters.map((item) => (
-          <button
-            key={item.value}
-            type="button"
-            onClick={() => setFilter(item.value)}
-            aria-pressed={filter === item.value}
-            className={cn(
-              'h-8 rounded-lg px-2 text-xs font-semibold transition-colors',
-              filter === item.value
-                ? 'bg-secondary text-foreground'
-                : 'text-quiet hover:text-ink',
-            )}
-          >
-            {item.label}
-          </button>
-        ))}
-      </div>
+      <SegmentedControl
+        value={filter}
+        onChange={setFilter}
+        ariaLabel={t('history.title')}
+        options={filters}
+      />
 
       {summaries.length === 0 ? (
         <EmptyState

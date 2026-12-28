@@ -8,7 +8,7 @@ import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { ResponsiveSheet } from '@/components/ui/responsive-sheet';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
-import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import { ExerciseListItem } from '../components/ExerciseListItem';
 import { useAllExercisesIncludingHidden } from '../lib/queries';
 import {
@@ -119,22 +119,15 @@ export function ManagePage() {
         />
       </div>
 
-      <Tabs value={tab} onValueChange={(value) => setTab(value as 'all' | 'custom')}>
-        <TabsList className="h-auto w-full rounded-xl border border-border bg-card p-1">
-          <TabsTrigger
-            value="all"
-            className="h-8 rounded-lg text-xs font-semibold data-[state=active]:bg-secondary data-[state=active]:text-foreground"
-          >
-            {t('manage.tabAll')}
-          </TabsTrigger>
-          <TabsTrigger
-            value="custom"
-            className="h-8 rounded-lg text-xs font-semibold data-[state=active]:bg-secondary data-[state=active]:text-foreground"
-          >
-            {t('manage.tabCustom')}
-          </TabsTrigger>
-        </TabsList>
-      </Tabs>
+      <SegmentedControl
+        value={tab}
+        onChange={setTab}
+        ariaLabel={t('manage.title')}
+        options={[
+          { value: 'all', label: t('manage.tabAll') },
+          { value: 'custom', label: t('manage.tabCustom') },
+        ]}
+      />
 
       {filtered.length ? (
         <>
