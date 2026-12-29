@@ -170,6 +170,45 @@ func (s *Service) syncNutrition(ctx context.Context, userID string, payload map[
 		canonicalByNorm[normalized] = &copyRow
 	}
 
+	// Meal items may reference food items that already exist on the server but
+	// were not included in this payload (for example, created through MCP).
+	foodIDForMeal := func(original string) string {
+		if mapped, ok := remapFood[original]; ok {
+			return mapped
+		}
+		return original
+	}
+	var referencedFoodIDs []string
+	seenReferencedFood := map[string]bool{}
+	for _, raw := range jsonutil.AsSlice(payload["meals"]) {
+		for _, rawItem := range jsonutil.AsSlice(jsonutil.AsMap(raw)["items"]) {
+			foodID := foodIDForMeal(jsonutil.AsString(jsonutil.AsMap(rawItem)["foodItemId"]))
+			if foodID == "" || seenReferencedFood[foodID] {
+				continue
+			}
+			if _, ok := existingFoodByID[foodID]; ok {
+				continue
+			}
+			seenReferencedFood[foodID] = true
+			referencedFoodIDs = append(referencedFoodIDs, foodID)
+		}
+	}
+	foreignFoodIDs := map[string]bool{}
+	if len(referencedFoodIDs) > 0 {
+		referencedRows, err := s.Store.FoodItemsByIDs(ctx, referencedFoodIDs)
+		if err != nil {
+			return err
+		}
+		for i := range referencedRows {
+			row := &referencedRows[i]
+			if row.OwnerID != userID {
+				foreignFoodIDs[row.ID] = true
+				continue
+			}
+			existingFoodByID[row.ID] = row
+		}
+	}
+
 	// 2. Tombstones for meals and meal items with ownership checks.
 	deletedMealIDs := exercises.UniqueStrings(stringList(payload["deletedMealIds"]))
 	deletedMeals, err := s.Store.MealsByIDs(ctx, deletedMealIDs)
@@ -286,12 +325,6 @@ func (s *Service) syncNutrition(ctx context.Context, userID string, payload map[
 	for _, id := range deletedMealIDs {
 		deletedMealSet[id] = true
 	}
-	foodIDForMeal := func(original string) string {
-		if mapped, ok := remapFood[original]; ok {
-			return mapped
-		}
-		return original
-	}
 
 	for _, raw := range rawMeals {
 		bundle := jsonutil.AsMap(raw)
@@ -400,6 +433,13 @@ func (s *Service) syncNutrition(ctx context.Context, userID string, payload map[
 			}
 			foodID := foodIDForMeal(jsonutil.AsString(value["foodItemId"]))
 			if _, okFood := existingFoodByID[foodID]; !okFood {
+				if foreignFoodIDs[foodID] {
+					return &apperr.ToolError{
+						Code:    "FOOD_ITEM_ID_CONFLICT",
+						Message: "Food item " + foodID + " already belongs to another user.",
+						Hint:    "Referencing another user's food item is not allowed. Change the id or clear local data.",
+					}
+				}
 				return apperr.Tool("INVALID_INPUT", "Unknown food item "+foodID+". Pass it in foodItems.")
 			}
 			if seenFood[foodID] {

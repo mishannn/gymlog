@@ -405,3 +405,106 @@ func TestNutritionSyncAndOwnership(t *testing.T) {
 		t.Fatalf("legacy sync compatibility: %d %v", status, state)
 	}
 }
+
+func TestNutritionSyncReferencesMCPFoodAndOwnership(t *testing.T) {
+	adminCookie := signIn(t, "admin@example.com", "password12345")
+	email := uniqueEmail("nutrition-sync-mcp-food")
+	createAdminUser(t, adminCookie, email, "password12345", "Nutrition Sync MCP Food", "user")
+	cookie := signIn(t, email, "password12345")
+	apiToken := oauthToken(t, cookie, testBase+"/api", "")["access_token"].(string)
+	mcpToken := oauthToken(t, cookie, testBase+"/mcp", "")["access_token"].(string)
+
+	created := tool(t, mcpToken, "create_food_item", map[string]any{
+		"request_id": "sync-mcp-food-1", "name": "Овсянка", "default_unit": "g", "calories": 370,
+	})
+	if created["ok"] != true {
+		t.Fatalf("create food via MCP: %v", created)
+	}
+	foodID := asString(mapAt(created, "food_item", "id"))
+	mealID := "22222222-3333-4444-8555-666666666661"
+	itemID := "22222222-3333-4444-8555-666666666662"
+	unknownMealID := "22222222-3333-4444-8555-666666666663"
+	unknownItemID := "22222222-3333-4444-8555-666666666664"
+	foreignMealID := "22222222-3333-4444-8555-666666666665"
+	foreignItemID := "22222222-3333-4444-8555-666666666666"
+
+	push := func(token string, body map[string]any) (int, map[string]any) {
+		resp, out := apiCall(t, token, "POST", "/api/sync", body)
+		return resp.StatusCode, out
+	}
+
+	// A meal created after a pull may reference an existing MCP food item
+	// without sending that food item in foodItems again.
+	status, state := push(apiToken, map[string]any{
+		"workouts": []any{},
+		"meals": []any{map[string]any{
+			"meal":  map[string]any{"id": mealID, "date": "2026-12-04", "mealType": "breakfast", "createdAt": 200, "updatedAt": 200},
+			"items": []any{map[string]any{"id": itemID, "foodItemId": foodID, "position": 1, "amount": 50, "unit": "g", "createdAt": 200, "updatedAt": 200}},
+		}},
+	})
+	if status != 200 {
+		t.Fatalf("sync meal referencing MCP food: %d %v", status, state)
+	}
+	meals, _ := state["meals"].([]any)
+	if len(meals) != 1 {
+		t.Fatalf("meals after sync: %v", state["meals"])
+	}
+	bundle := meals[0].(map[string]any)
+	items := bundle["items"].([]any)
+	if len(items) != 1 || asString(mapAt(items[0].(map[string]any), "foodItemId")) != foodID ||
+		mapAt(bundle, "calories") != float64(185) {
+		t.Fatalf("MCP food meal after sync: %v", bundle)
+	}
+
+	// Updating the meal still does not need to resend the food item.
+	status, state = push(apiToken, map[string]any{
+		"workouts": []any{},
+		"meals": []any{map[string]any{
+			"meal":  map[string]any{"id": mealID, "date": "2026-12-04", "mealType": "breakfast", "note": "updated", "createdAt": 200, "updatedAt": 300},
+			"items": []any{map[string]any{"id": itemID, "foodItemId": foodID, "position": 1, "amount": 80, "unit": "g", "createdAt": 200, "updatedAt": 300}},
+		}},
+	})
+	if status != 200 {
+		t.Fatalf("update meal referencing MCP food: %d %v", status, state)
+	}
+	meals, _ = state["meals"].([]any)
+	bundle = meals[0].(map[string]any)
+	if mapAt(bundle, "calories") != float64(296) {
+		t.Fatalf("updated MCP food meal: %v", bundle)
+	}
+
+	// A genuinely unknown food item is still rejected.
+	status, state = push(apiToken, map[string]any{
+		"workouts": []any{},
+		"meals": []any{map[string]any{
+			"meal":  map[string]any{"id": unknownMealID, "date": "2026-12-04", "mealType": "snack", "createdAt": 200, "updatedAt": 200},
+			"items": []any{map[string]any{"id": unknownItemID, "foodItemId": "22222222-3333-4444-8555-666666666669", "position": 1, "amount": 10, "unit": "g", "createdAt": 200, "updatedAt": 200}},
+		}},
+	})
+	if status != 400 || asString(mapAt(state, "error", "code")) != "INVALID_INPUT" {
+		t.Fatalf("unknown food sync: %d %v", status, state)
+	}
+
+	// Another user's food item cannot be referenced by id either.
+	otherEmail := uniqueEmail("nutrition-sync-mcp-food-other")
+	createAdminUser(t, adminCookie, otherEmail, "password12345", "Nutrition Sync MCP Food Other", "user")
+	otherCookie := signIn(t, otherEmail, "password12345")
+	otherMCP := oauthToken(t, otherCookie, testBase+"/mcp", "")["access_token"].(string)
+	otherFood := tool(t, otherMCP, "create_food_item", map[string]any{
+		"request_id": "sync-mcp-food-other-1", "name": "Чужая овсянка", "default_unit": "g",
+	})
+	if otherFood["ok"] != true {
+		t.Fatalf("create other food via MCP: %v", otherFood)
+	}
+	otherFoodID := asString(mapAt(otherFood, "food_item", "id"))
+	status, state = push(apiToken, map[string]any{
+		"workouts": []any{},
+		"meals": []any{map[string]any{
+			"meal":  map[string]any{"id": foreignMealID, "date": "2026-12-04", "mealType": "snack", "createdAt": 200, "updatedAt": 200},
+			"items": []any{map[string]any{"id": foreignItemID, "foodItemId": otherFoodID, "position": 1, "amount": 10, "unit": "g", "createdAt": 200, "updatedAt": 200}},
+		}},
+	})
+	if status != 409 || asString(mapAt(state, "error", "code")) != "FOOD_ITEM_ID_CONFLICT" {
+		t.Fatalf("foreign food reference sync: %d %v", status, state)
+	}
+}
