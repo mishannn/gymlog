@@ -1,16 +1,25 @@
 import { Link } from 'react-router-dom';
 import { ChevronRight } from 'lucide-react';
 import type { JournalSummary, MealSummary } from '../lib/queries';
-import { formatCalories, mealTypeLabel } from '../lib/nutrition';
+import { FOOD_MACRO_KEYS, formatCalories, formatMacros, mealTypeLabel } from '../lib/nutrition';
 import { dateKeyToTs, formatRelativeDay } from '../lib/utils';
 import { useI18n } from '../lib/i18n';
 import { WorkoutSummaryCard } from './WorkoutSummaryCard';
 
 export function MealSummaryCard({ summary }: { summary: MealSummary }) {
   const { t } = useI18n();
-  const { meal, foodNames, itemCount, calories, caloriesIncomplete } = summary;
+  const { meal, foodNames, itemCount, nutrition } = summary;
+  const { calories } = nutrition;
   const caloriesLabel =
-    calories === null ? null : formatCalories(calories, caloriesIncomplete);
+    calories.total === null ? null : formatCalories(calories.total, calories.incomplete);
+  const macrosLabel = formatMacros(
+    {
+      protein: nutrition.protein.total,
+      fat: nutrition.fat.total,
+      carbs: nutrition.carbs.total,
+    },
+    FOOD_MACRO_KEYS.some((key) => nutrition[key].incomplete),
+  );
   return (
     <Link
       to={`/meal/${meal.id}`}
@@ -26,6 +35,7 @@ export function MealSummaryCard({ summary }: { summary: MealSummary }) {
       <p className="mt-1 text-xs text-quiet tnum">
         {mealTypeLabel(meal.mealType)} · {t('common.items', { count: itemCount })}
         {caloriesLabel ? ` · ${caloriesLabel}` : ''}
+        {macrosLabel ? ` · ${macrosLabel}` : ''}
       </p>
       {foodNames.length ? (
         <p className="mt-2.5 line-clamp-2 text-[13px] leading-relaxed text-ink/85">

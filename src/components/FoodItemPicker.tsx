@@ -11,20 +11,20 @@ import {
   getLastMealItemForFood,
 } from '../lib/repo';
 import {
-  foodCaloriesMeta,
-  formatCalories,
+  foodNutritionMeta,
   formatFoodQuantity,
+  formatMealItemNutrition,
   foodUnitLabel,
   isFoodUnit,
-  mealItemCalories,
   normalizeFoodName,
-  parseFoodCaloriesInput,
+  parseFoodNutrientInputs,
   MAX_FOOD_AMOUNT,
   MAX_FOOD_NAME_LENGTH,
+  type FoodNutrientKey,
 } from '../lib/nutrition';
 import type { FoodItem, FoodUnit } from '../lib/types';
 import { FoodUnitSelect } from './FoodUnitSelect';
-import { FoodCaloriesField } from './FoodCaloriesField';
+import { FoodNutrientFields } from './FoodNutrientField';
 import { useI18n } from '../lib/i18n';
 
 function defaultAmount(unit: FoodUnit) {
@@ -33,6 +33,10 @@ function defaultAmount(unit: FoodUnit) {
 
 function amountStep(unit: FoodUnit) {
   return unit === 'pcs' ? 1 : 10;
+}
+
+function emptyNutrientInputs(): Record<FoodNutrientKey, string> {
+  return { calories: '', protein: '', fat: '', carbs: '' };
 }
 
 interface FoodItemPickerProps {
@@ -53,7 +57,9 @@ export function FoodItemPicker({ open, onClose, mealId, existingIds }: FoodItemP
   const [createMode, setCreateMode] = useState(false);
   const [createName, setCreateName] = useState('');
   const [createUnit, setCreateUnit] = useState<FoodUnit>('g');
-  const [createCalories, setCreateCalories] = useState('');
+  const [createNutrients, setCreateNutrients] = useState<Record<FoodNutrientKey, string>>(
+    emptyNutrientInputs,
+  );
   const [createAmount, setCreateAmount] = useState(100);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -100,7 +106,7 @@ export function FoodItemPicker({ open, onClose, mealId, existingIds }: FoodItemP
     const initialUnit: FoodUnit = 'g';
     setCreateName(query.trim().slice(0, MAX_FOOD_NAME_LENGTH));
     setCreateUnit(initialUnit);
-    setCreateCalories('');
+    setCreateNutrients(emptyNutrientInputs());
     setCreateAmount(defaultAmount(initialUnit));
     setError('');
     setCreateMode(true);
@@ -131,9 +137,9 @@ export function FoodItemPicker({ open, onClose, mealId, existingIds }: FoodItemP
       setError(t('picker.nameRequired'));
       return;
     }
-    const parsedCalories = parseFoodCaloriesInput(createCalories);
-    if (!parsedCalories.ok) {
-      setError(t('foods.caloriesInvalid'));
+    const parsed = parseFoodNutrientInputs(createNutrients);
+    if (!parsed.ok) {
+      setError(t('foods.nutritionInvalid'));
       return;
     }
     setSaving(true);
@@ -142,7 +148,7 @@ export function FoodItemPicker({ open, onClose, mealId, existingIds }: FoodItemP
       await createFoodItemAndAddToMeal(mealId, {
         name: createName,
         defaultUnit: createUnit,
-        calories: parsedCalories.value,
+        ...parsed.values,
         amount: createAmount,
       });
       onClose();
@@ -158,8 +164,6 @@ export function FoodItemPicker({ open, onClose, mealId, existingIds }: FoodItemP
     : createMode
       ? t('picker.createTitle')
       : t('picker.title');
-
-  const selectedCalories = selected ? mealItemCalories(selected, amount, unit) : null;
 
   return (
     <ResponsiveSheet
@@ -200,12 +204,7 @@ export function FoodItemPicker({ open, onClose, mealId, existingIds }: FoodItemP
             <FoodUnitSelect value={unit} onChange={setUnit} />
           </div>
           <p className="text-center text-xs text-quiet tnum">
-            {formatFoodQuantity(amount, unit)} ·{' '}
-            {selectedCalories === null
-              ? selected?.calories !== undefined
-                ? foodCaloriesMeta(selected)
-                : t('nutrition.caloriesUnknown')
-              : formatCalories(selectedCalories)}
+            {formatFoodQuantity(amount, unit)} · {formatMealItemNutrition(selected, amount, unit)}
           </p>
           {error ? <p className="text-xs font-medium text-danger">{error}</p> : null}
           <Button size="lg" className="w-full" onClick={submitExisting} disabled={saving}>
@@ -243,7 +242,13 @@ export function FoodItemPicker({ open, onClose, mealId, existingIds }: FoodItemP
             </span>
             <FoodUnitSelect value={createUnit} onChange={changeCreateUnit} />
           </div>
-          <FoodCaloriesField unit={createUnit} value={createCalories} onChange={setCreateCalories} />
+          <FoodNutrientFields
+            unit={createUnit}
+            values={createNutrients}
+            onChange={(key, value) =>
+              setCreateNutrients((prev) => ({ ...prev, [key]: value }))
+            }
+          />
           <div>
             <span className="mb-1 block text-xs font-medium text-quiet">
               {t('picker.amount')}
@@ -375,7 +380,7 @@ function FoodRow({
         <span className="min-w-0 flex-1">
           <span className="block truncate text-[15px] font-semibold text-ink">{item.name}</span>
           <span className="mt-0.5 block truncate text-xs text-quiet tnum">
-            {foodCaloriesMeta(item)}
+            {foodNutritionMeta(item)}
           </span>
         </span>
       </span>

@@ -3,6 +3,7 @@ import { buildSearchText } from './aliases';
 import type {
   Exercise,
   FoodItem,
+  FoodNutrients,
   FoodUnit,
   Meal,
   MealItem,
@@ -14,13 +15,14 @@ import type {
 import { todayKey } from './utils';
 import { recordLocalDeletes } from './sync/engine';
 import {
+  FOOD_NUTRIENT_KEYS,
   isFoodUnit,
   isMealType,
   isValidFoodAmount,
-  isValidFoodCalories,
+  isValidFoodNutrient,
   MAX_FOOD_NAME_LENGTH,
   normalizeFoodAmount,
-  normalizeFoodCalories,
+  normalizeFoodNutrient,
   normalizeFoodName,
 } from './nutrition';
 
@@ -226,10 +228,9 @@ export class FoodItemConflictError extends Error {
   }
 }
 
-export interface FoodItemInput {
+export interface FoodItemInput extends FoodNutrients {
   name: string;
   defaultUnit: FoodUnit;
-  calories?: number;
 }
 
 function validateFoodItemInput(input: FoodItemInput) {
@@ -237,16 +238,25 @@ function validateFoodItemInput(input: FoodItemInput) {
   if (!name) throw new Error('FOOD_NAME_REQUIRED');
   if (name.length > MAX_FOOD_NAME_LENGTH) throw new Error('FOOD_NAME_TOO_LONG');
   if (!isFoodUnit(input.defaultUnit)) throw new Error('INVALID_FOOD_UNIT');
-  let calories: number | undefined;
-  if (input.calories !== undefined) {
-    if (!isValidFoodCalories(input.calories)) throw new Error('INVALID_FOOD_CALORIES');
-    calories = normalizeFoodCalories(input.calories);
+  const nutrients: FoodNutrients = {
+    calories: undefined,
+    protein: undefined,
+    fat: undefined,
+    carbs: undefined,
+  };
+  for (const key of FOOD_NUTRIENT_KEYS) {
+    const value = input[key];
+    if (value === undefined) continue;
+    if (!isValidFoodNutrient(key, value)) {
+      throw new Error(`INVALID_FOOD_${key.toUpperCase()}`);
+    }
+    nutrients[key] = normalizeFoodNutrient(value);
   }
   return {
     name,
     normalizedName: normalizeFoodName(name),
     defaultUnit: input.defaultUnit,
-    calories,
+    ...nutrients,
   };
 }
 
@@ -434,9 +444,7 @@ export async function createFoodItemAndAddToMeal(
       } else if (!foodItem.isActive) {
         foodItem = {
           ...foodItem,
-          name: prepared.name,
-          defaultUnit: prepared.defaultUnit,
-          calories: prepared.calories,
+          ...prepared,
           isActive: true,
           updatedAt: now,
         };

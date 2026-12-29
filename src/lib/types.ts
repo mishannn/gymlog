@@ -105,16 +105,22 @@ export type FoodUnit = 'g' | 'ml' | 'pcs';
 
 export type MealType = 'breakfast' | 'lunch' | 'dinner' | 'snack';
 
-export interface FoodItem {
+export interface FoodNutrients {
+  /**
+   * Optional values for the default unit: calories are kcal and macros are
+   * grams per 100 g/ml for g/ml, or per piece for pcs.
+   */
+  calories?: number;
+  protein?: number;
+  fat?: number;
+  carbs?: number;
+}
+
+export interface FoodItem extends FoodNutrients {
   id: string;
   name: string;
   normalizedName: string;
   defaultUnit: FoodUnit;
-  /**
-   * Optional calories for the default unit: kcal per 100 g/ml for g/ml,
-   * or kcal per piece for pcs.
-   */
-  calories?: number;
   isActive: boolean;
   createdAt: number;
   updatedAt: number;

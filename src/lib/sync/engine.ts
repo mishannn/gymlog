@@ -3,6 +3,7 @@ import { t } from '../i18n';
 import type {
   Exercise,
   FoodItem,
+  FoodNutrients,
   FoodUnit,
   Meal,
   MealItem,
@@ -11,7 +12,15 @@ import type {
   WorkoutExercise,
   WorkoutSet,
 } from '../types';
-import { isFoodUnit, isMealType, normalizeFoodName } from '../nutrition';
+import {
+  FOOD_NUTRIENT_KEYS,
+  isFoodUnit,
+  isMealType,
+  isValidFoodNutrient,
+  normalizeFoodName,
+  normalizeFoodNutrient,
+  type FoodNutrientKey,
+} from '../nutrition';
 import { SYNC_CONFIGURED } from './config';
 import {
   AuthError,
@@ -268,10 +277,26 @@ function foodItemInput(item: FoodItem): SyncFoodItemInput {
     name: item.name,
     defaultUnit: item.defaultUnit,
     calories: item.calories ?? null,
+    protein: item.protein ?? null,
+    fat: item.fat ?? null,
+    carbs: item.carbs ?? null,
     isActive: item.isActive,
     createdAt: item.createdAt,
     updatedAt: item.updatedAt,
   };
+}
+
+function remoteFoodNutrients(
+  remote: Partial<Record<FoodNutrientKey, number | null>>,
+): FoodNutrients {
+  const nutrients: FoodNutrients = {};
+  for (const key of FOOD_NUTRIENT_KEYS) {
+    const value = remote[key];
+    if (typeof value === 'number' && isValidFoodNutrient(key, value)) {
+      nutrients[key] = normalizeFoodNutrient(value);
+    }
+  }
+  return nutrients;
 }
 
 async function collectChanges(initial: boolean, lastSyncedAt: number): Promise<CollectedChanges> {
@@ -572,16 +597,12 @@ async function applyUnion(response: SyncResponse, requestStart: number) {
       const local = await db.foodItems.get(remote.id);
       if (local && local.updatedAt >= requestStart) continue;
       const defaultUnit = isFoodUnit(remote.defaultUnit) ? remote.defaultUnit : 'g';
-      const calories =
-        typeof remote.calories === 'number' && Number.isFinite(remote.calories)
-          ? remote.calories
-          : undefined;
       await db.foodItems.put({
         id: remote.id,
         name: remote.name,
         normalizedName: remote.normalizedName || normalizeFoodName(remote.name),
         defaultUnit,
-        calories,
+        ...remoteFoodNutrients(remote),
         isActive: remote.isActive,
         createdAt: remote.createdAt,
         updatedAt: remote.updatedAt,

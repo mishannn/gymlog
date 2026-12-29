@@ -9,7 +9,9 @@ import { useJournalSummaries, useTodayNutrition, useWeekStats } from '../lib/que
 import { createMeal, createWorkout } from '../lib/repo';
 import {
   currentTimeValue,
+  FOOD_MACRO_KEYS,
   formatCalories,
+  formatMacros,
   mealTypeForTime,
 } from '../lib/nutrition';
 import { capitalize, formatDate, formatVolume, todayKey } from '../lib/utils';
@@ -23,6 +25,19 @@ export function HomePage() {
   const summaries = useJournalSummaries(3);
   const [date, setDate] = useState(todayKey);
   const [creating, setCreating] = useState<'workout' | 'meal' | null>(null);
+
+  const today = todayNutrition?.nutrition;
+  const todayCalories = today?.calories;
+  const todayMacros = today
+    ? formatMacros(
+        {
+          protein: today.protein.total,
+          fat: today.fat.total,
+          carbs: today.carbs.total,
+        },
+        FOOD_MACRO_KEYS.some((key) => today[key].incomplete),
+      )
+    : '';
 
   const handleCreateWorkout = async () => {
     if (!date || creating) return;
@@ -119,15 +134,16 @@ export function HomePage() {
         </div>
         <div className="rounded-2xl border border-line bg-panel px-3 py-3.5">
           <p className="text-xl font-semibold tracking-tight tnum">
-            {todayNutrition === undefined
+            {!todayCalories || todayCalories.total === null
               ? t('common.dash')
-              : todayNutrition.calories === null
-                ? t('common.dash')
-                : formatCalories(todayNutrition.calories, todayNutrition.caloriesIncomplete)}
+              : formatCalories(todayCalories.total, todayCalories.incomplete)}
           </p>
           <p className="mt-0.5 text-[11px] font-medium text-quiet">
             {t('home.caloriesToday')}
           </p>
+          {todayMacros ? (
+            <p className="mt-1 truncate text-[10px] text-quiet tnum">{todayMacros}</p>
+          ) : null}
         </div>
       </section>
 

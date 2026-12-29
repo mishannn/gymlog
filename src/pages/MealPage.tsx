@@ -28,13 +28,17 @@ import {
 } from '../lib/repo';
 import {
   currentTimeValue,
-  foodCaloriesMeta,
+  FOOD_MACRO_KEYS,
   formatCalories,
   formatFoodQuantity,
+  formatMacros,
+  formatMealItemNutrition,
+  formatNutrient,
   foodUnitLabel,
-  mealItemCalories,
+  mealItemNutrition,
   mealTypeLabel,
-  summarizeMealCalories,
+  nutrientLabel,
+  summarizeMealNutrition,
   MEAL_TYPES,
   MAX_FOOD_AMOUNT,
   MAX_MEAL_NOTE_LENGTH,
@@ -92,10 +96,11 @@ export function MealPage() {
 
   const { meal, items } = bundle;
   const invalidTime = Boolean(timeDraft && !/^([01]\d|2[0-3]):[0-5]\d$/.test(timeDraft));
-  const calories = summarizeMealCalories(
+  const nutrition = summarizeMealNutrition(
     items.map((entry) => entry.item),
     new Map(items.map((entry) => [entry.foodItem.id, entry.foodItem])),
   );
+  const calories = nutrition.calories;
   const caloriesText =
     calories.total === null
       ? t('common.dash')
@@ -259,6 +264,21 @@ export function MealPage() {
             <p className="mt-1 text-[10px] text-quiet">{t('meal.caloriesLabel')}</p>
           </div>
         </div>
+        <div className="mt-3 grid grid-cols-3 gap-2 border-t border-line/60 pt-3">
+          {FOOD_MACRO_KEYS.map((key) => {
+            const summary = nutrition[key];
+            return (
+              <div key={key} className="min-w-0">
+                <p className="text-sm font-semibold leading-none tracking-tight tnum">
+                  {summary.total === null
+                    ? t('common.dash')
+                    : formatNutrient(key, summary.total, summary.incomplete)}
+                </p>
+                <p className="mt-1 truncate text-[10px] text-quiet">{nutrientLabel(key)}</p>
+              </div>
+            );
+          })}
+        </div>
       </section>
 
       <section className="rounded-2xl border border-line bg-panel p-4">
@@ -287,11 +307,13 @@ export function MealPage() {
         ) : (
           <div className="mt-3 space-y-1.5">
             {items.map((entry, index) => {
-              const itemCalories = mealItemCalories(
+              const itemNutrition = mealItemNutrition(
                 entry.foodItem,
                 entry.item.amount,
                 entry.item.unit,
               );
+              const itemCalories = itemNutrition.calories;
+              const itemMacros = formatMacros(itemNutrition);
               return editingItemId === entry.item.id ? (
                 <MealItemEditor
                   key={entry.item.id}
@@ -314,6 +336,7 @@ export function MealPage() {
                     </span>
                     <span className="mt-0.5 block text-[11px] text-quiet tnum">
                       {formatFoodQuantity(entry.item.amount, entry.item.unit)}
+                      {itemMacros ? ` · ${itemMacros}` : ''}
                     </span>
                   </span>
                   {itemCalories !== null ? (
@@ -400,7 +423,6 @@ function MealItemEditor({
   const [amount, setAmount] = useState(entry.item.amount);
   const [unit, setUnit] = useState<FoodUnit>(entry.item.unit);
   const [busy, setBusy] = useState(false);
-  const calories = mealItemCalories(entry.foodItem, amount, unit);
 
   const save = async () => {
     setBusy(true);
@@ -440,11 +462,7 @@ function MealItemEditor({
         <FoodUnitSelect value={unit} onChange={setUnit} />
       </div>
       <p className="px-0.5 text-[11px] text-quiet tnum">
-        {calories === null
-          ? entry.foodItem.calories !== undefined
-            ? foodCaloriesMeta(entry.foodItem)
-            : t('nutrition.caloriesUnknown')
-          : formatCalories(calories)}
+        {formatMealItemNutrition(entry.foodItem, amount, unit)}
       </p>
       <div className="flex gap-2">
         <Button size="sm" className="flex-1" onClick={save} disabled={busy}>

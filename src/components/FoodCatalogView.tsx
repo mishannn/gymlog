@@ -6,7 +6,7 @@ import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { ResponsiveSheet } from '@/components/ui/responsive-sheet';
 import { Input } from '@/components/ui/input';
 import { EmptyState } from '@/components/ui/EmptyState';
-import { FoodCaloriesField } from './FoodCaloriesField';
+import { FoodNutrientFields } from './FoodNutrientField';
 import { FoodUnitSelect } from './FoodUnitSelect';
 import { useFoodItems, useFoodUsageCounts } from '../lib/queries';
 import {
@@ -16,11 +16,12 @@ import {
   updateFoodItem,
 } from '../lib/repo';
 import {
-  foodCaloriesInputValue,
-  foodCaloriesMeta,
+  foodNutrientInputValue,
+  foodNutritionMeta,
   normalizeFoodName,
-  parseFoodCaloriesInput,
+  parseFoodNutrientInputs,
   MAX_FOOD_NAME_LENGTH,
+  type FoodNutrientKey,
 } from '../lib/nutrition';
 import type { FoodItem, FoodUnit } from '../lib/types';
 import { useI18n } from '../lib/i18n';
@@ -105,7 +106,7 @@ export function FoodCatalogView() {
                     {item.name}
                   </span>
                   <span className="mt-0.5 block truncate text-xs text-quiet tnum">
-                    {foodCaloriesMeta(item)} · {t('foods.uses', { count: usage?.get(item.id) ?? 0 })}
+                    {foodNutritionMeta(item)} · {t('foods.uses', { count: usage?.get(item.id) ?? 0 })}
                   </span>
                 </span>
               </button>
@@ -187,7 +188,12 @@ function FoodForm({
   const { t } = useI18n();
   const [name, setName] = useState(initial?.name ?? '');
   const [unit, setUnit] = useState<FoodUnit>(initial?.defaultUnit ?? 'g');
-  const [calories, setCalories] = useState(foodCaloriesInputValue(initial?.calories));
+  const [nutrients, setNutrients] = useState<Record<FoodNutrientKey, string>>(() => ({
+    calories: foodNutrientInputValue(initial?.calories),
+    protein: foodNutrientInputValue(initial?.protein),
+    fat: foodNutrientInputValue(initial?.fat),
+    carbs: foodNutrientInputValue(initial?.carbs),
+  }));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
 
@@ -197,15 +203,15 @@ function FoodForm({
       setError(t('foods.nameRequired'));
       return;
     }
-    const parsedCalories = parseFoodCaloriesInput(calories);
-    if (!parsedCalories.ok) {
-      setError(t('foods.caloriesInvalid'));
+    const parsed = parseFoodNutrientInputs(nutrients);
+    if (!parsed.ok) {
+      setError(t('foods.nutritionInvalid'));
       return;
     }
     setSaving(true);
     setError('');
     try {
-      const input = { name, defaultUnit: unit, calories: parsedCalories.value };
+      const input = { name, defaultUnit: unit, ...parsed.values };
       if (initial) {
         await updateFoodItem(initial.id, input);
         onSaved(t('foods.savedEdit'));
@@ -243,7 +249,12 @@ function FoodForm({
           {t('foods.defaultUnitHint')}
         </p>
       </div>
-      <FoodCaloriesField unit={unit} value={calories} onChange={setCalories} showHint />
+      <FoodNutrientFields
+        unit={unit}
+        values={nutrients}
+        onChange={(key, value) => setNutrients((prev) => ({ ...prev, [key]: value }))}
+        showHint
+      />
       {error ? <p className="text-xs font-medium text-danger">{error}</p> : null}
       <Button type="submit" size="lg" className="w-full" disabled={saving}>
         {t('common.save')}
