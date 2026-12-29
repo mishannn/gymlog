@@ -341,6 +341,155 @@ func TestCIMDAuthorizationFlow(t *testing.T) {
 	}
 }
 
+func TestCIMDPinnedFallbackWhenMetadataFetchIsBlocked(t *testing.T) {
+	ctx := context.Background()
+	originalFetch := testSvcs.OAuth.CIMDFetch
+	defer func() { testSvcs.OAuth.CIMDFetch = originalFetch }()
+	testSvcs.OAuth.CIMDFetch = func(_ context.Context, id string) (map[string]any, error) {
+		return nil, errors.New("client metadata endpoint returned HTTP 403")
+	}
+
+	email := uniqueEmail("cimd-fallback")
+	if _, err := createUser(DB, email, "password12345", "Fallback", "user", true, nil); err != nil {
+		t.Fatalf("create user: %v", err)
+	}
+	cookie := signIn(t, email, "password12345")
+
+	cases := []struct {
+		clientID, redirectURI, name string
+	}{
+		{"https://chatgpt.com/oauth/client.json", "https://chatgpt.com/connector_platform_oauth_redirect", "ChatGPT"},
+		{"https://chatgpt.com/oauth/codex/client.json", "http://127.0.0.1:43130/callback", "Codex"},
+		{"https://claude.ai/oauth/mcp-oauth-client-metadata", "https://claude.ai/api/mcp/auth_callback", "Claude"},
+		{"https://claude.ai/oauth/claude-code-client-metadata", "http://localhost:43131/callback", "Claude Code"},
+		{"https://grok.com/oauth/mcp-client.json", "https://grok.com/connectors-oauth-exchange-code/", "Grok"},
+		{"https://antigravity.google/oauth/client-metadata.json", "https://antigravity.google/oauth-callback", "Google Antigravity"},
+		{"https://cursor.com/oauth/mcp-client.json", "https://www.cursor.com/agents/mcp/oauth/callback", "Cursor"},
+		{"https://vscode.dev/oauth/client-metadata.json", "https://vscode.dev/redirect", "Visual Studio Code"},
+	}
+	for _, tc := range cases {
+		q := url.Values{}
+		q.Set("client_id", tc.clientID)
+		q.Set("redirect_uri", tc.redirectURI)
+		q.Set("response_type", "code")
+		q.Set("scope", "openid email offline_access gymlog:read gymlog:write")
+		q.Set("state", "fallback-state")
+		q.Set("code_challenge", pkceChallengeFor(newVerifier()))
+		q.Set("code_challenge_method", "S256")
+		q.Set("resource", testBase+"/mcp")
+		resp, raw := doRequest(t, "GET", "/api/auth/oauth2/authorize?"+q.Encode(), "", map[string]string{"cookie": cookie})
+		if resp.StatusCode != 302 || !strings.HasPrefix(resp.Header.Get("Location"), "/consent?") {
+			t.Fatalf("%s: authorize: %d %s loc=%s", tc.clientID, resp.StatusCode, raw, resp.Header.Get("Location"))
+		}
+		consentResp, consentHTML := doRequest(t, "GET", resp.Header.Get("Location"), "", map[string]string{"cookie": cookie})
+		if consentResp.StatusCode != 200 || !strings.Contains(consentHTML, tc.name) {
+			t.Fatalf("%s: consent page: %d %s", tc.clientID, consentResp.StatusCode, consentHTML)
+		}
+		row, err := testSvcs.Store.GetOAuthClientByClientID(ctx, tc.clientID)
+		if err != nil || row.Name == nil || *row.Name != tc.name {
+			t.Fatalf("%s: stored client = %+v err=%v", tc.clientID, row, err)
+		}
+		if row.ClientDiscoveryId == nil || *row.ClientDiscoveryId != tc.clientID {
+			t.Fatalf("%s: clientDiscoveryId = %v", tc.clientID, row.ClientDiscoveryId)
+		}
+	}
+}
+
+func TestCIMDChatGPTFallbackFullFlow(t *testing.T) {
+	originalFetch := testSvcs.OAuth.CIMDFetch
+	defer func() { testSvcs.OAuth.CIMDFetch = originalFetch }()
+	testSvcs.OAuth.CIMDFetch = func(_ context.Context, id string) (map[string]any, error) {
+		return nil, errors.New("client metadata endpoint returned HTTP 403")
+	}
+
+	email := uniqueEmail("chatgpt-fallback")
+	if _, err := createUser(DB, email, "password12345", "ChatGPT User", "user", true, nil); err != nil {
+		t.Fatalf("create user: %v", err)
+	}
+	cookie := signIn(t, email, "password12345")
+	const (
+		clientID    = "https://chatgpt.com/oauth/client.json"
+		redirectURI = "https://chatgpt.com/connector_platform_oauth_redirect"
+		state       = "oauth_s_6b33b07b8a548191a8299d70d31f1e5e"
+	)
+	verifier := newVerifier()
+	q := url.Values{}
+	q.Set("client_id", clientID)
+	q.Set("redirect_uri", redirectURI)
+	q.Set("response_type", "code")
+	q.Set("scope", "openid email offline_access gymlog:read gymlog:write")
+	q.Set("state", state)
+	q.Set("code_challenge", pkceChallengeFor(verifier))
+	q.Set("code_challenge_method", "S256")
+	q.Set("resource", testBase+"/mcp")
+	q.Set("ui_locales", "ru-RU")
+
+	resp, raw := doRequest(t, "GET", "/api/auth/oauth2/authorize?"+q.Encode(), "", map[string]string{"cookie": cookie})
+	if resp.StatusCode != 302 || !strings.HasPrefix(resp.Header.Get("Location"), "/consent?") {
+		t.Fatalf("authorize: %d %s loc=%s", resp.StatusCode, raw, resp.Header.Get("Location"))
+	}
+	consentResp, consentHTML := doRequest(t, "GET", resp.Header.Get("Location"), "", map[string]string{"cookie": cookie})
+	if consentResp.StatusCode != 200 || !strings.Contains(consentHTML, "ChatGPT") {
+		t.Fatalf("consent page: %d %s", consentResp.StatusCode, consentHTML)
+	}
+	form := url.Values{}
+	form.Set("csrf", htmlValue(t, consentHTML, "csrf"))
+	form.Set("oauth_query", htmlValue(t, consentHTML, "oauth_query"))
+	form.Set("decision", "allow")
+	form.Set("lang", "en")
+	accepted, acceptedRaw := doRequest(t, "POST", "/consent", form.Encode(), map[string]string{
+		"origin": testBase, "cookie": cookie + "; " + cookieHeader(consentResp),
+		"content-type": "application/x-www-form-urlencoded",
+	})
+	if accepted.StatusCode != 302 {
+		t.Fatalf("consent submit: %d %s", accepted.StatusCode, acceptedRaw)
+	}
+	location := accepted.Header.Get("Location")
+	if !strings.HasPrefix(location, redirectURI+"?") {
+		t.Fatalf("consent redirect = %q", location)
+	}
+	parsed, err := url.Parse(location)
+	if err != nil {
+		t.Fatalf("parse redirect: %v", err)
+	}
+	code := parsed.Query().Get("code")
+	if code == "" || parsed.Query().Get("state") != state {
+		t.Fatalf("redirect query = %v", parsed.Query())
+	}
+
+	tokenForm := url.Values{}
+	tokenForm.Set("grant_type", "authorization_code")
+	tokenForm.Set("code", code)
+	tokenForm.Set("redirect_uri", redirectURI)
+	tokenForm.Set("client_id", clientID)
+	tokenForm.Set("code_verifier", verifier)
+	tokenResp, tokenRaw := doRequest(t, "POST", "/api/auth/oauth2/token", tokenForm.Encode(), map[string]string{
+		"content-type": "application/x-www-form-urlencoded",
+	})
+	if tokenResp.StatusCode != 200 {
+		t.Fatalf("token exchange: %d %s", tokenResp.StatusCode, tokenRaw)
+	}
+	var tokens map[string]any
+	if err := json.Unmarshal([]byte(tokenRaw), &tokens); err != nil {
+		t.Fatalf("token JSON: %v", err)
+	}
+	accessToken, _ := tokens["access_token"].(string)
+	if accessToken == "" || tokens["refresh_token"] == nil {
+		t.Fatalf("token response: %v", tokens)
+	}
+	claims := testJWTClaims(t, accessToken)
+	if claims["client_id"] != clientID || claims["aud"] != testBase+"/mcp" {
+		t.Fatalf("access token claims: %v", claims)
+	}
+	status, payload := mcpCall(t, accessToken, "tools/list", map[string]any{})
+	if status != 200 {
+		t.Fatalf("mcp tools/list: %d %v", status, payload)
+	}
+	if toolsList, _ := mapAt(payload, "result", "tools").([]any); len(toolsList) == 0 {
+		t.Fatalf("mcp tools/list returned no tools: %v", payload)
+	}
+}
+
 func TestCIMDInvalidMetadataAndSSRFGuards(t *testing.T) {
 	ctx := context.Background()
 	const (

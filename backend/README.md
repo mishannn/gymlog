@@ -194,8 +194,16 @@ The document must contain a matching `client_id`, `client_name`, valid
 `redirect_uris`, the `none` token endpoint auth method, and
 `authorization_code`/`code` in its grant/response types. Resolved documents
 are cached for up to an hour and re-fetched when stale; regular user consent
-is still required. For CIMD clients, loopback redirect URIs (`localhost`,
-`127.0.0.1`, `::1`) are matched ignoring the port, as RFC 8252 requires, so
+is still required.
+
+For known clients whose metadata endpoints block server-side fetches (WAF
+challenges or regional redirects), pinned copies of their public documents are
+embedded in `internal/oauth/cimd_fallbacks/`. They are used only when the live
+fetch for the exact same `client_id` fails: ChatGPT, Codex, Claude, Claude
+Code, Grok, Cursor, VS Code and Google Antigravity. Unknown URLs still fail
+closed when their document cannot be fetched. For CIMD clients, loopback
+redirect URIs (`localhost`, `127.0.0.1`, `::1`) are matched ignoring the port,
+as RFC 8252 requires, so
 native clients can use ephemeral callback ports while pre-registered clients
 keep exact matching.
 

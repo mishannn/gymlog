@@ -487,6 +487,21 @@ func parseCIMDMetadata(clientID string, raw map[string]any) (*cimdClientMetadata
 }
 
 func (s *Service) fetchCIMDMetadata(ctx context.Context, clientID string) (map[string]any, error) {
+	metadata, err := s.fetchCIMDMetadataLive(ctx, clientID)
+	if err == nil {
+		return metadata, nil
+	}
+	// Metadata endpoints for some large MCP clients (ChatGPT, Claude, Grok)
+	// block server-side fetches with a WAF challenge or a regional redirect.
+	// For known client IDs, fall back to the pinned copy when the live fetch
+	// fails; unknown URLs keep the original error and are rejected.
+	if fallback, ok := cimdFallbackMetadata(clientID); ok {
+		return fallback, nil
+	}
+	return nil, err
+}
+
+func (s *Service) fetchCIMDMetadataLive(ctx context.Context, clientID string) (map[string]any, error) {
 	if s.CIMDFetch != nil {
 		metadata, err := s.CIMDFetch(ctx, clientID)
 		if err != nil {

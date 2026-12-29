@@ -369,6 +369,54 @@ func requireCIMDError(t *testing.T, err error, transient bool) {
 	}
 }
 
+func TestCIMDPinnedFallbackDocuments(t *testing.T) {
+	cases := []struct {
+		clientID, name, redirect string
+	}{
+		{"https://chatgpt.com/oauth/client.json", "ChatGPT", "https://chatgpt.com/connector_platform_oauth_redirect"},
+		{"https://chatgpt.com/oauth/codex/client.json", "Codex", "http://127.0.0.1/callback"},
+		{"https://claude.ai/oauth/mcp-oauth-client-metadata", "Claude", "https://claude.ai/api/mcp/auth_callback"},
+		{"https://claude.ai/oauth/claude-code-client-metadata", "Claude Code", "http://localhost/callback"},
+		{"https://grok.com/oauth/mcp-client.json", "Grok", "https://grok.com/connectors-oauth-exchange-code/"},
+		{"https://antigravity.google/oauth/client-metadata.json", "Google Antigravity", "https://antigravity.google/oauth-callback"},
+		{"https://cursor.com/oauth/mcp-client.json", "Cursor", "https://www.cursor.com/agents/mcp/oauth/callback"},
+		{"https://vscode.dev/oauth/client-metadata.json", "Visual Studio Code", "http://127.0.0.1:33418/"},
+	}
+	if len(cimdFallbackDocuments) != len(cases) {
+		t.Fatalf("fallback documents = %d, want %d", len(cimdFallbackDocuments), len(cases))
+	}
+	for _, tc := range cases {
+		raw, ok := cimdFallbackMetadata(tc.clientID)
+		if !ok {
+			t.Fatalf("no fallback for %s", tc.clientID)
+		}
+		parsed, err := parseCIMDMetadata(tc.clientID, raw)
+		if err != nil {
+			t.Fatalf("parse fallback %s: %v", tc.clientID, err)
+		}
+		if parsed.ClientName != tc.name {
+			t.Fatalf("%s client_name = %q, want %q", tc.clientID, parsed.ClientName, tc.name)
+		}
+		if parsed.TokenEndpointAuthMethod != "none" {
+			t.Fatalf("%s auth method = %q, want none", tc.clientID, parsed.TokenEndpointAuthMethod)
+		}
+		if !containsString(parsed.RedirectURIs, tc.redirect) {
+			t.Fatalf("%s redirects = %v, missing %q", tc.clientID, parsed.RedirectURIs, tc.redirect)
+		}
+		if !containsString(parsed.GrantTypes, "authorization_code") || !containsString(parsed.GrantTypes, "refresh_token") {
+			t.Fatalf("%s grants = %v", tc.clientID, parsed.GrantTypes)
+		}
+	}
+
+	// Callers receive a copy and cannot mutate the pinned document.
+	first, _ := cimdFallbackMetadata(cases[0].clientID)
+	first["client_name"] = "Mutated"
+	second, _ := cimdFallbackMetadata(cases[0].clientID)
+	if second["client_name"] != cases[0].name {
+		t.Fatalf("pinned fallback was mutated: %v", second["client_name"])
+	}
+}
+
 func TestFetchCIMDDocument(t *testing.T) {
 	var gotAccept string
 	var redirectedHits int
