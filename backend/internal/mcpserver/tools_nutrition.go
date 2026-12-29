@@ -11,13 +11,31 @@ import (
 	"gymlog/internal/services"
 )
 
-func nutritionCaloriesSchema() map[string]any {
+func nutritionNutrientSchema(description string, maximum int) map[string]any {
 	return map[string]any{
 		"type":        []string{"number", "null"},
 		"minimum":     0,
-		"maximum":     10000,
-		"description": "Optional calories: kcal per 100 g or 100 ml for g/ml units, or kcal per piece for pcs. Null clears it on update.",
+		"maximum":     maximum,
+		"description": description,
 	}
+}
+
+func nutritionMacroSchema(name string) map[string]any {
+	return nutritionNutrientSchema(
+		"Optional "+name+" in grams per 100 g or 100 ml for g/ml units, or grams per piece for pcs. Null clears it on update.",
+		1000,
+	)
+}
+
+func withNutritionSchemas(fields map[string]any) map[string]any {
+	fields["calories"] = nutritionNutrientSchema(
+		"Optional calories: kcal per 100 g or 100 ml for g/ml units, or kcal per piece for pcs. Null clears it on update.",
+		10000,
+	)
+	fields["protein"] = nutritionMacroSchema("protein")
+	fields["fat"] = nutritionMacroSchema("fat")
+	fields["carbs"] = nutritionMacroSchema("carbs")
+	return fields
 }
 
 func nutritionItemSchema() map[string]any {
@@ -36,7 +54,7 @@ func nutritionItemSchema() map[string]any {
 var nutritionToolSpecs = []ToolSpec{
 	{
 		Name: "search_food_items", Title: "Search food catalog",
-		Description: "Search the user's personal food catalog by name. Includes calories per 100 g/ml or per piece. Use it before log_meal when you do not know an id or exact name.",
+		Description: "Search the user's personal food catalog by name. Includes calories and macros (protein, fat, carbs) per 100 g/ml or per piece. Use it before log_meal when you do not know an id or exact name.",
 		Schema: schemaObject(map[string]any{
 			"query": prop("string", "Name fragment; empty lists the catalog"),
 			"limit": map[string]any{"type": "integer", "minimum": 1, "maximum": 50},
@@ -44,7 +62,7 @@ var nutritionToolSpecs = []ToolSpec{
 	},
 	{
 		Name: "list_meals", Title: "Meal history",
-		Description: "List meals for a date range with item counts, compact item previews, calories and calories_complete flags.",
+		Description: "List meals for a date range with item counts, compact item previews, calories, macros (protein, fat, carbs) and their _complete flags.",
 		Schema: schemaObject(map[string]any{
 			"from":  prop("string", "YYYY-MM-DD"),
 			"to":    prop("string", "YYYY-MM-DD"),
@@ -53,31 +71,29 @@ var nutritionToolSpecs = []ToolSpec{
 	},
 	{
 		Name: "get_meal", Title: "Meal",
-		Description: "Get a meal with its items, amounts, units, food catalog references, computed item calories and total meal calories.",
+		Description: "Get a meal with its items, amounts, units, food catalog references, computed item calories and macros, and meal totals.",
 		Schema: schemaObject(map[string]any{
 			"meal_id": prop("string", ""),
 		}, "meal_id"),
 	},
 	{
 		Name: "create_food_item", Title: "Create food item",
-		Description: "Create a personal food catalog item. default_unit is g, ml or pcs (default g). calories is optional: kcal per 100 g/ml for g/ml or per piece for pcs. request_id is required.",
-		Schema: schemaObject(map[string]any{
+		Description: "Create a personal food catalog item. default_unit is g, ml or pcs (default g). calories (kcal) and macros protein, fat, carbs (g) are optional, per 100 g/ml for g/ml or per piece for pcs. request_id is required.",
+		Schema: schemaObject(withNutritionSchemas(map[string]any{
 			"request_id":   prop("string", ""),
 			"name":         prop("string", ""),
 			"default_unit": map[string]any{"type": "string", "enum": []string{"g", "ml", "pcs"}},
-			"calories":     nutritionCaloriesSchema(),
-		}, "request_id", "name"),
+		}), "request_id", "name"),
 	},
 	{
 		Name: "update_food_item", Title: "Update food item",
-		Description: "Rename a food item, change its default unit, or set/clear calories. request_id is required.",
-		Schema: schemaObject(map[string]any{
+		Description: "Rename a food item, change its default unit, or set/clear calories and macros (protein, fat, carbs). request_id is required.",
+		Schema: schemaObject(withNutritionSchemas(map[string]any{
 			"request_id":   prop("string", ""),
 			"food_item_id": prop("string", ""),
 			"name":         prop("string", ""),
 			"default_unit": map[string]any{"type": "string", "enum": []string{"g", "ml", "pcs"}},
-			"calories":     nutritionCaloriesSchema(),
-		}, "request_id", "food_item_id"),
+		}), "request_id", "food_item_id"),
 	},
 	{
 		Name: "delete_food_item", Title: "Delete food item",
@@ -174,7 +190,7 @@ func dispatchNutritionTool(ctx context.Context, svcs *services.Set, identity *oa
 		nameArg := strArg(args, "name")
 		unitArg := strArg(args, "default_unit")
 		payload, err := mcpWrite(ctx, svcs, identity, "create_food_item", args["request_id"], func(txSvcs *services.Set, tx *database.Store) (map[string]any, error) {
-			created, err := txSvcs.Nutrition.CreateFoodItem(ctx, userID, nameArg, unitArg, args["calories"])
+			created, err := txSvcs.Nutrition.CreateFoodItem(ctx, userID, nameArg, unitArg, args)
 			if err != nil {
 				return nil, err
 			}
@@ -185,7 +201,8 @@ func dispatchNutritionTool(ctx context.Context, svcs *services.Set, identity *oa
 			}
 			if err := audit.RecordMCPAudit(ctx, tx, userID, &clientPtr, "create_food_item", map[string]any{
 				"request_id": args["request_id"], "name": nameArg, "default_unit": unitArg,
-				"calories": args["calories"],
+				"calories": args["calories"], "protein": args["protein"],
+				"fat": args["fat"], "carbs": args["carbs"],
 			}, "food_item "+itemID, nil, after); err != nil {
 				return nil, err
 			}
@@ -207,7 +224,7 @@ func dispatchNutritionTool(ctx context.Context, svcs *services.Set, identity *oa
 				return nil, apperr.Tool("FOOD_ITEM_NOT_FOUND", "Food item not found.")
 			}
 			patch := map[string]any{}
-			for _, key := range []string{"name", "default_unit", "calories"} {
+			for _, key := range []string{"name", "default_unit", "calories", "protein", "fat", "carbs"} {
 				if value, ok := args[key]; ok {
 					patch[key] = value
 				}
@@ -223,7 +240,8 @@ func dispatchNutritionTool(ctx context.Context, svcs *services.Set, identity *oa
 			if err := audit.RecordMCPAudit(ctx, tx, userID, &clientPtr, "update_food_item", map[string]any{
 				"request_id": args["request_id"], "food_item_id": itemID,
 				"name": args["name"], "default_unit": args["default_unit"],
-				"calories": args["calories"],
+				"calories": args["calories"], "protein": args["protein"],
+				"fat": args["fat"], "carbs": args["carbs"],
 			}, "food_item "+itemID, before, after); err != nil {
 				return nil, err
 			}

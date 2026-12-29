@@ -305,7 +305,7 @@ func (s *Store) SecondaryGroupsByExerciseIDs(ctx context.Context, ids []string) 
 func (s *Store) FoodItemsByIDs(ctx context.Context, ids []string) ([]sqlc.FoodItem, error) {
 	var out []sqlc.FoodItem
 	for _, part := range chunks(ids, batchChunkSize) {
-		query := `SELECT id, owner_id, name, normalized_name, default_unit, calories, is_active, created_at, updated_at
+		query := `SELECT id, owner_id, name, normalized_name, default_unit, calories, protein, fat, carbs, is_active, created_at, updated_at
 			FROM food_items WHERE id IN (` + placeholders(1, len(part)) + `)`
 		rows, err := s.QueryContext(ctx, query, stringArgs(part)...)
 		if err != nil {
@@ -314,7 +314,8 @@ func (s *Store) FoodItemsByIDs(ctx context.Context, ids []string) ([]sqlc.FoodIt
 		for rows.Next() {
 			var item sqlc.FoodItem
 			if err := rows.Scan(&item.ID, &item.OwnerID, &item.Name, &item.NormalizedName,
-				&item.DefaultUnit, &item.Calories, &item.IsActive, &item.CreatedAt, &item.UpdatedAt); err != nil {
+				&item.DefaultUnit, &item.Calories, &item.Protein, &item.Fat, &item.Carbs,
+				&item.IsActive, &item.CreatedAt, &item.UpdatedAt); err != nil {
 				rows.Close()
 				return nil, err
 			}

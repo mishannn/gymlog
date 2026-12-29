@@ -2,6 +2,7 @@ package nutrition
 
 import (
 	"context"
+	"fmt"
 	"math"
 	"sort"
 	"strings"
@@ -20,6 +21,7 @@ const (
 	MaxNoteLength     = 2000
 	MaxAmount         = 100000
 	MaxCalories       = 10000
+	MaxMacro          = 1000
 	MaxMealItems      = 100
 )
 
@@ -80,18 +82,102 @@ func ValidateNote(value string) (string, error) {
 	return note, nil
 }
 
-// ValidateCalories accepts nil (unknown calories) or a number from 0 to 10000.
-// Calories are stored per 100 g/ml for g/ml units or per piece for pcs.
-func ValidateCalories(value any) (*float64, error) {
+var nutrientKeys = []string{"calories", "protein", "fat", "carbs"}
+
+// Nutrients holds optional food values: calories in kcal and macros in grams,
+// per 100 g/ml for g/ml units or per piece for pcs.
+type Nutrients struct {
+	Calories *float64
+	Protein  *float64
+	Fat      *float64
+	Carbs    *float64
+}
+
+func (n Nutrients) Get(key string) *float64 {
+	switch key {
+	case "calories":
+		return n.Calories
+	case "protein":
+		return n.Protein
+	case "fat":
+		return n.Fat
+	case "carbs":
+		return n.Carbs
+	}
+	return nil
+}
+
+func (n *Nutrients) Set(key string, value *float64) {
+	switch key {
+	case "calories":
+		n.Calories = value
+	case "protein":
+		n.Protein = value
+	case "fat":
+		n.Fat = value
+	case "carbs":
+		n.Carbs = value
+	}
+}
+
+func FoodItemNutrients(row sqlc.FoodItem) Nutrients {
+	return Nutrients{Calories: row.Calories, Protein: row.Protein, Fat: row.Fat, Carbs: row.Carbs}
+}
+
+func (n Nutrients) AssignTo(row *sqlc.FoodItem) {
+	row.Calories = n.Calories
+	row.Protein = n.Protein
+	row.Fat = n.Fat
+	row.Carbs = n.Carbs
+}
+
+// NutrientPatch contains only fields present in an update, so absent fields
+// keep their current value while an explicit null clears it.
+type NutrientPatch map[string]*float64
+
+func ParseNutrientPatch(raw map[string]any) (NutrientPatch, error) {
+	patch := NutrientPatch{}
+	for _, key := range nutrientKeys {
+		value, present := raw[key]
+		if !present {
+			continue
+		}
+		parsed, err := ValidateNutrient(key, value)
+		if err != nil {
+			return nil, err
+		}
+		patch[key] = parsed
+	}
+	return patch, nil
+}
+
+func (p NutrientPatch) Apply(base Nutrients) Nutrients {
+	for key, value := range p {
+		base.Set(key, value)
+	}
+	return base
+}
+
+// ValidateNutrient accepts nil (unknown value) or a number from 0 to the
+// nutrient limit: 10000 for calories and 1000 for macros.
+func ValidateNutrient(key string, value any) (*float64, error) {
 	if value == nil {
 		return nil, nil
 	}
-	calories, ok := jsonutil.AsFloat(value)
-	if !ok || math.IsNaN(calories) || math.IsInf(calories, 0) || calories < 0 || calories > MaxCalories {
-		return nil, apperr.Tool("INVALID_INPUT", "calories must be between 0 and 10000.")
+	limit := float64(MaxMacro)
+	if key == "calories" {
+		limit = MaxCalories
 	}
-	rounded := math.Round(calories*10) / 10
+	number, ok := jsonutil.AsFloat(value)
+	if !ok || math.IsNaN(number) || math.IsInf(number, 0) || number < 0 || number > limit {
+		return nil, apperr.Tool("INVALID_INPUT", fmt.Sprintf("%s must be between 0 and %g.", key, limit))
+	}
+	rounded := math.Round(number*10) / 10
 	return &rounded, nil
+}
+
+func ValidateCalories(value any) (*float64, error) {
+	return ValidateNutrient("calories", value)
 }
 
 func nullableFloat(value *float64) any {
@@ -101,27 +187,34 @@ func nullableFloat(value *float64) any {
 	return *value
 }
 
-func FoodItemValue(row sqlc.FoodItem) map[string]any {
-	return map[string]any{
-		"id": row.ID, "name": row.Name, "normalized_name": row.NormalizedName,
-		"default_unit": row.DefaultUnit, "calories": nullableFloat(row.Calories),
-		"created_at": row.CreatedAt, "updated_at": row.UpdatedAt,
+func addNutrients(target map[string]any, row sqlc.FoodItem) map[string]any {
+	nutrients := FoodItemNutrients(row)
+	for _, key := range nutrientKeys {
+		target[key] = nullableFloat(nutrients.Get(key))
 	}
+	return target
+}
+
+func FoodItemValue(row sqlc.FoodItem) map[string]any {
+	return addNutrients(map[string]any{
+		"id": row.ID, "name": row.Name, "normalized_name": row.NormalizedName,
+		"default_unit": row.DefaultUnit,
+		"created_at":   row.CreatedAt, "updated_at": row.UpdatedAt,
+	}, row)
 }
 
 func FoodItemSyncValue(row sqlc.FoodItem) map[string]any {
-	return map[string]any{
+	return addNutrients(map[string]any{
 		"id": row.ID, "name": row.Name, "normalizedName": row.NormalizedName,
-		"defaultUnit": row.DefaultUnit, "calories": nullableFloat(row.Calories),
-		"isActive": row.IsActive, "createdAt": row.CreatedAt, "updatedAt": row.UpdatedAt,
-	}
+		"defaultUnit": row.DefaultUnit,
+		"isActive":    row.IsActive, "createdAt": row.CreatedAt, "updatedAt": row.UpdatedAt,
+	}, row)
 }
 
 func FoodItemRef(row sqlc.FoodItem) map[string]any {
-	return map[string]any{
+	return addNutrients(map[string]any{
 		"id": row.ID, "name": row.Name, "defaultUnit": row.DefaultUnit,
-		"calories": nullableFloat(row.Calories),
-	}
+	}, row)
 }
 
 func (s *Service) ListFoodItems(ctx context.Context, userID string) ([]sqlc.FoodItem, error) {
@@ -185,16 +278,15 @@ func (s *Service) SearchFoodItems(ctx context.Context, userID, query string, lim
 	}
 	items := make([]map[string]any, 0, len(matches))
 	for _, match := range matches {
-		items = append(items, map[string]any{
+		items = append(items, addNutrients(map[string]any{
 			"id": match.row.ID, "name": match.row.Name, "default_unit": match.row.DefaultUnit,
-			"calories":   nullableFloat(match.row.Calories),
 			"created_at": match.row.CreatedAt, "updated_at": match.row.UpdatedAt,
-		})
+		}, match.row))
 	}
 	return items, nil
 }
 
-func (s *Service) CreateFoodItem(ctx context.Context, userID, nameRaw, unitRaw string, caloriesRaw any) (map[string]any, error) {
+func (s *Service) CreateFoodItem(ctx context.Context, userID, nameRaw, unitRaw string, nutrientInput map[string]any) (map[string]any, error) {
 	name, normalized, err := ValidateName(nameRaw)
 	if err != nil {
 		return nil, err
@@ -206,10 +298,11 @@ func (s *Service) CreateFoodItem(ctx context.Context, userID, nameRaw, unitRaw s
 	if !ValidUnit(unit) {
 		return nil, apperr.Tool("INVALID_INPUT", "default_unit: g | ml | pcs")
 	}
-	calories, err := ValidateCalories(caloriesRaw)
+	patch, err := ParseNutrientPatch(nutrientInput)
 	if err != nil {
 		return nil, err
 	}
+	nutrients := patch.Apply(Nutrients{})
 	now := timeutil.NowMS()
 	if existing, err := s.Store.FindFoodItemByNormalizedName(ctx, sqlc.FindFoodItemByNormalizedNameParams{
 		OwnerID: userID, NormalizedName: normalized,
@@ -222,7 +315,8 @@ func (s *Service) CreateFoodItem(ctx context.Context, userID, nameRaw, unitRaw s
 		// A deleted row is reused so historical meals keep resolving this id.
 		if err := s.Store.UpdateFoodItemFields(ctx, sqlc.UpdateFoodItemFieldsParams{
 			ID: existing.ID, Name: name, NormalizedName: normalized,
-			DefaultUnit: unit, Calories: calories, UpdatedAt: now, OwnerID: userID,
+			DefaultUnit: unit, Calories: nutrients.Calories, Protein: nutrients.Protein,
+			Fat: nutrients.Fat, Carbs: nutrients.Carbs, UpdatedAt: now, OwnerID: userID,
 		}); err != nil {
 			return nil, err
 		}
@@ -234,7 +328,7 @@ func (s *Service) CreateFoodItem(ctx context.Context, userID, nameRaw, unitRaw s
 		existing.Name = name
 		existing.NormalizedName = normalized
 		existing.DefaultUnit = unit
-		existing.Calories = calories
+		nutrients.AssignTo(&existing)
 		existing.IsActive = true
 		existing.UpdatedAt = now
 		return FoodItemValue(existing), nil
@@ -243,11 +337,13 @@ func (s *Service) CreateFoodItem(ctx context.Context, userID, nameRaw, unitRaw s
 	}
 	row := sqlc.FoodItem{
 		ID: uuid.NewString(), OwnerID: userID, Name: name, NormalizedName: normalized,
-		DefaultUnit: unit, Calories: calories, IsActive: true, CreatedAt: now, UpdatedAt: now,
+		DefaultUnit: unit, IsActive: true, CreatedAt: now, UpdatedAt: now,
 	}
+	nutrients.AssignTo(&row)
 	if err := s.Store.InsertFoodItem(ctx, sqlc.InsertFoodItemParams{
 		ID: row.ID, OwnerID: row.OwnerID, Name: row.Name, NormalizedName: row.NormalizedName,
-		DefaultUnit: row.DefaultUnit, Calories: row.Calories, IsActive: row.IsActive,
+		DefaultUnit: row.DefaultUnit, Calories: row.Calories, Protein: row.Protein,
+		Fat: row.Fat, Carbs: row.Carbs, IsActive: row.IsActive,
 		CreatedAt: row.CreatedAt, UpdatedAt: row.UpdatedAt,
 	}); err != nil {
 		return nil, err
@@ -278,14 +374,11 @@ func (s *Service) UpdateFoodItem(ctx context.Context, userID, itemID string, pat
 			return nil, apperr.Tool("INVALID_INPUT", "default_unit: g | ml | pcs")
 		}
 	}
-	calories := row.Calories
-	if v, ok := patch["calories"]; ok {
-		parsed, err := ValidateCalories(v)
-		if err != nil {
-			return nil, err
-		}
-		calories = parsed
+	nutrientPatch, err := ParseNutrientPatch(patch)
+	if err != nil {
+		return nil, err
 	}
+	nutrients := nutrientPatch.Apply(FoodItemNutrients(row))
 	if existing, err := s.Store.FindFoodItemByNormalizedName(ctx, sqlc.FindFoodItemByNormalizedNameParams{
 		OwnerID: userID, NormalizedName: normalized,
 	}); err == nil && existing.ID != row.ID {
@@ -297,7 +390,8 @@ func (s *Service) UpdateFoodItem(ctx context.Context, userID, itemID string, pat
 	now := timeutil.NowMS()
 	if err := s.Store.UpdateFoodItemFields(ctx, sqlc.UpdateFoodItemFieldsParams{
 		ID: row.ID, Name: name, NormalizedName: normalized, DefaultUnit: unit,
-		Calories: calories, UpdatedAt: now, OwnerID: userID,
+		Calories: nutrients.Calories, Protein: nutrients.Protein, Fat: nutrients.Fat,
+		Carbs: nutrients.Carbs, UpdatedAt: now, OwnerID: userID,
 	}); err != nil {
 		return nil, err
 	}
@@ -406,11 +500,10 @@ func (s *Service) FoodItemSnapshot(ctx context.Context, userID, itemID string) (
 	}
 	return map[string]any{
 		"kind": "food_item",
-		"foodItem": map[string]any{
+		"foodItem": addNutrients(map[string]any{
 			"id": row.ID, "name": row.Name, "defaultUnit": row.DefaultUnit,
-			"calories": nullableFloat(row.Calories), "isActive": row.IsActive,
-			"createdAt": row.CreatedAt, "updatedAt": row.UpdatedAt,
-		},
+			"isActive": row.IsActive, "createdAt": row.CreatedAt, "updatedAt": row.UpdatedAt,
+		}, row),
 	}, nil
 }
 
@@ -435,14 +528,11 @@ func (s *Service) RestoreFoodItemSnapshot(ctx context.Context, userID string, sn
 	if !ValidUnit(unit) {
 		unit = row.DefaultUnit
 	}
-	calories := row.Calories
-	if raw, present := item["calories"]; present {
-		parsed, err := ValidateCalories(raw)
-		if err != nil {
-			return err
-		}
-		calories = parsed
+	patch, err := ParseNutrientPatch(item)
+	if err != nil {
+		return err
 	}
+	nutrients := patch.Apply(FoodItemNutrients(row))
 	isActive, ok := item["isActive"].(bool)
 	if !ok {
 		isActive = row.IsActive
@@ -457,7 +547,8 @@ func (s *Service) RestoreFoodItemSnapshot(ctx context.Context, userID string, sn
 	}
 	return s.Store.UpdateFoodItemFull(ctx, sqlc.UpdateFoodItemFullParams{
 		ID: row.ID, Name: name, NormalizedName: NormalizeFoodName(name), DefaultUnit: unit,
-		Calories: calories, IsActive: isActive, CreatedAt: createdAt, UpdatedAt: updatedAt, OwnerID: userID,
+		Calories: nutrients.Calories, Protein: nutrients.Protein, Fat: nutrients.Fat,
+		Carbs: nutrients.Carbs, IsActive: isActive, CreatedAt: createdAt, UpdatedAt: updatedAt, OwnerID: userID,
 	})
 }
 

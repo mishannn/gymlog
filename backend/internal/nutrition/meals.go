@@ -38,19 +38,24 @@ func mealValue(row sqlc.Meal) map[string]any {
 	}
 }
 
-// MealItemCalories computes calories for a meal item. Food calories are per
+// MealItemNutrient computes one nutrient for a meal item. Food values are per
 // 100 g/ml for g/ml units and per piece for pcs; an item in another unit has
-// unknown calories because there is no density/conversion data.
-func MealItemCalories(food sqlc.FoodItem, item sqlc.MealItem) *float64 {
-	if food.Calories == nil || food.DefaultUnit != item.Unit {
+// unknown values because there is no density/conversion data.
+func MealItemNutrient(food sqlc.FoodItem, item sqlc.MealItem, key string) *float64 {
+	value := FoodItemNutrients(food).Get(key)
+	if value == nil || food.DefaultUnit != item.Unit {
 		return nil
 	}
 	factor := item.Amount
 	if item.Unit != "pcs" {
 		factor /= 100
 	}
-	calories := math.Round(*food.Calories*factor*10) / 10
-	return &calories
+	result := math.Round(*value*factor*10) / 10
+	return &result
+}
+
+func MealItemCalories(food sqlc.FoodItem, item sqlc.MealItem) *float64 {
+	return MealItemNutrient(food, item, "calories")
 }
 
 func mealItemValue(item sqlc.MealItem, food sqlc.FoodItem) map[string]any {
@@ -58,15 +63,20 @@ func mealItemValue(item sqlc.MealItem, food sqlc.FoodItem) map[string]any {
 	if food.ID == "" {
 		ref = map[string]any{
 			"id": item.FoodItemID, "name": item.FoodItemID, "defaultUnit": item.Unit,
-			"calories": nil,
+		}
+		for _, key := range nutrientKeys {
+			ref[key] = nil
 		}
 	}
-	return map[string]any{
+	out := map[string]any{
 		"id": item.ID, "mealId": item.MealID, "foodItemId": item.FoodItemID,
 		"foodItem": ref, "position": item.Position, "amount": item.Amount, "unit": item.Unit,
-		"calories":  nullableFloat(MealItemCalories(food, item)),
 		"createdAt": item.CreatedAt, "updatedAt": item.UpdatedAt, "deletedAt": nullableInt64(item.DeletedAt),
 	}
+	for _, key := range nutrientKeys {
+		out[key] = nullableFloat(MealItemNutrient(food, item, key))
+	}
+	return out
 }
 
 func (s *Service) LoadFoodItemMap(ctx context.Context, ids []string) (map[string]sqlc.FoodItem, error) {
@@ -131,8 +141,8 @@ func (s *Service) AssembleMealBundles(ctx context.Context, userID string, meals 
 		})
 		outItems := make([]map[string]any, 0, len(items))
 		activeItems := 0
-		knownCalories := 0
-		totalCalories := 0.0
+		known := map[string]int{}
+		totals := map[string]float64{}
 		for _, item := range items {
 			food := foods[item.FoodItemID]
 			outItems = append(outItems, mealItemValue(item, food))
@@ -140,19 +150,23 @@ func (s *Service) AssembleMealBundles(ctx context.Context, userID string, meals 
 				continue
 			}
 			activeItems++
-			if calories := MealItemCalories(food, item); calories != nil {
-				knownCalories++
-				totalCalories += *calories
+			for _, key := range nutrientKeys {
+				if value := MealItemNutrient(food, item, key); value != nil {
+					known[key]++
+					totals[key] += *value
+				}
 			}
 		}
-		var calories any
-		if knownCalories > 0 {
-			calories = math.Round(totalCalories*10) / 10
+		bundle := map[string]any{"meal": mealValue(meal), "items": outItems}
+		for _, key := range nutrientKeys {
+			var total any
+			if known[key] > 0 {
+				total = math.Round(totals[key]*10) / 10
+			}
+			bundle[key] = total
+			bundle[key+"_complete"] = activeItems > 0 && known[key] == activeItems
 		}
-		bundles = append(bundles, map[string]any{
-			"meal": mealValue(meal), "items": outItems,
-			"calories": calories, "calories_complete": activeItems > 0 && knownCalories == activeItems,
-		})
+		bundles = append(bundles, bundle)
 	}
 	return bundles, nil
 }
@@ -221,17 +235,25 @@ func (s *Service) ListMeals(ctx context.Context, userID string, input map[string
 		preview := make([]map[string]any, 0, len(rawItems))
 		for _, item := range rawItems {
 			food := jsonutil.AsMap(item["foodItem"])
-			preview = append(preview, map[string]any{
+			previewItem := map[string]any{
 				"id": item["id"], "food_item_id": item["foodItemId"], "name": food["name"],
-				"amount": item["amount"], "unit": item["unit"], "calories": item["calories"],
-			})
+				"amount": item["amount"], "unit": item["unit"],
+			}
+			for _, key := range nutrientKeys {
+				previewItem[key] = item[key]
+			}
+			preview = append(preview, previewItem)
 		}
-		items = append(items, map[string]any{
+		itemOut := map[string]any{
 			"id": meal["id"], "date": meal["date"], "time": meal["time"],
 			"meal_type": meal["mealType"], "note": meal["note"],
-			"calories": bundle["calories"], "calories_complete": bundle["calories_complete"],
 			"item_count": len(preview), "items": preview,
-		})
+		}
+		for _, key := range nutrientKeys {
+			itemOut[key] = bundle[key]
+			itemOut[key+"_complete"] = bundle[key+"_complete"]
+		}
+		items = append(items, itemOut)
 	}
 	return map[string]any{"ok": true, "items": items, "has_more": hasMore}, nil
 }

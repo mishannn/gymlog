@@ -102,6 +102,9 @@ type FoodItem struct {
 	CreatedAt      int64    `json:"created_at"`
 	UpdatedAt      int64    `json:"updated_at"`
 	Calories       *float64 `json:"calories"`
+	Protein        *float64 `json:"protein"`
+	Fat            *float64 `json:"fat"`
+	Carbs          *float64 `json:"carbs"`
 }
 
 type IdempotencyKey struct {

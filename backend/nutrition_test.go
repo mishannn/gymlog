@@ -508,3 +508,134 @@ func TestNutritionSyncReferencesMCPFoodAndOwnership(t *testing.T) {
 		t.Fatalf("foreign food reference sync: %d %v", status, state)
 	}
 }
+
+func TestFoodMacrosValidationMCPAndSync(t *testing.T) {
+	adminCookie := signIn(t, "admin@example.com", "password12345")
+	email := uniqueEmail("nutrition-macros")
+	createAdminUser(t, adminCookie, email, "password12345", "Nutrition Macros", "user")
+	cookie := signIn(t, email, "password12345")
+	mcpToken := oauthToken(t, cookie, testBase+"/mcp", "")["access_token"].(string)
+	apiToken := oauthToken(t, cookie, testBase+"/api", "")["access_token"].(string)
+
+	created := tool(t, mcpToken, "create_food_item", map[string]any{
+		"request_id": "macro-food-1", "name": "Гречка", "default_unit": "g",
+		"calories": 300, "protein": 20, "fat": 5, "carbs": 10,
+	})
+	if created["ok"] != true ||
+		mapAt(created, "food_item", "calories") != float64(300) ||
+		mapAt(created, "food_item", "protein") != float64(20) ||
+		mapAt(created, "food_item", "fat") != float64(5) ||
+		mapAt(created, "food_item", "carbs") != float64(10) {
+		t.Fatalf("create food with macros: %v", created)
+	}
+	foodID := asString(mapAt(created, "food_item", "id"))
+
+	for _, test := range []struct {
+		requestID string
+		field     string
+		value     any
+	}{
+		{"macro-food-bad-1", "protein", -1},
+		{"macro-food-bad-2", "fat", 1001},
+		{"macro-food-bad-3", "carbs", "ten"},
+	} {
+		bad := tool(t, mcpToken, "create_food_item", map[string]any{
+			"request_id": test.requestID, "name": "Ошибка " + test.requestID,
+			"default_unit": "g", test.field: test.value,
+		})
+		if bad["ok"] != false || asString(mapAt(bad, "error", "code")) != "INVALID_INPUT" {
+			t.Fatalf("invalid %s accepted: %v", test.field, bad)
+		}
+	}
+
+	meal := tool(t, mcpToken, "log_meal", map[string]any{
+		"request_id": "macro-meal-1", "date": "2026-12-05", "meal_type": "lunch",
+		"items": []any{map[string]any{"food_item": foodID, "amount": 150, "unit": "g"}},
+	})
+	if meal["ok"] != true ||
+		mapAt(meal, "meal", "calories") != float64(450) ||
+		mapAt(meal, "meal", "protein") != float64(30) ||
+		mapAt(meal, "meal", "fat") != float64(7.5) ||
+		mapAt(meal, "meal", "carbs") != float64(15) ||
+		mapAt(meal, "meal", "protein_complete") != true {
+		t.Fatalf("meal macros: %v", meal)
+	}
+	item := mapAt(meal, "meal", "items").([]any)[0].(map[string]any)
+	if item["protein"] != float64(30) || item["fat"] != float64(7.5) || item["carbs"] != float64(15) {
+		t.Fatalf("meal item macros: %v", item)
+	}
+
+	renamed := tool(t, mcpToken, "update_food_item", map[string]any{
+		"request_id": "macro-food-update-1", "food_item_id": foodID,
+		"protein": 22, "fat": nil,
+	})
+	if renamed["ok"] != true ||
+		mapAt(renamed, "food_item", "protein") != float64(22) ||
+		mapAt(renamed, "food_item", "fat") != nil ||
+		mapAt(renamed, "food_item", "carbs") != float64(10) {
+		t.Fatalf("update food macros: %v", renamed)
+	}
+
+	syncFoodID := "33333333-4444-4555-8666-777777777771"
+	syncMealID := "33333333-4444-4555-8666-777777777772"
+	syncItemID := "33333333-4444-4555-8666-777777777773"
+	resp, state := apiCall(t, apiToken, "POST", "/api/sync", map[string]any{
+		"workouts": []any{},
+		"foodItems": []any{map[string]any{
+			"id": syncFoodID, "name": "Овсянка", "defaultUnit": "g",
+			"calories": 100, "protein": 10, "fat": 2, "carbs": 20,
+			"isActive": true, "createdAt": 100, "updatedAt": 100,
+		}},
+		"meals": []any{map[string]any{
+			"meal": map[string]any{"id": syncMealID, "date": "2026-12-05", "mealType": "breakfast", "createdAt": 100, "updatedAt": 100},
+			"items": []any{map[string]any{
+				"id": syncItemID, "foodItemId": syncFoodID, "position": 1, "amount": 200,
+				"unit": "g", "createdAt": 100, "updatedAt": 100,
+			}},
+		}},
+	})
+	if resp.StatusCode != 200 {
+		t.Fatalf("macros sync: %d %v", resp.StatusCode, state)
+	}
+	var syncedFood map[string]any
+	for _, raw := range state["foodItems"].([]any) {
+		food := raw.(map[string]any)
+		if asString(food["id"]) == syncFoodID {
+			syncedFood = food
+		}
+	}
+	if syncedFood == nil || syncedFood["protein"] != float64(10) ||
+		syncedFood["fat"] != float64(2) || syncedFood["carbs"] != float64(20) {
+		t.Fatalf("synced food macros: %v", state["foodItems"])
+	}
+	var bundle map[string]any
+	for _, raw := range state["meals"].([]any) {
+		candidate := raw.(map[string]any)
+		if asString(mapAt(candidate, "meal", "id")) == syncMealID {
+			bundle = candidate
+		}
+	}
+	if bundle == nil || mapAt(bundle, "calories") != float64(200) ||
+		mapAt(bundle, "protein") != float64(20) ||
+		mapAt(bundle, "fat") != float64(4) ||
+		mapAt(bundle, "carbs") != float64(40) ||
+		mapAt(bundle, "carbs_complete") != true {
+		t.Fatalf("synced meal macros: %v", state["meals"])
+	}
+	syncItem := bundle["items"].([]any)[0].(map[string]any)
+	if mapAt(syncItem, "foodItem", "protein") != float64(10) ||
+		syncItem["protein"] != float64(20) {
+		t.Fatalf("synced meal item macros: %v", syncItem)
+	}
+
+	resp, state = apiCall(t, apiToken, "POST", "/api/sync", map[string]any{
+		"workouts": []any{},
+		"foodItems": []any{map[string]any{
+			"id": "33333333-4444-4555-8666-777777777774", "name": "Плохая",
+			"defaultUnit": "g", "protein": -5, "updatedAt": 100,
+		}},
+	})
+	if resp.StatusCode != 400 || asString(mapAt(state, "error", "code")) != "INVALID_INPUT" {
+		t.Fatalf("invalid synced macro accepted: %d %v", resp.StatusCode, state)
+	}
+}
