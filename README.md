@@ -8,7 +8,7 @@ Gymlog makes it easy to log strength workouts and meals without extra steps: pic
 
 The app is for people who bring their phone to the gym and want to see progress per exercise instead of keeping a spreadsheet. A catalog of 1,324 exercises with instructions and GIFs helps you find the right movement quickly; the coach suggests how to distribute training load, and CSV lets you bring over an old history.
 
-The server is optional. Without it, Gymlog works as a local diary. If you need sync between devices or access from Claude/ChatGPT through MCP, add the separate Go backend in `backend/`: it stores a copy of the diary in PostgreSQL or SQLite and never replaces local data.
+The server is optional. Without it, Gymlog works as a local diary. If you need sync between devices or access from Claude/ChatGPT through MCP, run the Django backend in `backend/`: it stores a copy of the diary in PostgreSQL or SQLite and never replaces local data.
 
 ## Features
 
@@ -71,7 +71,7 @@ The MCP server gives Claude, ChatGPT and other MCP clients access to the same di
    claude mcp add --transport http gymlog https://gymlog.solamen.dev/mcp
    ```
    After adding it, sign in through the link the client provides.
-4. **Claude.ai and ChatGPT.** Dynamic client registration is not available, but the server advertises CIMD support (`client_id_metadata_document_supported: true`). Connectors that support CIMD (Claude.ai, ChatGPT and other MCP clients) connect by URL alone. Clients with a fixed callback that need a pre-registered `client_id` can get one from an admin through `POST /admin/oauth-clients` (see [backend/README.md](backend/README.md)), after which the URL and `client_id` are entered in the connector settings.
+4. **Claude.ai and ChatGPT.** Dynamic client registration is not available, but the server advertises CIMD support (`client_id_metadata_document_supported: true`). Connectors that support CIMD (Claude.ai, ChatGPT and other MCP clients) connect by URL alone. Clients with a fixed callback that need a pre-registered `client_id` can be managed by an administrator in Django admin (see [backend/README.md](backend/README.md)), after which the URL and `client_id` are entered in the connector settings.
 
 ### Tools
 
@@ -148,56 +148,42 @@ npm run build
 
 ### Server
 
-The active backend is `backend/`: a Go server with a layered `internal/`
-structure using chi, sqlc + `database/sql` (PostgreSQL via pgx, pure-Go
-SQLite), goose migrations, Squirrel for dynamic filters, `golang-jwt`,
-Argon2id and embedded templates/assets. See
-[backend/README.md](backend/README.md) for the architecture, SQLC workflow,
-setup, environment variables, CLI commands, seeding, OAuth clients, tests and
-deployment. The short version requires Go 1.24+:
+The backend in `backend/` is a Django application. It preserves the SPA and
+MCP contracts, uses a migration-managed schema, keeps compatible password
+hashes, and uses Django admin at `/admin/`. See
+[backend/README.md](backend/README.md) for setup, commands, configuration and
+tests, and [backend/MIGRATION.md](backend/MIGRATION.md) for the one-time
+production data import from the previous database schema.
+
+The short version requires Python 3.12+ and uv:
 
 ```bash
 cd backend
-cp .env.example .env          # DATABASE_URL, BETTER_AUTH_URL, secrets
-go run . migrate
-go run . seed
-go run . provision-clients
-go run . serve
+cp .env.example .env
+uv sync
+uv run python manage.py migrate
+uv run python manage.py seed_training
+uv run python manage.py provision_clients
+uv run python manage.py runserver
 ```
 
-After changing SQL queries or migrations, regenerate the typed data layer
-with `sqlc generate` (`make generate`; install
-`go install github.com/sqlc-dev/sqlc/cmd/sqlc@v1.29.0` once).
-
 Set `BETTER_AUTH_URL`, `APP_ORIGIN`, `APP_HOME_URL`, `BETTER_AUTH_SECRET`,
-`ADMIN_BOOTSTRAP_TOKEN` and `DATABASE_URL` (PostgreSQL is recommended for
-production; SQLite works locally). After the first deployment, run the schema,
-seed and provision commands against the production database, then bootstrap
-the first administrator with `POST /admin/bootstrap`. The UI points at this
-server through `VITE_API_URL` or **Settings → Sync → Server address**.
-
-`backend/Dockerfile` builds a small non-root runtime image. Pushes that change
-`backend/` run `.github/workflows/deploy-api.yml`: it runs the Go test suite and
-`go vet`, then builds and pushes the image to GitHub Container Registry as
-`ghcr.io/<owner>/<repo>` with `latest` and commit SHA tags. On `main` it then
-asks Coolify to redeploy the configured resource (`POST /api/v1/deploy`) using
-the `COOLIFY_URL` variable, `COOLIFY_API_TOKEN` and `COOLIFY_APP_UUID` secrets;
-if any of them is missing, the step is skipped with a warning.
-
-The backend keeps the existing table and column names (embedded goose
-migrations are idempotent) and accepts legacy Better Auth scrypt password
-hashes, upgrading them to Argon2id on the next successful sign-in.
+`DJANGO_SECRET_KEY`, `ALLOWED_HOSTS` and `DATABASE_URL` (PostgreSQL is
+recommended for production; SQLite works locally). `backend/Dockerfile`
+builds a non-root Gunicorn image. Pushes that change `backend/` run
+`.github/workflows/deploy-api.yml`: it runs the Django test suite on
+PostgreSQL 17, builds and publishes `ghcr.io/<owner>/<repo>` with `latest` and
+commit SHA tags, and deploys through Coolify on `main`.
 
 ### Accounts, admin panel and languages
 
 - **Where to sign in.** Open the app at https://mishannn.github.io/gymlog/ and use **Settings → Sync → Sign in**. The app runs its own OAuth 2.1 + PKCE flow and stores bearer tokens; this is what enables sync. Opening the API host `https://gymlog.solamen.dev/` serves the API home page with an **Open Gymlog** link; it no longer redirects to the app.
 - **Register and manage the account.** Registration also happens in the app's OAuth flow, but the pending account can be reviewed in the admin panel. `<BETTER_AUTH_URL>/sign-in` and `<BETTER_AUTH_URL>/register` remain available for the admin panel and MCP/OAuth clients. Registration needs an email, a name, a password of at least 8 characters and confirmation. The result is always generic for an existing address, so registration does not reveal whether an account exists. The new account is in the pending queue and cannot sign in — including through a direct `POST /api/auth/sign-in/email` — until an administrator approves it.
-- **Form sign-in.** After a successful form login the server continues an OAuth query (`/api/auth/oauth2/authorize`) when one is present; otherwise it follows a safe local `next` (for example `/admin/panel`); otherwise it redirects to `/account`. `GET /sign-in` does the same for an existing cookie session when there is no OAuth query or `next`. The cookie session this creates covers `/account`, server-rendered pages and the admin panel, but it is separate from the SPA's bearer session: signing in on the API host does not by itself sign the app in or start sync.
+- **Form sign-in.** After a successful form login the server continues an OAuth query (`/api/auth/oauth2/authorize`) when one is present; otherwise it follows a safe local `next` (for example `/admin/`); otherwise it redirects to `/account`. `GET /sign-in` does the same for an existing cookie session when there is no OAuth query or `next`. The cookie session this creates covers `/account`, server-rendered pages and the admin panel, but it is separate from the SPA's bearer session: signing in on the API host does not by itself sign the app in or start sync.
 - **Account page.** `/account` is a server-rendered, `noindex` page in the app's visual style with English/Russian and a language switch. Without a cookie session it redirects to `/sign-in?next=%2Faccount&lang=...`. It shows email, name, role, registration date and approval status, and allows changing the password (current + new + confirmation, CSRF, same-origin, rate limits by user/IP). A change verifies the current password, stores the new hash, rotates the session cookie and revokes all OAuth access/refresh tokens and consents so the SPA and MCP clients reauthorize. Account deletion requires the current password and typing the email; the last active administrator must additionally confirm a warning that nobody will be left to approve registrations. The server signs out, atomically deletes workouts, sets, workout exercises, meals, meal items, food items, custom exercises, aliases, profile, idempotency keys, pending actions, MCP audit, approval, sessions, accounts, OAuth tokens and consents, and the user row, then redirects to `/sign-in?deleted=1&lang=...`. The server cannot delete the local copy in the browser: the danger zone and the sign-in message say to clear it in the app under **Settings → Reset**. The SPA exposes this page from **Settings → Account & security** whenever sync is configured: signed-in users see their email and **Manage account**, while signed-out users are prompted to sign in and the link redirects through `/sign-in?next=/account`. Admin navigation also links **My account**. There is no SPA `/account` route.
-- **Admin panel.** `/admin/panel` is server-rendered and available only to `role=admin`. Sign in at `<BETTER_AUTH_URL>/sign-in?next=/admin/panel`, or open `/admin/panel`, which redirects there. It has a dashboard with counters and the registration queue, user search and statuses (pending/active/rejected/banned/admin), approve/reject, ban/unban and role changes (the last active admin and your own account are protected), permanent deletion behind an exact-email confirmation (self-deletion and the last active admin are refused; the same cleanup as `/account` runs and `user.delete` is audited), workout search by email/date/id, exercise and set details, soft-delete/restore, and an audit log. Sign-out is a CSRF-protected form.
-- **JSON admin API.** `/admin/users`, `/admin/oauth-clients` and `/admin/seed-exercises` remain available. Because they use the session cookie, every unsafe request also needs a CSRF token: `GET /admin/csrf` returns `{ "token": ... }` and sets the matching cookie, then send it as `X-CSRF-Token`. Bearer APIs (`/api/sync`, `/mcp`) do not use cookies and keep their existing CORS/token model without CSRF tokens.
+- **Admin panel.** Django admin is available only to active administrators at `<BETTER_AUTH_URL>/admin/`. Sign in through the normal form with `next=/admin/`. It provides the registration queue, user search and statuses (pending/active/rejected/banned/admin), approve/reject, ban/unban and role changes (the last active admin and your own account are protected), permanent deletion with exact-email confirmation (the same cleanup as `/account` runs and `user.delete` is audited), workout search by email/date/id, exercise and set details, soft-delete/restore, OAuth-client management and an audit log.
 - **Languages.** Sign-in, registration, consent, account and admin pages are available in English and Russian. The SPA passes its current `lang=ru|en` into the OAuth authorize request; the server picks an explicit `lang` (query/form), then the saved cookie, then `Accept-Language` (Russian if it wins by quality, otherwise English), and persists the choice in a cookie. `<html lang>` follows the page language.
-- **Protection.** Neon-backed rate limiting covers `/sign-in`, `/register`, `/api/auth/sign-in/*`, `/api/auth/sign-up/*`, `/api/auth/oauth2/token`, `/api/auth/spa/refresh`, `/api/auth/spa/exchange`, `/admin/bootstrap` and the password-change/deletion actions on `/account` (by user id and IP): 5 attempts/failures per 15 minutes, 10 per hour and 20 per day per IP (login also by an HMAC of the email), escalating to 15 minutes, 1 hour and 24 hours with `Retry-After`. Successful login clears the keys. SSR and cookie-admin forms use double-submit CSRF, all pages send CSP, frame, nosniff, referrer, permissions, no-store and HTTPS-only HSTS headers, account/admin pages are `noindex`, cookies are HttpOnly/SameSite=Lax/Secure on HTTPS, and admin/registration/account actions are audited without passwords or tokens.
+- **Protection.** Database-backed rate limiting covers `/sign-in`, `/register`, `/api/auth/sign-in/*`, `/api/auth/sign-up/*`, `/api/auth/oauth2/token`, `/api/auth/spa/refresh`, `/api/auth/spa/exchange` and the password-change/deletion actions on `/account` (by user id and IP): 5 attempts/failures per 15 minutes, 10 per hour and 20 per day per IP (login also by an HMAC of the email), escalating to 15 minutes, 1 hour and 24 hours with `Retry-After`. Successful login clears the keys. SSR and cookie-admin forms use CSRF protection, all pages send CSP, frame, nosniff, referrer, permissions, no-store and HTTPS-only HSTS headers, account/admin pages are `noindex`, cookies are HttpOnly/SameSite=Lax/Secure on HTTPS, and admin/registration/account actions are audited without passwords or tokens.
 
 The MCP URL of your own server: `<BETTER_AUTH_URL>/mcp`, for example `https://gymlog.solamen.dev/mcp`.
 

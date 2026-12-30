@@ -1,8 +1,8 @@
-*.md
-*.db
+.venv
 *.sqlite3
-.env
-.venv/
-.git/
-Dockerfile
-.dockerignore
+__pycache__
+.pytest_cache
+.coverage
+htmlcov
+staticfiles
+tests

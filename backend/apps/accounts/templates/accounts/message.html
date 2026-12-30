@@ -1,0 +1,8 @@
+{% extends "accounts/auth_base.html" %}
+{% load gymlog_tags %}
+{% block panel %}
+<p class="eyebrow">Gymlog</p>
+<h1>{{ page_title }}</h1>
+<p class="lede">{{ message }}</p>
+<a class="button" href="/">{% t locale "message.home" %}</a>
+{% endblock %}

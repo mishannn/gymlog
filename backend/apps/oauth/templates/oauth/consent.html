@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="{{ locale }}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>{{ texts.title }} · Gymlog</title>
+  <style>
+    body { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; margin: 0; background: #0f1115; color: #f4f5f7; }
+    main { max-width: 34rem; margin: 3rem auto; padding: 1.5rem; background: #171a21; border: 1px solid #2a2f3a; border-radius: 14px; }
+    h1 { margin-top: 0; }
+    .meta { color: #aeb4c0; font-size: .92rem; overflow-wrap: anywhere; }
+    ul.scopes { padding-left: 1.1rem; }
+    .scope-pair { display: inline-flex; gap: .5rem; flex-wrap: wrap; align-items: baseline; }
+    code { color: #9ecbff; }
+    .buttons { display: flex; gap: .75rem; margin-top: 1.25rem; }
+    button { border: 0; border-radius: 9px; padding: .7rem 1.2rem; font-size: 1rem; cursor: pointer; }
+    button[value="allow"] { background: #3b82f6; color: white; }
+    button[value="deny"] { background: #2a2f3a; color: #f4f5f7; }
+    .langs { margin-top: 1rem; font-size: .86rem; }
+    .langs a { color: #9ecbff; margin-right: .7rem; }
+  </style>
+</head>
+<body>
+<main>
+  <p class="eyebrow">Gymlog OAuth</p>
+  <h1>{{ texts.heading }}</h1>
+  <p class="lede">{{ texts.request }}</p>
+  <p class="meta">{{ texts.user }}</p>
+  <p class="meta consent-client">{{ texts.clientId }}</p>
+  {% if redirect_host %}<p class="meta consent-redirect">{{ texts.redirectHost }}</p>{% endif %}
+  <ul class="scopes">
+    {% for scope, label in scope_items %}
+    <li><span class="scope-pair"><span>{{ label }}</span><code>{{ scope }}</code></span></li>
+    {% endfor %}
+  </ul>
+  <form class="consent-form" method="post" action="/consent">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="lang" value="{{ locale }}">
+    <input type="hidden" name="oauth_query" value="{{ oauth_query }}">
+    <div class="buttons">
+      <button type="submit" name="decision" value="allow">{{ texts.allow }}</button>
+      <button type="submit" name="decision" value="deny">{{ texts.deny }}</button>
+    </div>
+  </form>
+  <div class="langs">
+    {{ texts.language }}:
+    <a href="/consent?{{ locale_hrefs.en }}">English</a>
+    <a href="/consent?{{ locale_hrefs.ru }}">Русский</a>
+  </div>
+</main>
+</body>
+</html>

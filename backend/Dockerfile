@@ -1,20 +1,20 @@
 # syntax=docker/dockerfile:1
 
-FROM golang:1.24-alpine AS build
-WORKDIR /src
-COPY go.mod go.sum ./
-RUN go mod download
-COPY . .
-RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/gymlog .
-
-FROM alpine:3.21
-RUN apk add --no-cache ca-certificates \
-    && addgroup -S gymlog \
-    && adduser -S -G gymlog gymlog
+FROM python:3.13-slim AS build
+COPY --from=ghcr.io/astral-sh/uv:0.14.0 /uv /uvx /bin/
+ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy
 WORKDIR /app
-COPY --from=build /out/gymlog /app/gymlog
-ENV PORT=8000
+COPY pyproject.toml uv.lock ./
+RUN uv sync --frozen --no-dev --no-install-project
+COPY . .
+RUN .venv/bin/python manage.py collectstatic --noinput
+
+FROM python:3.13-slim
+RUN groupadd --system gymlog && useradd --system --gid gymlog --home-dir /app gymlog
+WORKDIR /app
+COPY --from=build --chown=gymlog:gymlog /app /app
+ENV PATH="/app/.venv/bin:$PATH" PYTHONUNBUFFERED=1 PORT=8000
 EXPOSE 8000
 USER gymlog
-ENTRYPOINT ["/app/gymlog"]
+ENTRYPOINT ["/app/docker-entrypoint.sh"]
 CMD ["serve"]

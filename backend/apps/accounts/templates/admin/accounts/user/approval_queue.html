@@ -1,0 +1,33 @@
+{% extends "admin/base_site.html" %}
+{% block breadcrumbs %}
+<div class="breadcrumbs">
+  <a href="{% url 'admin:index' %}">Home</a>
+  &rsaquo; <a href="{% url 'admin:accounts_user_changelist' %}">Users</a>
+  &rsaquo; Approval queue
+</div>
+{% endblock %}
+{% block content %}
+<h1>Registration approval queue</h1>
+{% if pending %}
+<table>
+  <thead>
+    <tr><th>Email</th><th>Name</th><th>Requested</th><th>Actions</th></tr>
+  </thead>
+  <tbody>
+  {% for item in pending %}
+    <tr>
+      <td><a href="{% url 'admin:accounts_user_change' item.id %}">{{ item.email }}</a></td>
+      <td>{{ item.name }}</td>
+      <td>{{ item.requested_at }}</td>
+      <td>
+        <form method="post" action="../{{ item.id }}/approve/" style="display:inline">{% csrf_token %}<button type="submit">Approve</button></form>
+        <form method="post" action="../{{ item.id }}/reject/" style="display:inline">{% csrf_token %}<button type="submit">Reject</button></form>
+      </td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}
+<p>No registrations are waiting for approval.</p>
+{% endif %}
+{% endblock %}

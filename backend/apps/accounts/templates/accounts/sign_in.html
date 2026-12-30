@@ -1,0 +1,32 @@
+{% extends "accounts/auth_base.html" %}
+{% load gymlog_tags %}
+{% block panel %}
+<p class="eyebrow">Gymlog</p>
+<h1>{% t locale "signIn.heading" %}</h1>
+<p class="lede">{% t locale "signIn.description" %}</p>
+{% if deleted %}<div class="notice" role="status">{% t locale "signIn.deleted" %}</div>{% endif %}
+{% if error %}<div class="error" role="alert">{{ error }}</div>{% endif %}
+<form class="form-grid" method="post" action="/sign-in">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <input type="hidden" name="lang" value="{{ locale }}">
+  <input type="hidden" name="oauth_query" value="{{ oauth_query }}">
+  <input type="hidden" name="next" value="{{ next_path }}">
+  <div class="field">
+    <label for="email">{% t locale "signIn.email" %}</label>
+    <input id="email" name="email" type="email" autocomplete="username" inputmode="email" required>
+  </div>
+  <div class="field">
+    <label for="password">{% t locale "signIn.password" %}</label>
+    <input id="password" name="password" type="password" autocomplete="current-password" required>
+  </div>
+  <button class="button" type="submit">{% t locale "signIn.submit" %}</button>
+</form>
+<div class="link-row">
+  <div class="link-row-primary"><a href="{{ register_href }}">{% t locale "signIn.createAccount" %}</a></div>
+  <div class="link-row-secondary">
+    {% if home_url %}<a href="{{ home_url }}">{% t locale "common.openApp" %}</a>{% endif %}
+    <a href="{% switch_locale_href locale current_path %}">{% if locale == "ru" %}English{% else %}Русский{% endif %}</a>
+  </div>
+</div>
+<p class="fineprint">{% t locale "signIn.pendingNotice" %} {% t locale "signIn.mcpHint" %}</p>
+{% endblock %}

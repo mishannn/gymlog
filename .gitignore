@@ -10,9 +10,13 @@ dist-ssr
 # Personal workout exports
 gymlog-import-*.csv
 
-# Local databases and Go build artifacts
-backend/*.db
+# Django backend
+backend/.venv
 backend/*.sqlite3
-backend/gymlog
-backend/gymlog-api
-backend/*.test
+backend/*.db
+backend/staticfiles
+backend/.coverage
+backend/htmlcov
+__pycache__
+.pytest_cache
+*.pyc

@@ -1,0 +1,12 @@
+{% extends "accounts/auth_base.html" %}
+{% load gymlog_tags %}
+{% block panel %}
+<p class="eyebrow">Gymlog</p>
+<h1>{% t locale "register.successTitle" %}</h1>
+<div class="success" role="status">{% t locale "register.successMessage" %}</div>
+<p class="lede">{% t locale "register.approvalNote" %}</p>
+<a class="button" href="{{ sign_in_href }}">{% t locale "register.successSignIn" %}</a>
+<div class="link-row">
+  <div class="link-row-primary"><a href="/">{% t locale "message.home" %}</a></div>
+</div>
+{% endblock %}

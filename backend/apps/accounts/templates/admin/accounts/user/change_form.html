@@ -1,0 +1,7 @@
+{% extends "admin/change_form.html" %}
+{% block object-tools-items %}
+  {{ block.super }}
+  {% if original %}
+  <li><a href="../permanent-delete/">Permanently delete</a></li>
+  {% endif %}
+{% endblock %}

@@ -1,0 +1,29 @@
+{% extends "accounts/base.html" %}
+{% load gymlog_tags %}
+{% block body %}
+<div class="app-shell">
+  <header class="topbar">
+    <a class="brand" href="/"><span>gymlog<span class="brand-dot">.</span></span></a>
+    <nav class="lang-switch" aria-label="{% t locale "language.label" %}">
+      <a href="{% locale_href current_path "en" %}" lang="en"{% if locale == "en" %} aria-current="true"{% endif %}>EN</a>
+      <a href="{% locale_href current_path "ru" %}" lang="ru"{% if locale == "ru" %} aria-current="true"{% endif %}>RU</a>
+    </nav>
+  </header>
+  <main class="auth-main">
+    <section class="auth-card">
+      <div class="auth-hero">
+        <div>
+          <p class="hero-kicker">{% t locale "hero.kicker" %}</p>
+          <h2 class="hero-title">{% t locale "hero.line1" %}<br>{% t locale "hero.line2" %}<br>{% t locale "hero.line3" %}</h2>
+          <p class="hero-copy">{% t locale "hero.description" %}</p>
+        </div>
+        <div class="hero-badge"><span>{% t locale "hero.sync" %}</span></div>
+      </div>
+      <div class="auth-panel">
+        {% block panel %}{% endblock %}
+      </div>
+    </section>
+  </main>
+  <footer class="footer">{% t locale "footer.tagline" %}</footer>
+</div>
+{% endblock %}

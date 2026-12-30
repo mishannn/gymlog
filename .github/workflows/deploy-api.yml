@@ -19,37 +19,37 @@ concurrency:
 jobs:
   test:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: gymlog
+          POSTGRES_PASSWORD: gymlog
+          POSTGRES_DB: gymlog_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U gymlog"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql://gymlog:gymlog@127.0.0.1:5432/gymlog_test
     defaults:
       run:
         working-directory: backend
     steps:
       - uses: actions/checkout@v7
-
-      - uses: actions/setup-go@v5
+      - uses: astral-sh/setup-uv@v7
         with:
-          go-version-file: backend/go.mod
-          cache-dependency-path: backend/go.sum
-
-      - name: Test
-        run: go test -count=1 ./...
-
-      - name: Vet
-        run: go vet ./...
-
-      - name: Install sqlc
-        run: go install github.com/sqlc-dev/sqlc/cmd/sqlc@v1.29.0
-
-      - name: Check generated SQL code
-        run: |
-          sqlc generate
-          git diff --exit-code -- internal/database/sqlc
+          version: '0.14.0'
+      - run: uv sync --frozen
+      - run: uv run python manage.py check
+      - run: uv run pytest
 
   build-and-push:
     needs: test
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      packages: write
     steps:
       - uses: actions/checkout@v7
 
@@ -68,7 +68,6 @@ jobs:
         with:
           images: ghcr.io/${{ github.repository }}
           tags: |
-            type=ref,event=branch
             type=sha,prefix=sha-
             type=raw,value=latest,enable={{is_default_branch}}
 
@@ -83,15 +82,25 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
-      - name: Deploy to Coolify
-        if: github.ref == 'refs/heads/main'
+  deploy:
+    needs: build-and-push
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Deploy to Coolify after cutover
         env:
           COOLIFY_URL: ${{ vars.COOLIFY_URL || secrets.COOLIFY_URL }}
           COOLIFY_API_TOKEN: ${{ secrets.COOLIFY_API_TOKEN }}
           COOLIFY_APP_UUID: ${{ secrets.COOLIFY_APP_UUID }}
         run: |
+          if [ ! -f .github/coolify-cutover-enabled ]; then
+            echo "Django cutover is not enabled yet; skipping automatic deployment"
+            exit 0
+          fi
           if [ -z "$COOLIFY_URL" ] || [ -z "$COOLIFY_API_TOKEN" ] || [ -z "$COOLIFY_APP_UUID" ]; then
-            echo "::warning::COOLIFY_URL, COOLIFY_API_TOKEN or COOLIFY_APP_UUID is not set; skipping Coolify deploy"
+            echo "::warning::Coolify variables are not set; skipping deployment"
             exit 0
           fi
           base_url="${COOLIFY_URL%/}"
