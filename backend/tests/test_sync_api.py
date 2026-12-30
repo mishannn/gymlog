@@ -1877,3 +1877,107 @@ def test_concurrent_sync_same_user_serializes(monkeypatch, seeded):
     state = get_sync(Client(), token).json()
     ids = {bundle["workout"]["id"] for bundle in state["workouts"]}
     assert ids == {"concurrent-workout-1", "concurrent-workout-2"}
+
+
+def test_sync_rejects_deep_json_and_bad_numeric_payloads(monkeypatch, seeded):
+    user = make_user("edge-sync@example.com")
+    token = patch_auth(monkeypatch, user)
+    client = Client()
+
+    # Too deeply nested structures are rejected with a 400 JSON error, not a 500.
+    nested = "[" * 80 + "0" + "]" * 80
+    response = post_sync(
+        client, token, '{"workouts": [], "customExercises": ' + nested + "}"
+    )
+    assert response.status_code == 400, response.content
+    assert response.json()["error"]["code"] == "INVALID_INPUT"
+    very_deep = "[" * 2000 + "0" + "]" * 2000
+    response = post_sync(
+        client, token, '{"workouts": [], "customExercises": ' + very_deep + "}"
+    )
+    assert response.status_code == 400, response.content
+    assert response.json()["error"]["code"] == "INVALID_INPUT"
+
+    # Huge integers and fractional reps are validation errors, not 500s/truncation.
+    huge = make_bundle(
+        "huge-weight-workout",
+        updated=10,
+        entry_id="huge-entry",
+        sets=[
+            {
+                "id": "huge-set",
+                "position": 1,
+                "weight": 10**400,
+                "reps": 5,
+                "createdAt": 10,
+                "updatedAt": 10,
+            }
+        ],
+    )
+    response = post_sync(client, token, {"workouts": [huge]})
+    assert response.status_code == 400, response.content
+    assert response.json()["error"]["code"] == "INVALID_INPUT"
+
+    fractional = make_bundle(
+        "fractional-reps-workout",
+        updated=10,
+        entry_id="fractional-entry",
+        sets=[
+            {
+                "id": "fractional-set",
+                "position": 1,
+                "weight": 50,
+                "reps": 5.5,
+                "createdAt": 10,
+                "updatedAt": 10,
+            }
+        ],
+    )
+    response = post_sync(client, token, {"workouts": [fractional]})
+    assert response.status_code == 400, response.content
+    assert response.json()["error"]["code"] == "INVALID_INPUT"
+
+    state = get_sync(client, token).json()
+    assert state["workouts"] == []
+
+
+def test_sync_rejects_foreign_custom_exercise_reference(monkeypatch, seeded):
+    owner = make_user("exercise-owner@example.com")
+    intruder = make_user("exercise-intruder@example.com")
+    custom = training_services.create_custom_exercise(
+        owner.id,
+        {"name": "Private Press", "muscleGroup": "chest", "equipment": "barbell"},
+    )
+    token = patch_auth(monkeypatch, intruder)
+    client = Client()
+
+    response = post_sync(
+        client,
+        token,
+        {
+            "workouts": [
+                make_bundle(
+                    "intruder-workout",
+                    updated=10,
+                    entry_id="intruder-entry",
+                    exercise_id=custom["id"],
+                    sets=[
+                        {
+                            "id": "intruder-set",
+                            "position": 1,
+                            "weight": 40,
+                            "reps": 5,
+                            "createdAt": 10,
+                            "updatedAt": 10,
+                        }
+                    ],
+                )
+            ]
+        },
+    )
+    assert response.status_code == 400, response.content
+    body = response.json()
+    assert body["error"]["code"] == "INVALID_INPUT"
+    assert "Unknown exercises" in body["error"]["message"]
+    assert get_sync(client, token).json()["workouts"] == []
+    assert training_services.Exercise.objects.get(id=custom["id"]).owner_id == owner.id

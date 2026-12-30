@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from typing import Any
 
@@ -168,20 +169,21 @@ class EtlError(Exception):
         self.report = report
 
 
-def _target_table_exists(table: str) -> bool:
-    try:
-        with connection.cursor() as cursor:
-            return table in connection.introspection.table_names(cursor)
-    except Exception:
-        return False
+_IDENTIFIER_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 
 
 def _target_count(table: str) -> int:
-    if not _target_table_exists(table):
-        return 0
+    if not _IDENTIFIER_RE.match(table):
+        raise EtlError(
+            "target_schema_missing",
+            "Target database schema could not be inspected.",
+        )
     try:
         with connection.cursor() as cursor:
-            cursor.execute(f'SELECT COUNT(*) FROM "{table}"')
+            if table not in connection.introspection.table_names(cursor):
+                return 0
+            quoted = connection.ops.quote_name(table)
+            cursor.execute(f"SELECT COUNT(*) FROM {quoted}")
             row = cursor.fetchone()
             return int(row[0]) if row else 0
     except Exception:
@@ -192,7 +194,13 @@ def _target_count(table: str) -> int:
 
 
 def _target_counts() -> dict[str, int]:
-    return {table: _target_count(table) for table in TARGET_DOMAIN_TABLES}
+    counts = {table: _target_count(table) for table in TARGET_DOMAIN_TABLES}
+    # Report keys use the legacy/target record names; map aliases such as
+    # mcp_idempotency_keys -> idempotency_keys to the real Django table counts.
+    for spec in TABLE_SPECS:
+        if spec.target_table not in counts:
+            counts[spec.target_table] = counts.get(spec.model._meta.db_table, 0)
+    return counts
 
 
 def _load_source_snapshot(source_url: str):
@@ -255,7 +263,7 @@ def _source_table_projection(
     }
 
 
-def _target_projection(spec: TableSpec) -> tuple[int, str, list[dict[str, Any]]]:
+def _target_projection(spec: TableSpec) -> tuple[int, str]:
     fields = spec.fields()
     records: list[dict[str, Any]] = []
     for obj in spec.model._default_manager.all().iterator(chunk_size=1000):
@@ -266,7 +274,7 @@ def _target_projection(spec: TableSpec) -> tuple[int, str, list[dict[str, Any]]]
         spec.sort_keys,
         PROJECTION_JSON_TEXT_FIELDS.get(spec.target_table),
     )
-    return len(records), checksum, records
+    return len(records), checksum
 
 
 def _skipped_report(
@@ -404,6 +412,7 @@ def run_dry_run(source_url: str) -> dict[str, Any]:
     records, ctx, _, _ = _validate_and_transform(
         raw_tables, schema_issues, dialect
     )
+    del raw_tables
     if ctx.issues:
         raise EtlError(
             "source_invalid",
@@ -464,6 +473,7 @@ def run_verify(source_url: str) -> dict[str, Any]:
     records, ctx, _, _ = _validate_and_transform(
         raw_tables, schema_issues, dialect
     )
+    del raw_tables
     if ctx.issues:
         raise EtlError(
             "source_invalid",
@@ -481,7 +491,7 @@ def run_verify(source_url: str) -> dict[str, Any]:
     target_plan: dict[str, tuple[int, str]] = {}
     mismatches: list[dict[str, str]] = []
     for spec in TABLE_SPECS:
-        count, checksum, _ = _target_projection(spec)
+        count, checksum = _target_projection(spec)
         target_plan[spec.target_table] = (count, checksum)
         source_info = source_plan[spec.target_table]
         if count != source_info["source_count"]:
@@ -564,6 +574,7 @@ def run_import(source_url: str, *, batch_size: int = 500) -> dict[str, Any]:
     records, ctx, _, _ = _validate_and_transform(
         raw_tables, schema_issues, dialect
     )
+    del raw_tables
     if ctx.issues:
         raise EtlError(
             "source_invalid",
@@ -616,7 +627,7 @@ def run_import(source_url: str, *, batch_size: int = 500) -> dict[str, Any]:
             target_plan: dict[str, tuple[int, str]] = {}
             mismatches: list[dict[str, str]] = []
             for spec in TABLE_SPECS:
-                count, checksum, _ = _target_projection(spec)
+                count, checksum = _target_projection(spec)
                 target_plan[spec.target_table] = (count, checksum)
                 source_info = source_plan[spec.target_table]
                 if count != source_info["source_count"]:

@@ -9,6 +9,8 @@ from datetime import date, datetime, timezone
 from typing import Any
 
 EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
+INT64_MIN = -(2**63)
+INT64_MAX = 2**63 - 1
 
 
 class ValidationProblem(Exception):
@@ -100,16 +102,22 @@ def optional_int(
     if isinstance(value, bool):
         raise ValidationProblem("invalid_int", f"{field} must be an integer")
     if isinstance(value, int):
-        return value
-    if isinstance(value, float) and math.isfinite(value) and value.is_integer():
-        return int(value)
-    if isinstance(value, str):
+        result = value
+    elif isinstance(value, float) and math.isfinite(value) and value.is_integer():
+        result = int(value)
+    elif isinstance(value, str):
         text = value.strip()
         try:
-            return int(text, 10)
+            result = int(text, 10)
         except ValueError:
             raise ValidationProblem("invalid_int", f"{field} must be an integer") from None
-    raise ValidationProblem("invalid_int", f"{field} must be an integer")
+    else:
+        raise ValidationProblem("invalid_int", f"{field} must be an integer")
+    if result < INT64_MIN or result > INT64_MAX:
+        raise ValidationProblem(
+            "out_of_range", f"{field} is outside the 64-bit integer range"
+        )
+    return result
 
 
 def require_int(value: Any, field: str) -> int:
@@ -168,7 +176,12 @@ def parse_datetime(
         number = float(value)
         if abs(number) >= 1e11:
             number = number / 1000.0
-        dt = datetime.fromtimestamp(number, tz=timezone.utc)
+        try:
+            dt = datetime.fromtimestamp(number, tz=timezone.utc)
+        except (OverflowError, OSError, ValueError):
+            raise ValidationProblem(
+                "invalid_datetime", f"{field} is not a valid timestamp"
+            ) from None
     elif isinstance(value, str):
         text = value.strip()
         if text == "":
@@ -241,7 +254,7 @@ def parse_json_value(
     if isinstance(value, str):
         try:
             parsed = json.loads(value)
-        except (ValueError, TypeError):
+        except (ValueError, TypeError, RecursionError):
             raise ValidationProblem("invalid_json", f"{field} is not valid JSON") from None
     else:
         parsed = value

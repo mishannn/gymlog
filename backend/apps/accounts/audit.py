@@ -4,8 +4,6 @@ from __future__ import annotations
 
 import json
 
-from django.db import transaction
-
 from apps.common.timeutil import now_ms
 
 from .models import AdminAudit, User
@@ -66,37 +64,8 @@ def format_detail(detail_json: str | None) -> str | None:
     return " · ".join(parts)[:180]
 
 
-def admin_audit_rows(limit: int = 200) -> list[dict]:
-    rows = list(AdminAudit.objects.order_by("-created_at")[:limit])
-    actor_ids = {row.actor_user_id for row in rows if row.actor_user_id}
-    actors = {}
-    if actor_ids:
-        actors = {
-            user.id: user.email
-            for user in User.objects.filter(id__in=actor_ids).only("id", "email")
-        }
-    result = []
-    for row in rows:
-        result.append(
-            {
-                "id": row.id,
-                "actor_email": actors.get(row.actor_user_id) if row.actor_user_id else None,
-                "actor_user_id": row.actor_user_id or None,
-                "action": row.action,
-                "target_type": row.target_type,
-                "target_id": row.target_id or None,
-                "detail": format_detail(row.detail_json),
-                "ip_address": row.ip_address or None,
-                "created_at": row.created_at,
-            }
-        )
-    return result
-
-
-def admin_audit_rows_for_target(target_type: str, target_id: str, limit: int = 200) -> list[dict]:
-    rows = list(
-        AdminAudit.objects.filter(target_type=target_type, target_id=target_id).order_by("-created_at")[:limit]
-    )
+def _admin_audit_rows_serialized(rows) -> list[dict]:
+    rows = list(rows)
     actor_ids = {row.actor_user_id for row in rows if row.actor_user_id}
     actors = {}
     if actor_ids:
@@ -118,3 +87,17 @@ def admin_audit_rows_for_target(target_type: str, target_id: str, limit: int = 2
         }
         for row in rows
     ]
+
+
+def admin_audit_rows(limit: int = 200) -> list[dict]:
+    return _admin_audit_rows_serialized(
+        AdminAudit.objects.order_by("-created_at")[:limit]
+    )
+
+
+def admin_audit_rows_for_target(target_type: str, target_id: str, limit: int = 200) -> list[dict]:
+    return _admin_audit_rows_serialized(
+        AdminAudit.objects.filter(
+            target_type=target_type, target_id=target_id
+        ).order_by("-created_at")[:limit]
+    )

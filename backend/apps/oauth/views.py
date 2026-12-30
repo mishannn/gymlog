@@ -1,7 +1,8 @@
 from __future__ import annotations
 
+import base64
 import re
-from urllib.parse import quote_plus
+from urllib.parse import quote_plus, unquote_plus, urlsplit
 
 from django.conf import settings
 from django.db import transaction
@@ -9,6 +10,7 @@ from django.http import HttpResponse, HttpResponseRedirect, JsonResponse
 from django.template.loader import render_to_string
 from django.views.decorators.csrf import csrf_exempt
 
+from apps.accounts.security import same_origin as accounts_same_origin
 from apps.common.errors import AuthError, HTTPError, ToolError
 
 import json as _json
@@ -247,13 +249,7 @@ def _csrf_valid(request, form_token: str) -> bool:
 
 
 def _same_origin(request) -> bool:
-    fetch_site = request.headers.get("Sec-Fetch-Site", "")
-    if fetch_site and fetch_site not in ("same-origin", "none"):
-        return False
-    origin = request.headers.get("Origin", "")
-    if not origin or origin == "null":
-        return True
-    return origin.rstrip("/") == services.base_url()
+    return accounts_same_origin(request)
 
 
 def _html_response(html: str, status: int = 200, headers: dict[str, str] | None = None) -> HttpResponse:
@@ -297,7 +293,79 @@ def _redirect(location: str, status: int = 302) -> HttpResponse:
 
 
 def _split_scope(raw: str) -> list[str]:
-    return [part for part in (raw or "").split(" ") if part]
+    seen: set[str] = set()
+    scopes: list[str] = []
+    for part in (raw or "").split(" "):
+        if part and part not in seen:
+            seen.add(part)
+            scopes.append(part)
+    return scopes
+
+
+def _session_id(request) -> str | None:
+    account_session = getattr(request, "account_session", None)
+    if account_session is not None:
+        session_id = getattr(account_session, "id", None)
+        if session_id:
+            return str(session_id)
+    session = getattr(request, "session", None)
+    if session is not None:
+        return session.session_key
+    return None
+
+
+def _client_credentials(request, form) -> tuple[str, str | None]:
+    header = request.headers.get("Authorization", "")
+    basic_id: str | None = None
+    basic_secret: str | None = None
+    if header:
+        scheme, _, encoded = header.partition(" ")
+        if scheme.lower() != "basic" or not encoded.strip():
+            raise ToolError("INVALID_CLIENT", "Invalid client authentication.")
+        try:
+            decoded = base64.b64decode(encoded.strip(), validate=True).decode("utf-8")
+        except Exception as exc:
+            raise ToolError("INVALID_CLIENT", "Invalid client authentication.") from exc
+        raw_id, sep, raw_secret = decoded.partition(":")
+        if not sep:
+            raise ToolError("INVALID_CLIENT", "Invalid client authentication.")
+        basic_id = unquote_plus(raw_id)
+        basic_secret = unquote_plus(raw_secret)
+    form_id = form.get("client_id", "")
+    form_secret = form.get("client_secret") or None
+    if basic_id is not None:
+        if form_id and form_id != basic_id:
+            raise ToolError("INVALID_CLIENT", "Conflicting client credentials.")
+        if form_secret is not None and not constant_time_equal(form_secret, basic_secret or ""):
+            raise ToolError("INVALID_CLIENT", "Conflicting client credentials.")
+        return basic_id, basic_secret
+    return form_id, form_secret
+
+
+def _validate_authorization_params(params, client) -> tuple[list[str], list[str], str]:
+    if params.get("response_type") != "code":
+        raise ToolError("INVALID_INPUT", "response_type must be code.")
+    if not services.client_supports_response_type(client, "code"):
+        raise ToolError("INVALID_INPUT", "The client is not allowed to use this response type.")
+    response_mode = params.get("response_mode", "")
+    if response_mode and response_mode != "query":
+        raise ToolError("INVALID_INPUT", "response_mode must be query.")
+    challenge = params.get("code_challenge", "")
+    method = params.get("code_challenge_method", "")
+    services.validate_pkce_challenge(challenge, method)
+    scopes = _split_scope(params.get("scope", ""))
+    if len(scopes) == 0:
+        scopes = coerce_string_list(client.scopes)
+        if len(scopes) == 0:
+            scopes = list(services.OAuthScopes)
+    scopes = services.validate_scopes(client, scopes)
+    resources = services.requested_resources(params.get("resource", ""))
+    if len(resources) == 0 or resources[0] not in (
+        services.mcp_resource(),
+        services.api_resource(),
+    ):
+        raise ToolError("INVALID_INPUT", "Unknown resource.")
+    return scopes, resources, challenge
 
 
 # ---------------------------------------------------------------------------
@@ -343,7 +411,9 @@ def authorize(request):
     state = q.get("state", "")
     locale = request_locale(request)
     raw_query = request.META.get("QUERY_STRING", "")
-    query_no_sig = query_without_sig_preserve(raw_query, "sig")
+    query_no_sig = query_without_sig_preserve(
+        raw_query, "sig", "consent_exp", "consent_nonce"
+    )
 
     client = services.resolve_client(client_id)
     if client is None or bool(client.disabled):
@@ -362,44 +432,20 @@ def authorize(request):
             _t(locale, "redirect.invalidMessage"),
             400,
         )
-    if q.get("response_type") != "code":
+    if not services.client_supports_grant(client, "authorization_code"):
         return _redirect(
             services.oauth_error_redirect(
                 redirect_uri,
-                "invalid_request",
-                "response_type must be code.",
+                "unauthorized_client",
+                "The client is not allowed to use this grant type.",
                 state,
             )
         )
-    if q.get("code_challenge", "") == "" or (q.get("code_challenge_method") or "S256") != "S256":
-        return _redirect(
-            services.oauth_error_redirect(
-                redirect_uri,
-                "invalid_request",
-                "PKCE with S256 is required.",
-                state,
-            )
-        )
-    scopes = _split_scope(q.get("scope", ""))
-    if len(scopes) == 0:
-        scopes = coerce_string_list(client.scopes)
-        if len(scopes) == 0:
-            scopes = list(services.OAuthScopes)
     try:
-        scopes = services.validate_scopes(client, scopes)
+        scopes, resources, challenge = _validate_authorization_params(q, client)
     except ToolError as exc:
         return _redirect(
             services.oauth_error_redirect(redirect_uri, "invalid_request", exc.message, state)
-        )
-    try:
-        resources = services.requested_resources(q.get("resource", ""))
-    except ToolError as exc:
-        return _redirect(
-            services.oauth_error_redirect(redirect_uri, "invalid_request", exc.message, state)
-        )
-    if len(resources) == 0 or resources[0] not in (services.mcp_resource(), services.api_resource()):
-        return _redirect(
-            services.oauth_error_redirect(redirect_uri, "invalid_request", "Unknown resource.", state)
         )
 
     user = _current_user(request)
@@ -427,18 +473,23 @@ def authorize(request):
         )
     if not consent:
         secret = getattr(settings, "BETTER_AUTH_SECRET", settings.SECRET_KEY)
-        signed = with_signed_query(query_no_sig, secret)
+        nonce = new_token(18)
+        signed = with_signed_query(
+            query_no_sig,
+            secret,
+            ttl_seconds=services.ConsentTTL,
+            nonce=nonce,
+        )
         return _redirect("/consent?" + signed)
 
-    session_id = request.session.session_key if request.session is not None else None
     code, _ = services.issue_authorization_code(
         client.client_id,
         user.id,
-        session_id,
+        _session_id(request),
         redirect_uri,
         scopes,
         resources,
-        q.get("code_challenge", ""),
+        challenge,
         "S256",
     )
     return _redirect(services.oauth_success_redirect(redirect_uri, code, state))
@@ -473,28 +524,31 @@ def consent_page(request):
             _t(locale, "consent.invalidLinkMessage"),
             400,
         )
+    params: dict[str, str] = {}
+    for key, value in pairs:
+        params[key] = value
+    try:
+        client, redirect_uri, scopes, _resources, _challenge = _validate_consent_query(params)
+    except ToolError as exc:
+        return _render_message(
+            request,
+            locale,
+            _t(locale, "consent.invalidLinkTitle"),
+            exc.message or _t(locale, "consent.invalidLinkMessage"),
+            400,
+        )
     user = _current_user(request)
     without_sig = encode_pairs([(key, value) for key, value in pairs if key != "sig"])
     if user is None or not services.user_may_sign_in(user):
         return _redirect(_sign_in_location(without_sig))
-    params: dict[str, str] = {}
-    for key, value in pairs:
-        params[key] = value
-    client_id = params.get("client_id", "")
-    client = services.get_client(client_id)
-    client_name = client_id
-    if client is not None and client.name:
-        client_name = client.name
+    client_id = client.client_id
+    client_name = client.name or client_id
     redirect_host = ""
-    redirect_uri = params.get("redirect_uri", "")
     if redirect_uri:
-        from urllib.parse import urlsplit
-
         try:
             redirect_host = urlsplit(redirect_uri).netloc
         except Exception:
             redirect_host = ""
-    scopes = _split_scope(params.get("scope", ""))
     scope_items = [(scope, _t(locale, "scope." + scope)) for scope in scopes]
     locale_hrefs = {}
     for target in ("en", "ru"):
@@ -533,55 +587,62 @@ def consent_page(request):
     return response
 
 
-def consent_decision(oauth_query: str, accept: bool, user_id: str) -> dict[str, str]:
-    secret = getattr(settings, "BETTER_AUTH_SECRET", settings.SECRET_KEY)
-    if not verify_signed_oauth_query(oauth_query, secret):
-        raise ToolError("INVALID_INPUT", "The consent link expired. Start sign-in again.")
-    params: dict[str, str] = {}
-    for key, value in parse_query_pairs(oauth_query):
-        params[key] = value
+def _validate_consent_query(params):
     client_id = params.get("client_id", "")
     redirect_uri = params.get("redirect_uri", "")
     client = services.get_client(client_id)
     if (
         client is None
         or bool(client.disabled)
+        or not services.client_supports_grant(client, "authorization_code")
         or not redirect_uri_allowed_for_client(client, redirect_uri)
     ):
         raise ToolError("INVALID_INPUT", "Invalid OAuth client.")
+    scopes, resources, challenge = _validate_authorization_params(params, client)
+    return client, redirect_uri, scopes, resources, challenge
+
+
+def consent_decision(
+    oauth_query: str,
+    accept: bool,
+    user_id: str,
+    session_id: str | None = None,
+) -> dict[str, str]:
+    secret = getattr(settings, "BETTER_AUTH_SECRET", settings.SECRET_KEY)
+    if not verify_signed_oauth_query(oauth_query, secret):
+        raise ToolError("INVALID_INPUT", "The consent link expired. Start sign-in again.")
+    params: dict[str, str] = {}
+    for key, value in parse_query_pairs(oauth_query):
+        params[key] = value
+    client, redirect_uri, scopes, resources, challenge = _validate_consent_query(params)
+    user = services._get_user_by_id(user_id)
+    if not services.user_may_sign_in(user):
+        raise ToolError("INVALID_INPUT", "The account is not available.")
+    nonce = params.get("consent_nonce", "")
     state = params.get("state", "")
-    if not accept:
-        return {
-            "url": services.oauth_error_redirect(
-                redirect_uri,
-                "access_denied",
-                "The user denied the request.",
-                state,
-            )
-        }
-    scopes = _split_scope(params.get("scope", ""))
-    if len(scopes) == 0:
-        scopes = coerce_string_list(client.scopes)
-        if len(scopes) == 0:
-            scopes = list(services.OAuthScopes)
-    try:
-        scopes = services.validate_scopes(client, scopes)
-        resources = services.requested_resources(params.get("resource", ""))
-    except ToolError as exc:
-        # consentDecision surfaces these as INVALID_INPUT to the HTTP layer.
-        raise ToolError("INVALID_INPUT", exc.message) from exc
     with transaction.atomic():
+        if nonce and not services.consume_consent_nonce(nonce):
+            raise ToolError("INVALID_INPUT", "This consent request has already been used.")
+        if not accept:
+            return {
+                "url": services.oauth_error_redirect(
+                    redirect_uri,
+                    "access_denied",
+                    "The user denied the request.",
+                    state,
+                )
+            }
         code, _ = services.issue_authorization_code(
-            client_id,
+            client.client_id,
             user_id,
-            None,
+            session_id,
             redirect_uri,
             scopes,
             resources,
-            params.get("code_challenge", ""),
+            challenge,
             "S256",
         )
-        services.save_consent(user_id, client_id, scopes, resources)
+        services.save_consent(user_id, client.client_id, scopes, resources)
     return {"url": services.oauth_success_redirect(redirect_uri, code, state)}
 
 
@@ -605,7 +666,7 @@ def consent_submit(request):
             400,
         )
     user = _current_user(request)
-    if user is None:
+    if user is None or not services.user_may_sign_in(user):
         return _render_message(
             request,
             locale,
@@ -615,7 +676,12 @@ def consent_submit(request):
         )
     accept = request.POST.get("decision") == "allow"
     try:
-        result = consent_decision(request.POST.get("oauth_query", ""), accept, user.id)
+        result = consent_decision(
+            request.POST.get("oauth_query", ""),
+            accept,
+            user.id,
+            session_id=_session_id(request),
+        )
     except ToolError as exc:
         return _render_message(
             request,
@@ -632,9 +698,13 @@ def consent_submit(request):
 def consent_json(request):
     if request.method != "POST":
         return json_error(405, "METHOD_NOT_ALLOWED", "Method not allowed.")
+    if not _same_origin(request):
+        return json_error(403, "FORBIDDEN", "The request did not come from this application.")
     user = _current_user(request)
     if user is None:
         return json_error(401, "UNAUTHORIZED", "A session is required.")
+    if not services.user_may_sign_in(user):
+        return json_error(403, "FORBIDDEN", "The account is not available.")
     content_type = request.headers.get("Content-Type", "").lower()
     if "application/json" in content_type:
         try:
@@ -651,7 +721,12 @@ def consent_json(request):
     accept = truthy_accept(payload.get("accept"))
     try:
         with transaction.atomic():
-            result = consent_decision(oauth_query, accept, user.id)
+            result = consent_decision(
+                oauth_query,
+                accept,
+                user.id,
+                session_id=_session_id(request),
+            )
     except ToolError as exc:
         return json_error(400, "INVALID_INPUT", exc.message)
     return json_response(result)
@@ -676,8 +751,8 @@ def token(request):
         return oauth_error("invalid_request", "POST is required.", 405)
     form = request.POST
     grant_type = form.get("grant_type", "")
-    client_id = form.get("client_id", "")
     try:
+        client_id, client_secret = _client_credentials(request, form)
         if grant_type == "authorization_code":
             code = form.get("code", "")
             redirect_uri = form.get("redirect_uri", "")
@@ -689,7 +764,11 @@ def token(request):
                     400,
                 )
             result = services.grant_authorization_code(
-                code, client_id, redirect_uri, verifier
+                code,
+                client_id,
+                redirect_uri,
+                verifier,
+                client_secret=client_secret,
             )
         elif grant_type == "refresh_token":
             raw = form.get("refresh_token", "")
@@ -699,7 +778,9 @@ def token(request):
                     "refresh_token and client_id are required.",
                     400,
                 )
-            result = services.grant_refresh_token(raw, client_id)
+            result = services.grant_refresh_token(
+                raw, client_id, client_secret=client_secret
+            )
         else:
             raise ToolError("unsupported_grant_type", "Unsupported grant_type.")
     except ToolError as exc:
@@ -728,19 +809,25 @@ def spa_exchange(request):
     verifier = payload_value(payload, "code_verifier")
     client_id = payload_value(payload, "client_id")
     redirect_uri = payload_value(payload, "redirect_uri")
+    client_secret = payload_value(payload, "client_secret") or None
     if (
         not code
-        or len(verifier) < 43
-        or len(verifier) > 128
+        or not services.PKCE_VERIFIER_RE.fullmatch(verifier)
         or not client_id
         or not redirect_uri
     ):
         return json_error(400, "INVALID_INPUT", "Invalid token request.")
     try:
         result = services.grant_authorization_code(
-            code, client_id, redirect_uri, verifier
+            code,
+            client_id,
+            redirect_uri,
+            verifier,
+            client_secret=client_secret,
         )
     except ToolError as exc:
+        if exc.code == "INVALID_CLIENT":
+            return oauth_error("invalid_client", exc.message, 401)
         return oauth_error("invalid_grant", exc.message, 400)
     return json_response(result, headers={"Cache-Control": "no-store"})
 
@@ -755,13 +842,18 @@ def spa_refresh(request):
         return json_error(400, "INVALID_INPUT", "Invalid JSON.")
     raw = payload_value(payload, "refresh_token")
     client_id = payload_value(payload, "client_id")
+    client_secret = payload_value(payload, "client_secret") or None
     if not raw or not client_id:
         return json_error(
             400, "INVALID_INPUT", "refresh_token and client_id are required."
         )
     try:
-        result = services.grant_refresh_token(raw, client_id)
+        result = services.grant_refresh_token(
+            raw, client_id, client_secret=client_secret
+        )
     except ToolError as exc:
+        if exc.code == "INVALID_CLIENT":
+            return oauth_error("invalid_client", exc.message, 401)
         return oauth_error("invalid_grant", exc.message, 400)
     return json_response(result, headers={"Cache-Control": "no-store"})
 

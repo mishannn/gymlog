@@ -4,6 +4,7 @@ import html
 import json
 import re
 import socket
+import uuid
 from datetime import timedelta
 from urllib.parse import parse_qs, urlencode, urlsplit
 
@@ -16,7 +17,7 @@ from django.conf import settings
 from django.contrib import admin
 from django.contrib.auth import get_user_model
 from django.core.management import call_command
-from django.test import Client
+from django.test import Client, RequestFactory, override_settings
 from django.utils import timezone
 
 from apps.accounts.models import Approval
@@ -37,18 +38,26 @@ from apps.oauth.cimd import (
 )
 from apps.oauth.models import (
     OAuthAccessToken,
+    OAuthAuthorizationCode,
     OAuthClient,
     OAuthClientResource,
     OAuthConsent,
+    OAuthConsentNonce,
+    OAuthJWK,
     OAuthRefreshToken,
     OAuthResource,
 )
 from apps.oauth.redirects import (
     is_allowed_redirect_uri,
+    is_private_hostname,
     redirect_uri_allowed,
     redirect_uri_allowed_for_client,
 )
-from apps.oauth.utils import parse_query_pairs, verify_signed_oauth_query
+from apps.oauth.utils import (
+    parse_query_pairs,
+    verify_signed_oauth_query,
+    with_signed_query,
+)
 from apps.oauth.views import CSRF_COOKIE
 
 pytestmark = pytest.mark.django_db
@@ -232,7 +241,11 @@ def test_discovery_endpoints_and_aliases():
         assert metadata["response_types_supported"] == ["code"]
         assert metadata["grant_types_supported"] == ["authorization_code", "refresh_token"]
         assert metadata["code_challenge_methods_supported"] == ["S256"]
-        assert metadata["token_endpoint_auth_methods_supported"] == ["none"]
+        assert metadata["token_endpoint_auth_methods_supported"] == [
+            "none",
+            "client_secret_basic",
+            "client_secret_post",
+        ]
         assert metadata["scopes_supported"] == services.OAuthScopes
         assert metadata["resource_indicators_supported"] is True
         assert metadata["client_id_metadata_document_supported"] is True
@@ -1630,3 +1643,917 @@ def test_signed_oauth_query_canonicalization():
 
     # lang_override is excluded from the canonical signature.
     assert verify_signed_oauth_query(signed + "&lang_override=ru", secret)
+
+
+# ---------------------------------------------------------------------------
+# Security hardening regressions
+# ---------------------------------------------------------------------------
+
+
+def test_pkce_method_challenge_and_verifier_hardening(logged_client, user):
+    plain = logged_client.get(
+        "/api/auth/oauth2/authorize?" + authorize_query(code_challenge_method="plain")
+    )
+    assert plain.status_code == 302
+    assert parse_qs(urlsplit(plain["Location"]).query)["error"] == ["invalid_request"]
+
+    omitted = logged_client.get(
+        "/api/auth/oauth2/authorize?" + authorize_query(code_challenge_method="")
+    )
+    assert omitted.status_code == 302
+    assert parse_qs(urlsplit(omitted["Location"]).query)["error"] == ["invalid_request"]
+
+    short_challenge = logged_client.get(
+        "/api/auth/oauth2/authorize?" + authorize_query(code_challenge="short")
+    )
+    assert short_challenge.status_code == 302
+    err = parse_qs(urlsplit(short_challenge["Location"]).query)
+    assert err["error"] == ["invalid_request"]
+    assert "PKCE" in err["error_description"][0]
+
+    location, _ = complete_authorize(logged_client)
+    code = code_from_redirect(location)
+    short_verifier = token_exchange(logged_client, code, verifier="short")
+    assert short_verifier.status_code == 400
+    assert short_verifier.json()["error"] == "invalid_grant"
+    # Failed PKCE must not consume the code.
+    good = token_exchange(logged_client, code)
+    assert good.status_code == 200, good.content
+
+    with pytest.raises(Exception) as exc_info:
+        services.issue_authorization_code(
+            "gymlog-spa",
+            user.id,
+            None,
+            TEST_REDIRECT,
+            ["gymlog:read"],
+            [settings.PUBLIC_BASE_URL + "/api"],
+            pkce_challenge(VERIFIER),
+            "plain",
+        )
+    assert "PKCE" in str(exc_info.value)
+
+    raw, row = services.issue_authorization_code(
+        "gymlog-spa",
+        user.id,
+        None,
+        TEST_REDIRECT,
+        ["gymlog:read"],
+        [settings.PUBLIC_BASE_URL + "/api"],
+        pkce_challenge(VERIFIER),
+        "S256",
+    )
+    OAuthAuthorizationCode.objects.filter(id=row.id).update(code_challenge_method="plain")
+    plain_row = token_exchange(logged_client, raw)
+    assert plain_row.status_code == 400
+    assert plain_row.json()["error"] == "invalid_grant"
+
+
+def test_authorization_code_reuse_revokes_tokens_and_expired_code_rejected(
+    logged_client, user
+):
+    location, _ = complete_authorize(
+        logged_client,
+        query=authorize_query(
+            scope="gymlog:read gymlog:write offline_access",
+            resource=settings.PUBLIC_BASE_URL + "/api",
+        ),
+    )
+    code = code_from_redirect(location)
+    response = token_exchange(logged_client, code)
+    assert response.status_code == 200, response.content
+    tokens = response.json()
+
+    row = OAuthAccessToken.objects.get(id=decode_jwt_unverified(tokens["access_token"])["jti"])
+    assert row.token != tokens["access_token"]
+    refresh_row = services.find_refresh_token(tokens["refresh_token"])
+    assert refresh_row is not None
+    assert refresh_row.token != tokens["refresh_token"]
+
+    reused = token_exchange(logged_client, code)
+    assert reused.status_code == 400
+    assert reused.json()["error"] == "invalid_grant"
+    with pytest.raises(AuthError):
+        services.verify_access_token(
+            tokens["access_token"], settings.PUBLIC_BASE_URL + "/api"
+        )
+    failed_refresh = logged_client.post(
+        "/api/auth/oauth2/token",
+        data={
+            "grant_type": "refresh_token",
+            "refresh_token": tokens["refresh_token"],
+            "client_id": "gymlog-spa",
+        },
+    )
+    assert failed_refresh.status_code == 400
+    assert failed_refresh.json()["error"] == "invalid_grant"
+
+    raw, expired_row = services.issue_authorization_code(
+        "gymlog-spa",
+        user.id,
+        None,
+        TEST_REDIRECT,
+        ["gymlog:read"],
+        [settings.PUBLIC_BASE_URL + "/api"],
+        pkce_challenge(VERIFIER),
+        "S256",
+    )
+    OAuthAuthorizationCode.objects.filter(id=expired_row.id).update(
+        expires_at=timezone.now() - timedelta(seconds=1)
+    )
+    expired = token_exchange(logged_client, raw)
+    assert expired.status_code == 400
+    assert expired.json()["error"] == "invalid_grant"
+
+
+def test_refresh_reuse_after_replay_window_revokes_family(logged_client, user):
+    location, _ = complete_authorize(
+        logged_client,
+        query=authorize_query(
+            scope="gymlog:read gymlog:write offline_access",
+            resource=settings.PUBLIC_BASE_URL + "/api",
+        ),
+    )
+    tokens = token_exchange(logged_client, code_from_redirect(location)).json()
+    refresh1 = tokens["refresh_token"]
+    rotated_response = logged_client.post(
+        "/api/auth/oauth2/token",
+        data={
+            "grant_type": "refresh_token",
+            "refresh_token": refresh1,
+            "client_id": "gymlog-spa",
+        },
+    )
+    assert rotated_response.status_code == 200, rotated_response.content
+    rotated = rotated_response.json()
+    old_row = services.find_refresh_token(refresh1)
+    assert old_row is not None
+    assert old_row.rotation_replay_response
+    assert old_row.rotation_replay_response.startswith("enc:")
+    assert rotated["refresh_token"] not in old_row.rotation_replay_response
+    assert rotated["access_token"] not in old_row.rotation_replay_response
+
+    OAuthRefreshToken.objects.filter(id=old_row.id).update(
+        rotation_replay_expires_at=timezone.now() - timedelta(seconds=1)
+    )
+    replay = logged_client.post(
+        "/api/auth/oauth2/token",
+        data={
+            "grant_type": "refresh_token",
+            "refresh_token": refresh1,
+            "client_id": "gymlog-spa",
+        },
+    )
+    assert replay.status_code == 400
+    assert replay.json()["error"] == "invalid_grant"
+
+    new_refresh = logged_client.post(
+        "/api/auth/oauth2/token",
+        data={
+            "grant_type": "refresh_token",
+            "refresh_token": rotated["refresh_token"],
+            "client_id": "gymlog-spa",
+        },
+    )
+    assert new_refresh.status_code == 400
+    assert new_refresh.json()["error"] == "invalid_grant"
+    with pytest.raises(AuthError):
+        services.verify_access_token(
+            rotated["access_token"], settings.PUBLIC_BASE_URL + "/api"
+        )
+
+
+def test_access_token_claims_algorithms_kid_and_jwks_rotation(logged_client):
+    location, _ = complete_authorize(
+        logged_client,
+        query=authorize_query(
+            scope="openid profile gymlog:read",
+            resource=settings.PUBLIC_BASE_URL + "/api",
+        ),
+    )
+    tokens = token_exchange(logged_client, code_from_redirect(location)).json()
+    token = tokens["access_token"]
+    audience = settings.PUBLIC_BASE_URL + "/api"
+    claims = decode_jwt_unverified(token)
+    primary = services.get_or_create_jwk()
+    key = services._parse_private_key(primary.private_key)
+    now = int(timezone.now().timestamp())
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric import rsa
+
+    second_private = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+
+    def sign(overrides=None, headers=None, signing_key=None):
+        body = dict(claims)
+        if overrides:
+            body.update(overrides)
+        hdrs = {"kid": primary.id, "typ": "at+jwt"}
+        if headers is not None:
+            hdrs = headers
+        return jwt.encode(
+            body,
+            signing_key or key,
+            algorithm="RS256",
+            headers=hdrs,
+        )
+
+    bad_tokens = [
+        sign({"iss": settings.PUBLIC_BASE_URL}),
+        sign({"nbf": now + 3600}),
+        sign({"iat": now + 3600}),
+        sign({"exp": now - 10}),
+        sign(headers={"kid": primary.id, "typ": "refresh+jwt"}),
+        sign(headers={"kid": "unknown-key", "typ": "at+jwt"}),
+        sign(headers={"kid": primary.id, "typ": "at+jwt"}, signing_key=second_private),
+    ]
+    for bad in bad_tokens:
+        with pytest.raises(AuthError):
+            services.verify_access_token(bad, audience)
+
+    none_token = jwt.encode(claims, key="", algorithm="none", headers={"kid": primary.id})
+    with pytest.raises(AuthError):
+        services.verify_access_token(none_token, audience)
+
+    # A second JWK can be published and used for verification by kid.
+    OAuthJWK.objects.create(
+        id="second-key",
+        public_key=second_private.public_key()
+        .public_bytes(
+            encoding=serialization.Encoding.PEM,
+            format=serialization.PublicFormat.SubjectPublicKeyInfo,
+        )
+        .decode("ascii"),
+        private_key=second_private.private_bytes(
+            encoding=serialization.Encoding.PEM,
+            format=serialization.PrivateFormat.PKCS8,
+            encryption_algorithm=serialization.NoEncryption(),
+        ).decode("ascii"),
+        alg="RS256",
+        crv="RSA",
+    )
+    jwks = Client().get("/api/auth/jwks").json()
+    assert {item["kid"] for item in jwks["keys"]} == {primary.id, "second-key"}
+    rotated_token = jwt.encode(
+        claims,
+        second_private,
+        algorithm="RS256",
+        headers={"kid": "second-key", "typ": "at+jwt"},
+    )
+    identity = services.verify_access_token(rotated_token, audience)
+    assert identity.user_id == claims["sub"]
+    # Unknown algorithm must be rejected even with a valid signature key.
+    hs_token = jwt.encode(
+        claims, "x" * 32, algorithm="HS256", headers={"kid": primary.id}
+    )
+    with pytest.raises(AuthError):
+        services.verify_access_token(hs_token, audience)
+
+
+def test_confidential_client_authentication(user):
+    services.provision_clients(settings.PUBLIC_BASE_URL)
+    confidential = OAuthClient.objects.create(
+        id=str(uuid.uuid4()),
+        client_id="confidential-client",
+        client_secret="s3cret",
+        redirect_uris=[TEST_REDIRECT],
+        scopes=list(services.OAuthScopes),
+        grant_types=["authorization_code", "refresh_token"],
+        response_types=["code"],
+        token_endpoint_auth_method="client_secret_basic",
+        application_type="web",
+    )
+    basic = "Basic " + base64.b64encode(b"confidential-client:s3cret").decode()
+
+    def make_code():
+        raw, _row = services.issue_authorization_code(
+            confidential.client_id,
+            user.id,
+            None,
+            TEST_REDIRECT,
+            ["gymlog:read"],
+            [settings.PUBLIC_BASE_URL + "/api"],
+            pkce_challenge(VERIFIER),
+            "S256",
+        )
+        return raw
+
+    code = make_code()
+    missing = token_exchange(
+        logged_client := Client(),
+        code,
+        client_id="confidential-client",
+    )
+    assert missing.status_code == 401
+    assert missing.json()["error"] == "invalid_client"
+
+    wrong = logged_client.post(
+        "/api/auth/oauth2/token",
+        data={
+            "grant_type": "authorization_code",
+            "code": code,
+            "client_id": "confidential-client",
+            "client_secret": "wrong",
+            "redirect_uri": TEST_REDIRECT,
+            "code_verifier": VERIFIER,
+        },
+    )
+    assert wrong.status_code == 401
+    assert wrong.json()["error"] == "invalid_client"
+
+    conflict = logged_client.post(
+        "/api/auth/oauth2/token",
+        data={
+            "grant_type": "authorization_code",
+            "code": code,
+            "client_id": "other-client",
+            "redirect_uri": TEST_REDIRECT,
+            "code_verifier": VERIFIER,
+        },
+        HTTP_AUTHORIZATION=basic,
+    )
+    assert conflict.status_code == 401
+    assert conflict.json()["error"] == "invalid_client"
+
+    ok = logged_client.post(
+        "/api/auth/oauth2/token",
+        data={
+            "grant_type": "authorization_code",
+            "code": code,
+            "redirect_uri": TEST_REDIRECT,
+            "code_verifier": VERIFIER,
+        },
+        HTTP_AUTHORIZATION=basic,
+    )
+    assert ok.status_code == 200, ok.content
+
+    confidential.token_endpoint_auth_method = "client_secret_post"
+    confidential.save(update_fields=["token_endpoint_auth_method"])
+    code2 = make_code()
+    post_ok = logged_client.post(
+        "/api/auth/oauth2/token",
+        data={
+            "grant_type": "authorization_code",
+            "code": code2,
+            "client_id": "confidential-client",
+            "client_secret": "s3cret",
+            "redirect_uri": TEST_REDIRECT,
+            "code_verifier": VERIFIER,
+        },
+    )
+    assert post_ok.status_code == 200, post_ok.content
+
+    confidential.token_endpoint_auth_method = "private_key_jwt"
+    confidential.save(update_fields=["token_endpoint_auth_method"])
+    unsupported = token_exchange(
+        logged_client, make_code(), client_id="confidential-client"
+    )
+    assert unsupported.status_code == 401
+    assert unsupported.json()["error"] == "invalid_client"
+
+
+def test_redirect_uri_and_hostname_hardening():
+    invalid = [
+        "https://example.com/callback\\evil",
+        "https://example.com\\@evil.example/callback",
+        "https://example.com/callback\x00",
+        "https://example.com/callback\x7f",
+        "https://example.com%40evil.example/callback",
+        "https://example.com./callback",
+        "https://127.1/callback",
+        "https://2130706433/callback",
+        "https://0x7f000001/callback",
+        "https://0177.0.0.1/callback",
+        "https://[fe80::1%25eth0]/callback",
+        "https://exa_mple.com/callback",
+        "http://localhost.:5173/callback",
+    ]
+    for value in invalid:
+        assert is_allowed_redirect_uri(value) is False, value
+    valid = [
+        "https://example.com/callback",
+        "http://127.0.0.1:43123/callback?x=1",
+        "http://[::1]:43123/callback",
+        "http://localhost:5173/callback",
+        "https://8.8.8.8/callback",
+    ]
+    for value in valid:
+        assert is_allowed_redirect_uri(value) is True, value
+
+    for host in (
+        "localhost.",
+        "LOCALHOST",
+        "127.1",
+        "2130706433",
+        "0x7f000001",
+        "0177.0.0.1",
+        "::ffff:127.0.0.1",
+        "169.254.169.254",
+        "100.100.100.200",
+        "metadata.google.internal",
+        "service.local",
+    ):
+        assert is_private_hostname(host) is True, host
+    for host in ("example.com", "8.8.8.8", "2606:4700:4700::1111"):
+        assert is_private_hostname(host) is False, host
+
+    # Invalid registered values are not accepted merely because they match.
+    bad_client = {
+        "client_id": "legacy",
+        "client_discovery_id": None,
+        "redirect_uris": ["https://example.com/callback\x00"],
+    }
+    assert not redirect_uri_allowed_for_client(
+        bad_client, "https://example.com/callback\x00"
+    )
+    assert not redirect_uri_allowed_for_client(
+        {"client_id": "x", "client_discovery_id": None, "redirect_uris": []},
+        "https://example.com/callback",
+    )
+
+
+def test_cimd_ssrf_and_hook_error_classification(monkeypatch):
+    for value in (
+        "https://example.com\\@evil.example/client.json",
+        "https://example.com%2f.evil/client.json",
+        "https://example.com./client.json",
+        "https://-bad.example.com/client.json",
+        "https://127.1/client.json",
+        "https://2130706433/client.json",
+        "https://0x7f000001/client.json",
+        "https://[::ffff:127.0.0.1]/client.json",
+        "https://example.com/%252e%252e/client.json",
+        "https://example.com/client.json\x00",
+    ):
+        with pytest.raises(ValueError):
+            validate_cimd_client_id(value)
+
+    calls = {"n": 0}
+
+    def handler(_request):
+        calls["n"] += 1
+        return httpx.Response(200, headers={"content-type": "application/json"}, content=b"{}")
+
+    with pytest.raises(CIMDError):
+        fetch_cimd_document(
+            "http://127.0.0.1/client.json",
+            client=httpx.Client(transport=httpx.MockTransport(handler)),
+        )
+    assert calls["n"] == 0
+
+    def terminal_fetch(_client_id):
+        raise cimd.cimd_terminal("metadata rejected")
+
+    with pytest.raises(CIMDError) as exc_info:
+        fetch_cimd_metadata(
+            "https://unknown.example.com/client.json", fetch=terminal_fetch
+        )
+    assert exc_info.value.transient is False
+
+    def transient_fetch(_client_id):
+        raise cimd.cimd_transient("metadata timeout")
+
+    with pytest.raises(CIMDError) as exc_info:
+        fetch_cimd_metadata(
+            "https://unknown.example.com/client.json", fetch=transient_fetch
+        )
+    assert exc_info.value.transient is True
+
+    def mixed_getaddrinfo(*_args, **_kwargs):
+        return [
+            (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", 443)),
+            (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("127.0.0.1", 443)),
+        ]
+
+    monkeypatch.setattr(socket, "getaddrinfo", mixed_getaddrinfo)
+    with pytest.raises(httpcore.ConnectError):
+        PinnedSyncBackend().connect_tcp("mixed.example.com", 443)
+
+
+def test_consent_signed_query_expiry_validation_and_replay(
+    logged_client, user, monkeypatch
+):
+    secret = settings.BETTER_AUTH_SECRET
+    nonce = uuid.uuid4().hex
+
+    expired = with_signed_query(
+        authorize_query(prompt="consent"),
+        secret,
+        ttl_seconds=-1,
+        nonce=nonce,
+    )
+    response = logged_client.get("/consent?" + expired)
+    assert response.status_code == 400
+
+    bad_redirect_signed = with_signed_query(
+        authorize_query(
+            prompt="consent",
+            redirect_uri="https://attacker.example/callback",
+        ),
+        secret,
+        ttl_seconds=60,
+        nonce=uuid.uuid4().hex,
+    )
+    response = logged_client.get("/consent?" + bad_redirect_signed)
+    assert response.status_code == 400
+
+    no_challenge = urlencode(
+        {
+            "client_id": "gymlog-spa",
+            "redirect_uri": TEST_REDIRECT,
+            "response_type": "code",
+            "scope": "gymlog:read",
+            "resource": settings.PUBLIC_BASE_URL + "/api",
+        }
+    )
+    signed_no_challenge = with_signed_query(
+        no_challenge, secret, ttl_seconds=60, nonce=uuid.uuid4().hex
+    )
+    from apps.oauth import views as oauth_views
+
+    with pytest.raises(Exception):
+        oauth_views.consent_decision(signed_no_challenge, True, user.id)
+
+    authorize_response = logged_client.get(
+        "/api/auth/oauth2/authorize?" + authorize_query(prompt="consent")
+    )
+    consent_url = authorize_response["Location"]
+    tampered = logged_client.get(consent_url + "&scope=gymlog%3Awrite")
+    assert tampered.status_code == 400
+
+    page = logged_client.get(consent_url)
+    assert page.status_code == 200
+    page_html = page.content.decode()
+    csrf = html_value(page_html, "csrf")
+    oauth_query = html_value(page_html, "oauth_query")
+    first = logged_client.post(
+        "/consent",
+        data={
+            "csrf": csrf,
+            "oauth_query": oauth_query,
+            "decision": "deny",
+            "lang": "en",
+        },
+        HTTP_ORIGIN=settings.PUBLIC_BASE_URL,
+    )
+    assert first.status_code == 302
+    replay = logged_client.post(
+        "/consent",
+        data={
+            "csrf": csrf,
+            "oauth_query": oauth_query,
+            "decision": "allow",
+            "lang": "en",
+        },
+        HTTP_ORIGIN=settings.PUBLIC_BASE_URL,
+    )
+    assert replay.status_code == 400
+
+    foreign = logged_client.post(
+        "/api/auth/oauth2/consent",
+        data=json.dumps({"oauth_query": oauth_query, "accept": "true"}),
+        content_type="application/json",
+        HTTP_ORIGIN="https://evil.example",
+    )
+    assert foreign.status_code == 403
+
+    banned = make_user(email="banned-oauth@example.com", approved=False, banned=True)
+    banned_client = Client()
+    monkeypatch.setattr(oauth_views, "_current_user", lambda request: banned)
+    banned_query = with_signed_query(
+        authorize_query(prompt="consent"),
+        secret,
+        ttl_seconds=60,
+        nonce=uuid.uuid4().hex,
+    )
+    banned_json = banned_client.post(
+        "/api/auth/oauth2/consent",
+        data=json.dumps({"oauth_query": banned_query, "accept": "true"}),
+        content_type="application/json",
+    )
+    assert banned_json.status_code == 403
+    banned_client.cookies[CSRF_COOKIE] = "csrf-value"
+    banned_post = banned_client.post(
+        "/consent",
+        data={
+            "csrf": "csrf-value",
+            "oauth_query": banned_query,
+            "decision": "allow",
+            "lang": "en",
+        },
+        HTTP_ORIGIN=settings.PUBLIC_BASE_URL,
+    )
+    assert banned_post.status_code == 400
+    with pytest.raises(Exception):
+        oauth_views.consent_decision(banned_query, True, banned.id)
+
+
+def test_revocation_ignores_forged_jti_and_refresh_revoke_clears_family(
+    logged_client, user
+):
+    location, _ = complete_authorize(
+        logged_client,
+        query=authorize_query(
+            scope="gymlog:read gymlog:write offline_access",
+            resource=settings.PUBLIC_BASE_URL + "/api",
+        ),
+    )
+    tokens = token_exchange(logged_client, code_from_redirect(location)).json()
+    jti = decode_jwt_unverified(tokens["access_token"])["jti"]
+
+    def b64(value):
+        return base64.urlsafe_b64encode(value).rstrip(b"=").decode()
+
+    forged = b64(b'{"alg":"none","typ":"JWT"}') + "." + b64(
+        json.dumps({"jti": jti, "sub": user.id}).encode()
+    ) + "."
+    revoke_forged = logged_client.post(
+        "/api/auth/oauth2/revoke", data={"token": forged}
+    )
+    assert revoke_forged.status_code == 200
+    services.verify_access_token(
+        tokens["access_token"], settings.PUBLIC_BASE_URL + "/api"
+    )
+
+    rotated = logged_client.post(
+        "/api/auth/oauth2/token",
+        data={
+            "grant_type": "refresh_token",
+            "refresh_token": tokens["refresh_token"],
+            "client_id": "gymlog-spa",
+        },
+    ).json()
+    revoke = logged_client.post(
+        "/api/auth/oauth2/revoke",
+        data={"token": rotated["refresh_token"]},
+    )
+    assert revoke.status_code == 200
+    with pytest.raises(AuthError):
+        services.verify_access_token(
+            rotated["access_token"], settings.PUBLIC_BASE_URL + "/api"
+        )
+    # Revoking the family also invalidates the cached rotation replay.
+    replay = logged_client.post(
+        "/api/auth/oauth2/token",
+        data={
+            "grant_type": "refresh_token",
+            "refresh_token": tokens["refresh_token"],
+            "client_id": "gymlog-spa",
+        },
+    )
+    assert replay.status_code == 400
+    assert replay.json()["error"] == "invalid_grant"
+
+
+def test_grant_and_response_type_enforcement_and_signed_expiry(logged_client, user):
+    bad_grant = OAuthClient.objects.create(
+        id=str(uuid.uuid4()),
+        client_id="refresh-only-client",
+        redirect_uris=[TEST_REDIRECT],
+        scopes=list(services.OAuthScopes),
+        grant_types=["refresh_token"],
+        response_types=["code"],
+        token_endpoint_auth_method="none",
+    )
+    response = logged_client.get(
+        "/api/auth/oauth2/authorize?"
+        + authorize_query(client_id=bad_grant.client_id)
+    )
+    assert response.status_code == 302
+    assert parse_qs(urlsplit(response["Location"]).query)["error"] == [
+        "unauthorized_client"
+    ]
+
+    bad_response = OAuthClient.objects.create(
+        id=str(uuid.uuid4()),
+        client_id="token-response-client",
+        redirect_uris=[TEST_REDIRECT],
+        scopes=list(services.OAuthScopes),
+        grant_types=["authorization_code"],
+        response_types=["token"],
+        token_endpoint_auth_method="none",
+    )
+    response = logged_client.get(
+        "/api/auth/oauth2/authorize?"
+        + authorize_query(client_id=bad_response.client_id)
+    )
+    assert response.status_code == 302
+    assert parse_qs(urlsplit(response["Location"]).query)["error"] == [
+        "invalid_request"
+    ]
+
+    secret = "unit-secret"
+    signed = with_signed_query("client_id=x", secret, ttl_seconds=60, nonce="n1")
+    assert verify_signed_oauth_query(signed, secret)
+    expired = with_signed_query("client_id=x", secret, ttl_seconds=-1, nonce="n2")
+    assert not verify_signed_oauth_query(expired, secret)
+    tampered = signed.replace("client_id=x", "client_id=y")
+    assert not verify_signed_oauth_query(tampered, secret)
+
+
+def test_save_consent_deduplicates_existing_rows(user):
+    services.provision_clients(settings.PUBLIC_BASE_URL)
+    OAuthConsent.objects.create(
+        id="consent-a",
+        client_id="gymlog-spa",
+        user_id=user.id,
+        scopes=["gymlog:read"],
+        resources=[settings.PUBLIC_BASE_URL + "/api"],
+    )
+    OAuthConsent.objects.create(
+        id="consent-b",
+        client_id="gymlog-spa",
+        user_id=user.id,
+        scopes=["gymlog:read"],
+        resources=[settings.PUBLIC_BASE_URL + "/api"],
+    )
+    services.save_consent(
+        user.id, "gymlog-spa", ["gymlog:read", "gymlog:write"], [settings.PUBLIC_BASE_URL + "/api"]
+    )
+    rows = list(OAuthConsent.objects.filter(user_id=user.id, client_id="gymlog-spa"))
+    assert len(rows) == 1
+    assert set(rows[0].scopes) == {"gymlog:read", "gymlog:write"}
+
+
+def test_consent_nonce_is_persisted_in_database_and_one_time(logged_client, user):
+    query = authorize_query(prompt="consent")
+    response = logged_client.get("/api/auth/oauth2/authorize?" + query)
+    assert response.status_code == 302
+    page = logged_client.get(response["Location"])
+    assert page.status_code == 200
+    page_html = page.content.decode()
+    csrf = html_value(page_html, "csrf")
+    oauth_query = html_value(page_html, "oauth_query")
+    params = dict(parse_query_pairs(oauth_query))
+    nonce = params["consent_nonce"]
+    assert nonce
+
+    first = logged_client.post(
+        "/consent",
+        data={
+            "csrf": csrf,
+            "oauth_query": oauth_query,
+            "decision": "allow",
+            "lang": "en",
+        },
+        HTTP_ORIGIN=settings.PUBLIC_BASE_URL,
+    )
+    assert first.status_code == 302, first.content
+    stored = OAuthConsentNonce.objects.get(nonce=nonce)
+    assert stored.expires_at > timezone.now()
+
+    # Replay must be rejected by the durable DB row, not by a process cache.
+    from django.core.cache import cache
+
+    cache.clear()
+    replay = logged_client.post(
+        "/consent",
+        data={
+            "csrf": csrf,
+            "oauth_query": oauth_query,
+            "decision": "allow",
+            "lang": "en",
+        },
+        HTTP_ORIGIN=settings.PUBLIC_BASE_URL,
+    )
+    assert replay.status_code == 400
+
+    from apps.oauth import views as oauth_views
+
+    with pytest.raises(Exception):
+        oauth_views.consent_decision(oauth_query, True, user.id)
+
+    # Expired rows are cleaned up opportunistically.
+    OAuthConsentNonce.objects.create(
+        id="expired-nonce",
+        nonce="expired-nonce-value",
+        expires_at=timezone.now() - timedelta(seconds=1),
+    )
+    assert services.consume_consent_nonce("fresh-nonce", ttl_seconds=60) is True
+    assert not OAuthConsentNonce.objects.filter(nonce="expired-nonce-value").exists()
+    assert services.consume_consent_nonce("fresh-nonce", ttl_seconds=60) is False
+
+    # Legacy signed queries without a nonce keep working.
+    secret = settings.BETTER_AUTH_SECRET
+    legacy = with_signed_query(authorize_query(prompt="consent"), secret, ttl_seconds=60)
+    result = oauth_views.consent_decision(legacy, True, user.id)
+    assert result["url"].startswith(TEST_REDIRECT)
+
+
+def test_required_scope_for_mcp_request_ignores_unhashable_tool_names():
+    assert services.required_scope_for_mcp_request(
+        {"method": "tools/call", "params": {"name": []}}
+    ) == services.ScopeRead
+    assert services.required_scope_for_mcp_request(
+        {"method": "tools/call", "params": {"name": {}}}
+    ) == services.ScopeRead
+    assert services.required_scope_for_mcp_request(
+        {"method": "tools/call", "params": {"name": None}}
+    ) == services.ScopeRead
+    assert services.required_scope_for_mcp_request(
+        {"method": "tools/call", "params": {"name": "log_workout"}}
+    ) == services.ScopeWrite
+    assert services.required_scope_for_mcp_request(
+        {"method": "tools/list"}
+    ) == services.ScopeRead
+    assert services.required_scope_for_mcp_request({}) == ""
+
+
+def test_oauth_same_origin_matches_accounts_helper_with_app_origin(logged_client):
+    from apps.oauth import views as oauth_views
+
+    rf = RequestFactory()
+    with override_settings(
+        PUBLIC_BASE_URL="https://example.com", APP_ORIGIN="https://app.example"
+    ):
+        assert oauth_views._same_origin(
+            rf.post("/", HTTP_ORIGIN="https://example.com")
+        )
+        assert oauth_views._same_origin(
+            rf.post("/", HTTP_ORIGIN="https://app.example")
+        )
+        assert oauth_views._same_origin(
+            rf.post("/", HTTP_ORIGIN="https://app.example/")
+        )
+        assert not oauth_views._same_origin(
+            rf.post("/", HTTP_ORIGIN="https://evil.example")
+        )
+        assert not oauth_views._same_origin(rf.post("/", HTTP_ORIGIN="null"))
+        assert not oauth_views._same_origin(
+            rf.post("/", HTTP_SEC_FETCH_SITE="cross-site")
+        )
+        assert oauth_views._same_origin(rf.post("/"))
+
+    with override_settings(APP_ORIGIN="https://spa.example"):
+        authorize = logged_client.get(
+            "/api/auth/oauth2/authorize?" + authorize_query(prompt="consent")
+        )
+        page = logged_client.get(authorize["Location"])
+        assert page.status_code == 200
+        page_html = page.content.decode()
+        response = logged_client.post(
+            "/consent",
+            data={
+                "csrf": html_value(page_html, "csrf"),
+                "oauth_query": html_value(page_html, "oauth_query"),
+                "decision": "deny",
+                "lang": "en",
+            },
+            HTTP_ORIGIN="https://spa.example",
+        )
+        assert response.status_code == 302
+
+
+def test_discovery_advertises_supported_client_auth_methods():
+    metadata = Client().get("/.well-known/oauth-authorization-server").json()
+    assert set(metadata["token_endpoint_auth_methods_supported"]) == {
+        "none",
+        "client_secret_basic",
+        "client_secret_post",
+    }
+
+
+def test_oauth_client_admin_hides_and_preserves_client_secret():
+    admin_user = make_user(email="oauth-admin@example.com")
+    admin_user.role = "admin"
+    admin_user.save(update_fields=["role"])
+    client = OAuthClient.objects.create(
+        id="admin-oauth-client",
+        client_id="admin-client",
+        client_secret="super-secret-value",
+        name="Admin Client",
+        redirect_uris=[TEST_REDIRECT],
+        scopes=list(services.OAuthScopes),
+        token_endpoint_auth_method="none",
+        application_type="web",
+    )
+    admin_client = Client()
+    admin_client.force_login(admin_user)
+    url = f"/admin/oauth/oauthclient/{client.pk}/change/"
+    response = admin_client.get(url)
+    assert response.status_code == 200
+    page = response.content.decode()
+    assert "super-secret-value" not in page
+    assert 'name="client_secret"' in page
+    assert 'type="password"' in page
+
+    data = {
+        "client_id": "admin-client",
+        "name": "Admin Client Updated",
+        "redirect_uris": json.dumps([TEST_REDIRECT]),
+        "scopes": json.dumps(list(services.OAuthScopes)),
+        "token_endpoint_auth_method": "none",
+        "application_type": "web",
+        "client_secret": "",
+    }
+    updated = admin_client.post(url, data)
+    assert updated.status_code == 302, updated.content
+    client.refresh_from_db()
+    assert client.name == "Admin Client Updated"
+    assert client.client_secret == "super-secret-value"
+
+    data["client_secret"] = "new-secret-value"
+    updated = admin_client.post(url, data)
+    assert updated.status_code == 302, updated.content
+    client.refresh_from_db()
+    assert client.client_secret == "new-secret-value"
+    assert "new-secret-value" not in admin_client.get(url).content.decode()

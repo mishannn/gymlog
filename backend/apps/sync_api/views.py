@@ -28,6 +28,7 @@ from . import services
 logger = logging.getLogger(__name__)
 
 PAYLOAD_TOO_LARGE_MESSAGE = "Maximum 8 MB."
+MAX_JSON_DEPTH = 64
 
 
 def _json_response(data, status: int = 200, headers: dict[str, str] | None = None) -> JsonResponse:
@@ -104,6 +105,21 @@ def _parse_float(value: str) -> float:
     return number
 
 
+def _too_deep(value, max_depth: int = MAX_JSON_DEPTH) -> bool:
+    stack = [(value, 0)]
+    while stack:
+        current, depth = stack.pop()
+        if isinstance(current, dict):
+            if depth >= max_depth:
+                return True
+            stack.extend((child, depth + 1) for child in current.values())
+        elif isinstance(current, list):
+            if depth >= max_depth:
+                return True
+            stack.extend((child, depth + 1) for child in current)
+    return False
+
+
 def _parse_json_object(raw: bytes) -> dict:
     try:
         text = raw.decode("utf-8")
@@ -112,10 +128,12 @@ def _parse_json_object(raw: bytes) -> dict:
             parse_constant=_reject_constant,
             parse_float=_parse_float,
         )
-    except (UnicodeDecodeError, ValueError):
+    except (UnicodeDecodeError, RecursionError, ValueError):
         raise HTTPError(400, "INVALID_INPUT", "Invalid JSON.") from None
     if not isinstance(value, dict):
         raise ToolError("INVALID_INPUT", "Invalid JSON body.")
+    if _too_deep(value):
+        raise HTTPError(400, "INVALID_INPUT", "Invalid JSON.")
     return value
 
 

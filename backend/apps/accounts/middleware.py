@@ -77,8 +77,16 @@ def security_headers_view(view):
     return wrapped
 
 
+def _append_vary(response, value: str) -> None:
+    existing = response.get("Vary", "")
+    tokens = [part.strip() for part in existing.split(",") if part.strip()]
+    if value not in tokens:
+        tokens.append(value)
+    response["Vary"] = ", ".join(tokens)
+
+
 def _add_cors(response, allowed_origin: str):
-    response["Vary"] = "Origin"
+    _append_vary(response, "Origin")
     if allowed_origin:
         response["Access-Control-Allow-Origin"] = allowed_origin
         response["Access-Control-Allow-Methods"] = "GET, POST, PATCH, OPTIONS"
@@ -95,8 +103,8 @@ class SecurityHeadersMiddleware:
         origin = (request.headers.get("Origin") or "").strip()
         allowed_origin = ""
         app_origin = _app_origin()
-        if origin and app_origin and origin.rstrip("/") == app_origin:
-            allowed_origin = origin
+        if origin and app_origin and origin.rstrip("/").lower() == app_origin.lower():
+            allowed_origin = app_origin
         cors_path = request.path.startswith("/api/sync") or request.path.startswith("/api/auth/spa/")
         if cors_path and request.method == "OPTIONS":
             response = HttpResponse(status=204)
@@ -131,8 +139,11 @@ class SessionAuthMiddleware:
             else:
                 request.account_session = None
                 request.account_user = None
-                request.user = AnonymousUser()
-                request._cached_user = request.user
+                existing = getattr(request, "user", None)
+                if not getattr(existing, "is_authenticated", False):
+                    request.user = AnonymousUser()
+                    request._cached_user = request.user
         elif not hasattr(request, "user"):
             request.user = AnonymousUser()
+            request._cached_user = request.user
         return self.get_response(request)

@@ -9,7 +9,6 @@ from django.conf import settings
 from django.db import transaction
 from django.http import HttpResponse, JsonResponse
 from django.shortcuts import render
-from django.utils import timezone
 from django.views.decorators.csrf import csrf_exempt
 
 from apps.common.http import payload_value
@@ -17,7 +16,6 @@ from apps.common.http import payload_value
 from . import i18n, services
 from .audit import record_admin_audit
 from .middleware import security_headers_view
-from .models import Approval
 from .ratelimit import check as rl_check
 from .ratelimit import email_key, ip_key, record_hit as rl_record_hit, reset as rl_reset, user_key
 from .security import (
@@ -31,9 +29,9 @@ from .security import (
     format_iso,
     hash_identifier,
     links_for,
-    oauth_query_from_sign_in_query,
     safe_next,
     same_origin,
+    sanitize_oauth_query,
     set_locale_cookie,
     set_csrf_cookie,
     set_session_cookie,
@@ -117,7 +115,10 @@ def app_home() -> str:
 
 
 def _secret() -> str:
-    return str(getattr(settings, "BETTER_AUTH_SECRET", ""))
+    return str(
+        getattr(settings, "BETTER_AUTH_SECRET", "")
+        or getattr(settings, "SECRET_KEY", "")
+    )
 
 
 def _redirect(location: str) -> HttpResponse:
@@ -212,10 +213,6 @@ def render_message(request, locale: str, title: str, message: str, status: int, 
     )
 
 
-def _sign_in_links(locale: str, oauth_query: str, next_path: str):
-    return links_for(locale, oauth_query, next_path)
-
-
 def _render_sign_in(
     request,
     locale: str,
@@ -227,7 +224,7 @@ def _render_sign_in(
     status: int = 200,
     headers: dict[str, str] | None = None,
 ) -> HttpResponse:
-    register_href, sign_in_href = _sign_in_links(locale, oauth_query, next_path)
+    register_href, sign_in_href = links_for(locale, oauth_query, next_path)
     return render_page(
         request,
         "accounts/sign_in.html",
@@ -258,7 +255,7 @@ def _render_register(
     status: int = 200,
     headers: dict[str, str] | None = None,
 ) -> HttpResponse:
-    register_href, sign_in_href = _sign_in_links(locale, oauth_query, next_path)
+    register_href, sign_in_href = links_for(locale, oauth_query, next_path)
     return render_page(
         request,
         "accounts/register.html",
@@ -284,7 +281,7 @@ def _render_register_success(
     oauth_query: str,
     next_path: str,
 ) -> HttpResponse:
-    _register_href, sign_in_href = _sign_in_links(locale, oauth_query, next_path)
+    _register_href, sign_in_href = links_for(locale, oauth_query, next_path)
     return render_page(
         request,
         "accounts/register_success.html",
@@ -417,7 +414,12 @@ def _maybe_django_relogin(request, user) -> None:
 
 def _optional_user(request):
     raw = request.COOKIES.get(SESSION_COOKIE, "")
-    return services.get_session_user(raw)
+    session, user = services.get_session_user(raw)
+    if session is None or user is None:
+        return None, None
+    if not services.user_may_sign_in(user):
+        return None, None
+    return session, user
 
 
 # ----- Public SSR pages -----
@@ -439,10 +441,8 @@ def sign_in_page(request):
     if request.method == "POST":
         return _sign_in_submit(request)
     locale = i18n.request_locale(request, "")
-    oauth_query = request.GET.get("oauth_query") or oauth_query_from_sign_in_query(
-        request.META.get("QUERY_STRING", "")
-    )
-    oauth_query = truncate_runes(oauth_query, 10000)
+    raw_oauth_query = request.GET.get("oauth_query") or request.META.get("QUERY_STRING", "")
+    oauth_query = truncate_runes(sanitize_oauth_query(raw_oauth_query), 10000)
     next_path = safe_next(request.GET.get("next"), "")
     if oauth_query == "" and next_path == "":
         _session, user = _optional_user(request)
@@ -460,7 +460,7 @@ def sign_in_page(request):
 def _sign_in_submit(request):
     form = request.POST
     locale = i18n.request_locale(request, form.get("lang", ""))
-    oauth_query = truncate_runes(form.get("oauth_query", ""), 10000)
+    oauth_query = truncate_runes(sanitize_oauth_query(form.get("oauth_query", "")), 10000)
     next_path = safe_next(form.get("next"), "")
     if not same_origin(request):
         return render_message(
@@ -508,6 +508,7 @@ def _sign_in_submit(request):
         )
     if needs_rehash:
         services.update_password_hash(user, password)
+    services.delete_session(request.COOKIES.get(SESSION_COOKIE))
     token = services.create_session(user, client_ip(request), request.headers.get("User-Agent", ""))
     rl_reset(keys)
     if oauth_query:
@@ -530,7 +531,9 @@ def register_page(request):
     if request.method == "POST":
         return _register_submit(request)
     locale = i18n.request_locale(request, "")
-    oauth_query = truncate_runes(request.GET.get("oauth_query", ""), 10000)
+    oauth_query = truncate_runes(
+        sanitize_oauth_query(request.GET.get("oauth_query", "")), 10000
+    )
     next_path = safe_next(request.GET.get("next"), "")
     return _render_register(request, locale, oauth_query=oauth_query, next_path=next_path)
 
@@ -548,7 +551,7 @@ def _valid_email(email: str) -> bool:
 def _register_submit(request):
     form = request.POST
     locale = i18n.request_locale(request, form.get("lang", ""))
-    oauth_query = truncate_runes(form.get("oauth_query", ""), 10000)
+    oauth_query = truncate_runes(sanitize_oauth_query(form.get("oauth_query", "")), 10000)
     next_path = safe_next(form.get("next"), "")
     if not same_origin(request):
         return render_message(
@@ -874,11 +877,17 @@ def account_delete_page(request):
 
 def _parse_json_object(request):
     try:
+        length = int(request.headers.get("Content-Length") or 0)
+    except (TypeError, ValueError):
+        length = 0
+    if length > 16 * 1024 * 1024:
+        return None, json_error(400, "INVALID_INPUT", "Invalid JSON.")
+    try:
         raw = request.body
         if len(raw) > 16 * 1024 * 1024:
             return None, json_error(400, "INVALID_INPUT", "Invalid JSON.")
         value = json.loads(raw.decode("utf-8"))
-    except (UnicodeDecodeError, ValueError, json.JSONDecodeError):
+    except (UnicodeDecodeError, ValueError):
         return None, json_error(400, "INVALID_INPUT", "Invalid JSON.")
     if not isinstance(value, dict):
         return None, json_error(400, "INVALID_INPUT", "Invalid JSON.")
@@ -932,6 +941,8 @@ def api_oauth2_register(request):
 def api_sign_in_email(request):
     if request.method != "POST":
         return _method_not_allowed()
+    if not same_origin(request):
+        return json_error(403, "FORBIDDEN", "The request did not come from this application.")
     content_type = (request.headers.get("Content-Type") or "").lower()
     if "application/json" in content_type:
         payload, error = _parse_json_object(request)
@@ -968,6 +979,7 @@ def api_sign_in_email(request):
         return json_error(401, "INVALID_CREDENTIALS", "Invalid email or password.")
     if needs_rehash:
         services.update_password_hash(user, password)
+    services.delete_session(request.COOKIES.get(SESSION_COOKIE))
     token = services.create_session(user, client_ip(request), request.headers.get("User-Agent", ""))
     rl_reset(keys)
     _maybe_django_login(request, user)
@@ -992,6 +1004,8 @@ def api_sign_in_email(request):
 def api_sign_out(request):
     if request.method != "POST":
         return _method_not_allowed()
+    if not same_origin(request):
+        return json_error(403, "FORBIDDEN", "The request did not come from this application.")
     raw = request.COOKIES.get(SESSION_COOKIE, "")
     services.delete_session(raw)
     _maybe_django_logout(request)
@@ -1005,22 +1019,39 @@ def api_sign_out(request):
 def api_change_password(request):
     if request.method != "POST":
         return _method_not_allowed()
+    if not same_origin(request):
+        return json_error(403, "FORBIDDEN", "The request did not come from this application.")
     session, user = _optional_user(request)
     if session is None or user is None:
         return json_error(401, "UNAUTHORIZED", "A session is required.")
     payload, error = _parse_json_object(request)
     if error is not None:
         return error
+    ip = client_ip(request)
+    keys = [
+        ip_key("password", ip),
+        user_key("password", hash_identifier(_secret(), user.id)),
+    ]
+    limited = rl_check(keys, 0)
+    if limited.blocked:
+        response = json_error(429, "RATE_LIMITED", "Too many attempts. Please try again later.")
+        response["Retry-After"] = str(limited.retry_after)
+        return response
     current = payload_value(payload, "currentPassword") or payload_value(payload, "current_password")
     new_password = payload_value(payload, "newPassword") or payload_value(payload, "new_password")
     valid, _needs = services.verify_password(current, user.password or None)
     if not valid:
+        rl_record_hit(keys, 0)
+        blocked = rl_check(keys, 0)
+        if blocked.blocked:
+            response = json_error(429, "RATE_LIMITED", "Too many attempts. Please try again later.")
+            response["Retry-After"] = str(blocked.retry_after)
+            return response
         return json_error(400, "INVALID_INPUT", "Could not change the password.")
     if len(new_password) < 8 or len(new_password) > 200:
         return json_error(
             400, "INVALID_INPUT", "The password must be between 8 and 200 characters."
         )
-    ip = client_ip(request)
     user_agent = request.headers.get("User-Agent", "")
     with transaction.atomic():
         services.update_password_hash(user, new_password)
@@ -1028,6 +1059,15 @@ def api_change_password(request):
         services.revoke_user_oauth_grants(user.id)
         services.delete_session_by_id(session.id)
         token = services.create_session(user, ip, user_agent)
+        record_admin_audit(
+            actor_user_id=user.id,
+            action="account.password_change",
+            target_type="user",
+            target_id=user.id,
+            detail=None,
+            ip_address=ip,
+        )
+        rl_reset(keys)
     _maybe_django_relogin(request, user)
     response = json_response({"ok": True}, status=200)
     set_session_cookie(response, token)

@@ -6,8 +6,15 @@ ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy
 WORKDIR /app
 COPY pyproject.toml uv.lock ./
 RUN uv sync --frozen --no-dev --no-install-project
-COPY . .
-RUN .venv/bin/python manage.py collectstatic --noinput
+# Copy only runtime source. Avoid leaking local .env/database files into the image.
+COPY manage.py ./
+COPY docker-entrypoint.sh ./
+COPY config ./config
+COPY apps ./apps
+RUN chmod 0755 /app/docker-entrypoint.sh
+RUN DJANGO_SECRET_KEY=collectstatic-build-only-0123456789 \
+    BETTER_AUTH_SECRET=collectstatic-build-only-0123456789 \
+    .venv/bin/python manage.py collectstatic --noinput
 
 FROM python:3.13-slim
 RUN groupadd --system gymlog && useradd --system --gid gymlog --home-dir /app gymlog

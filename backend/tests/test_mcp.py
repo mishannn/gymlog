@@ -1837,3 +1837,255 @@ def test_account_cleanup_and_mcp_cleanup():
     assert not PendingAction.objects.filter(user_id=user.id).exists()
     assert not McpAudit.objects.filter(user_id=user.id).exists()
     assert not Workout.objects.filter(user_id=user.id).exists()
+
+
+def test_protocol_robustness_limits_and_no_secret_leaks(monkeypatch):
+    user = make_user("robust")
+    token = make_token(user)
+    client = Client()
+
+    # Malformed tool name (unhashable JSON value) must not crash scope checking.
+    bad_name = raw_post(
+        client,
+        {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "tools/call",
+            "params": {"name": [], "arguments": {}},
+        },
+        token,
+    )
+    assert bad_name.status_code == 200
+    assert bad_name.json()["error"]["code"] == -32602
+
+    # JSON-RPC ids are string/number/null; objects/lists are invalid and never echoed.
+    bad_id = raw_post(client, {"jsonrpc": "2.0", "id": {"x": 1}, "method": "ping"}, token)
+    assert bad_id.status_code == 200
+    assert bad_id.json() == {
+        "jsonrpc": "2.0",
+        "id": None,
+        "error": {"code": -32600, "message": "Invalid Request"},
+    }
+
+    # Deeply nested JSON must never crash with a 500.
+    deep = "[" * 3000 + "]" * 3000
+    deep_resp = raw_post(client, deep, token)
+    assert deep_resp.status_code in (200, 400)
+    if deep_resp.status_code == 400:
+        assert deep_resp.json()["error"]["code"] == -32700
+    else:
+        assert deep_resp.json()[0]["error"]["code"] == -32600
+
+    # Oversized batches are rejected.
+    batch = [{"jsonrpc": "2.0", "id": i, "method": "ping"} for i in range(101)]
+    batch_resp = raw_post(client, batch, token)
+    assert batch_resp.status_code == 400
+    assert batch_resp.json()["error"]["code"] == -32600
+
+    # A tools/call notification without id must not execute side effects.
+    before = Workout.objects.filter(user_id=user.id).count()
+    notification = raw_post(
+        client,
+        {
+            "jsonrpc": "2.0",
+            "method": "tools/call",
+            "params": {
+                "name": "log_workout",
+                "arguments": {
+                    "request_id": "notification-write",
+                    "date": "2026-12-01",
+                    "exercises": [
+                        {"exercise": "ds-0025", "sets": [{"weight": 10, "reps": 5}]}
+                    ],
+                },
+            },
+        },
+        token,
+    )
+    assert notification.status_code == 202
+    assert notification.content == b""
+    assert Workout.objects.filter(user_id=user.id).count() == before
+    assert not IdempotencyKey.objects.filter(
+        user_id=user.id, request_id="notification-write"
+    ).exists()
+
+    # Overlong request_id / confirm_token are rejected cleanly.
+    long_rid = call_tool_error(
+        client,
+        token,
+        "log_workout",
+        {
+            "request_id": "x" * 256,
+            "date": "2026-12-01",
+            "exercises": [
+                {"exercise": "ds-0025", "sets": [{"weight": 10, "reps": 5}]}
+            ],
+        },
+    )
+    assert long_rid["error"]["code"] == "INVALID_INPUT"
+    assert not IdempotencyKey.objects.filter(
+        user_id=user.id, request_id="x" * 256
+    ).exists()
+    long_confirm = call_tool_error(
+        client,
+        token,
+        "delete_workout",
+        {
+            "request_id": "long-confirm",
+            "workout_id": "missing",
+            "confirm_token": "y" * 100,
+        },
+    )
+    assert long_confirm["error"]["code"] == "CONFIRM_INVALID"
+
+    # Unexpected internal exceptions must not leak their message to the client.
+    from apps.training import services as training_services
+
+    def boom(*args, **kwargs):
+        raise RuntimeError("SECRET-DB-PASSWORD")
+
+    monkeypatch.setattr(training_services, "get_context", boom)
+    leaked = call_tool_error(client, token, "get_context")
+    assert leaked["error"]["code"] == "INTERNAL"
+    assert leaked["error"]["message"] == "Internal server error."
+    assert "SECRET-DB-PASSWORD" not in json.dumps(leaked)
+
+
+def test_idempotency_is_scoped_per_user_and_audit_sanitizes_snapshots():
+    first_user = make_user("idem-a")
+    second_user = make_user("idem-b")
+    client = Client()
+    args = {
+        "request_id": "shared-request-id",
+        "date": "2026-12-02",
+        "exercises": [{"exercise": "ds-0025", "sets": [{"weight": 40, "reps": 5}]}],
+    }
+    first = call_tool(client, make_token(first_user), "log_workout", args)
+    second = call_tool(client, make_token(second_user), "log_workout", args)
+    assert first["duplicate"] is False and second["duplicate"] is False
+    assert first["workout"]["workout"]["id"] != second["workout"]["workout"]["id"]
+
+    from apps.mcp_api.services import record_mcp_audit
+
+    audit_row = record_mcp_audit(
+        first_user.id,
+        "client",
+        "test",
+        {"password": "secret", "nested": {"token": "t", "ok": 1}},
+        "summary",
+        {"kind": "workout", "password": "secret", "nested": {"authorization": "x"}},
+        {"kind": "workout", "token": "t", "safe": True},
+    )
+    args_json = json.loads(audit_row.args_json)
+    before_json = json.loads(audit_row.before_json)
+    after_json = json.loads(audit_row.after_json)
+    assert "password" not in args_json
+    assert "token" not in args_json["nested"]
+    assert "password" not in before_json
+    assert "authorization" not in before_json["nested"]
+    assert "token" not in after_json
+    assert after_json["safe"] is True
+
+
+def test_undo_set_snapshot_cannot_touch_foreign_user_and_unknown_kind_errors():
+    owner = make_user("undo-owner")
+    intruder = make_user("undo-intruder")
+    owner_token = make_token(owner)
+    intruder_token = make_token(intruder)
+    client = Client()
+    created = call_tool(
+        client,
+        owner_token,
+        "log_workout",
+        {
+            "request_id": "undo-foreign-log",
+            "date": "2026-12-04",
+            "exercises": [
+                {"exercise": "ds-0025", "sets": [{"weight": 55, "reps": 5}]}
+            ],
+        },
+    )
+    workout_id = created["workout"]["workout"]["id"]
+    set_id = created["workout"]["exercises"][0]["sets"][0]["id"]
+    snapshot = training_services.set_snapshot(owner.id, set_id)
+    snapshot["set"]["weight"] = 999.0
+    from apps.mcp_api.services import record_mcp_audit
+
+    record_mcp_audit(
+        intruder.id,
+        "client",
+        "update_set",
+        {"set_id": set_id},
+        "set " + set_id,
+        snapshot,
+        snapshot,
+    )
+    blocked = call_tool_error(
+        client,
+        intruder_token,
+        "undo_last_change",
+        {"request_id": "undo-foreign-set"},
+    )
+    assert blocked["error"]["code"] == "NOT_FOUND"
+    assert WorkoutSet.objects.get(pk=set_id).weight_kg == 55.0
+    assert not McpAudit.objects.filter(
+        user_id=intruder.id, tool="update_set", result_summary="undone"
+    ).exists()
+
+    # The underlying training helpers also enforce ownership when called with user_id.
+    from apps.common.errors import ToolError
+
+    with pytest.raises(ToolError):
+        training_services.restore_set(snapshot, user_id=intruder.id)
+    training_services.hard_delete_set(set_id, user_id=intruder.id)
+    assert WorkoutSet.objects.filter(pk=set_id).exists()
+    assert WorkoutSet.objects.get(pk=set_id).weight_kg == 55.0
+
+    record_mcp_audit(
+        intruder.id,
+        "client",
+        "mystery_tool",
+        {},
+        "mystery",
+        {"kind": "mystery"},
+        {"kind": "mystery"},
+    )
+    unknown = call_tool_error(
+        client,
+        intruder_token,
+        "undo_last_change",
+        {"request_id": "undo-unknown"},
+    )
+    assert unknown["error"]["code"] == "NOT_FOUND"
+    assert not McpAudit.objects.filter(
+        user_id=intruder.id, tool="mystery_tool", result_summary="undone"
+    ).exists()
+
+
+def test_mcp_rate_limit_per_user():
+    from django.test import override_settings
+
+    user = make_user("limited")
+    other = make_user("limited-other")
+    token = make_token(user)
+    other_token = make_token(other)
+    client = Client()
+    with override_settings(
+        MCP_RATE_LIMIT_PER_MINUTE=2, MCP_RATE_LIMIT_WINDOW_SECONDS=60
+    ):
+        for rpc_id in (1, 2):
+            ok = raw_post(
+                client, {"jsonrpc": "2.0", "id": rpc_id, "method": "ping"}, token
+            )
+            assert ok.status_code == 200
+        limited = raw_post(
+            client, {"jsonrpc": "2.0", "id": 3, "method": "ping"}, token
+        )
+        assert limited.status_code == 429
+        assert int(limited["Retry-After"]) >= 1
+        assert limited.json()["error"]["code"] == "RATE_LIMITED"
+        # Quota is per user, not global.
+        allowed = raw_post(
+            client, {"jsonrpc": "2.0", "id": 1, "method": "ping"}, other_token
+        )
+        assert allowed.status_code == 200

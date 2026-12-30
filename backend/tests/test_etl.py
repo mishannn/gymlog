@@ -1004,3 +1004,56 @@ def test_database_error_rolls_back_the_whole_import(
     assert report["ok"] is False
     assert any(error["code"] == "import_failed" for error in report["errors"])
     assert all(count == 0 for count in _all_target_counts().values())
+
+
+def test_dry_run_reports_real_target_counts_for_mcp_tables(source_url: str):
+    run_etl(source_url, format="json")
+    output, _ = run_etl(source_url, dry_run=True, format="json")
+    report = json.loads(output)
+    assert report["ok"] is True
+    assert report["target_empty"] is False
+    assert (
+        report["tables"]["mcp_idempotency_keys"]["target_count"]
+        == IdempotencyKey.objects.count()
+    )
+    assert (
+        report["tables"]["mcp_pending_actions"]["target_count"]
+        == PendingAction.objects.count()
+    )
+    assert report["tables"]["mcp_idempotency_keys"]["target_count"] > 0
+    assert report["tables"]["mcp_pending_actions"]["target_count"] > 0
+
+
+def test_etl_target_count_rejects_injected_identifier():
+    from apps.etl.importer import EtlError, _target_count
+
+    with pytest.raises(EtlError) as exc_info:
+        _target_count('accounts_user"; DROP TABLE accounts_user; --')
+    assert exc_info.value.code == "target_schema_missing"
+
+
+def test_corrupted_role_and_out_of_range_int_are_rejected_without_secret_leaks(
+    legacy_db_path: Path, tmp_path: Path
+):
+    broken = tmp_path / "broken-values.db"
+    shutil.copy2(legacy_db_path, broken)
+    connection = sqlite3.connect(broken)
+    try:
+        connection.execute("UPDATE user SET role = 'root' WHERE id = 'u_argon'")
+        connection.execute(
+            "UPDATE sets SET reps = '99999999999999999999' WHERE id = 'set-1'"
+        )
+        connection.commit()
+    finally:
+        connection.close()
+
+    output, _, exc = run_etl_error(f"sqlite:///{broken}", format="json")
+    report = json.loads(output)
+    assert report["ok"] is False
+    codes = {error["code"] for error in report["errors"]}
+    assert "invalid_role" in codes
+    assert "out_of_range" in codes
+    assert all(count == 0 for count in _all_target_counts().values())
+    assert "scrypt_legacy$" not in output
+    assert ARGON_PASSWORD not in output
+    assert SCRYPT_PASSWORD not in output

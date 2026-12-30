@@ -16,19 +16,23 @@ Public integration helpers for other Gymlog apps live at module level:
 from __future__ import annotations
 
 import base64
+import hashlib
 import json
+import re
 import uuid
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone as dt_timezone
 from typing import Any, Callable
 
 import jwt
+from cryptography.fernet import Fernet
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ObjectDoesNotExist
 from django.db import IntegrityError, transaction
+from django.db.models import Q
 from django.utils import timezone
 
 from apps.common.errors import AuthError, ToolError
@@ -48,6 +52,7 @@ from .models import (
     OAuthClient,
     OAuthClientResource,
     OAuthConsent,
+    OAuthConsentNonce,
     OAuthJWK,
     OAuthRefreshToken,
     OAuthResource,
@@ -104,9 +109,13 @@ ScopeRead = "gymlog:read"
 ScopeWrite = "gymlog:write"
 AuthorizationCodeTTL = 5 * 60
 ConsentTTL = 5 * 60
+RefreshReplayTTL = 60
 JWKID = "gymlog-rs256"
 AccessTokenTTLDef = 3600
 RefreshTokenTTLDef = 30 * 24 * 3600
+
+PKCE_VERIFIER_RE = re.compile(r"^[A-Za-z0-9\-._~]{43,128}$")
+PKCE_CHALLENGE_RE = re.compile(r"^[A-Za-z0-9\-_]{43}$")
 
 _CIMD_FETCH_HOOK: Callable[[str], dict[str, Any]] | None = None
 
@@ -173,7 +182,7 @@ def _user_model():
 def user_may_sign_in(user) -> bool:
     if user is None:
         return False
-    if getattr(user, "banned", False):
+    if getattr(user, "banned", False) or not getattr(user, "is_active", True):
         return False
     try:
         approval = user.approval
@@ -192,7 +201,7 @@ def _get_user_by_id(user_id: str):
 
 
 def _check_user_available(user, *, owner_message: str = "Access token owner is not available.") -> None:
-    if user is None or getattr(user, "banned", False):
+    if user is None or getattr(user, "banned", False) or not getattr(user, "is_active", True):
         raise AuthError(401, owner_message, challenge='Bearer error="invalid_token"')
     try:
         approval = user.approval
@@ -248,30 +257,43 @@ def get_or_create_jwk() -> OAuthJWK:
 
 
 def jwks_document(row: OAuthJWK | None = None) -> dict[str, Any]:
-    if row is None:
-        row = get_or_create_jwk()
-    try:
-        public_key = _parse_public_key(row.public_key)
-    except Exception:
-        return {"keys": []}
-    numbers = public_key.public_numbers()
-    jwk = {
-        "kty": "RSA",
-        "n": b64url_uint(numbers.n),
-        "e": b64url_uint(numbers.e),
-        "kid": row.id,
-        "alg": "RS256",
-        "use": "sig",
-    }
-    return {"keys": [jwk]}
+    if row is not None:
+        rows = [row]
+    else:
+        rows = list(OAuthJWK.objects.order_by("-created_at", "id"))
+        if not rows:
+            rows = [get_or_create_jwk()]
+    keys = []
+    for item in rows:
+        try:
+            public_key = _parse_public_key(item.public_key)
+        except Exception:
+            continue
+        numbers = public_key.public_numbers()
+        keys.append(
+            {
+                "kty": "RSA",
+                "n": b64url_uint(numbers.n),
+                "e": b64url_uint(numbers.e),
+                "kid": item.id,
+                "alg": "RS256",
+                "use": "sig",
+            }
+        )
+    return {"keys": keys}
 
 
 JWKSDocument = jwks_document
 
 
-def _sign_jwt(claims: dict[str, Any], row: OAuthJWK) -> str:
+def _sign_jwt(claims: dict[str, Any], row: OAuthJWK, *, typ: str = "JWT") -> str:
     key = _parse_private_key(row.private_key)
-    return jwt.encode(claims, key, algorithm="RS256", headers={"kid": row.id})
+    return jwt.encode(
+        claims,
+        key,
+        algorithm="RS256",
+        headers={"kid": row.id, "typ": typ},
+    )
 
 
 def _verify_jwt_with_row(
@@ -296,9 +318,27 @@ def _verify_jwt_with_row(
     )
 
 
+def _verify_jwt(token_str: str, audience: str | None) -> dict[str, Any]:
+    if not isinstance(token_str, str) or token_str.count(".") != 2:
+        raise ValueError("malformed JWT")
+    header = jwt.get_unverified_header(token_str)
+    if header.get("alg") != "RS256":
+        raise ValueError("unexpected JWT algorithm")
+    typ = header.get("typ")
+    if typ is not None and str(typ).lower() not in ("jwt", "at+jwt"):
+        raise ValueError("unexpected JWT type")
+    kid = header.get("kid")
+    if isinstance(kid, str) and kid:
+        row = OAuthJWK.objects.filter(id=kid).first()
+        if row is None:
+            raise ValueError("unknown signing key")
+    else:
+        row = get_or_create_jwk()
+    return _verify_jwt_with_row(token_str, row, audience)
+
+
 def _verify_issuer_claim(claims: dict[str, Any]) -> bool:
-    value = claims.get("iss")
-    return value in (issuer(), base_url())
+    return claims.get("iss") == issuer()
 
 
 def create_access_token(
@@ -327,14 +367,15 @@ def create_access_token(
         "scope": " ".join(scopes),
         "client_id": client_id,
         "iat": now_unix,
+        "nbf": now_unix,
         "exp": now_unix + ttl,
         "jti": jti,
     }
-    token = _sign_jwt(claims, row)
+    token = _sign_jwt(claims, row, typ="at+jwt")
     expires_at = now + timedelta(seconds=ttl)
     OAuthAccessToken.objects.create(
         id=jti,
-        token=token,
+        token=sha256_hex(token),
         client_id=client_id,
         session_id=session_id,
         user_id=user.id,
@@ -361,6 +402,7 @@ def create_id_token(user, client_id: str) -> str:
         "sub": user.id,
         "aud": client_id,
         "iat": now_unix,
+        "nbf": now_unix,
         "exp": now_unix + ttl,
         "email": user.email,
         "email_verified": bool(getattr(user, "email_verified", False)),
@@ -372,24 +414,20 @@ def create_id_token(user, client_id: str) -> str:
 CreateIDToken = create_id_token
 
 
-def verify_userinfo_token(token: str) -> dict[str, Any]:
-    row = get_or_create_jwk()
+def _load_access_token_claims(
+    token: str,
+    audience: str | None,
+    *,
+    invalid_challenge: str,
+) -> tuple[dict[str, Any], OAuthAccessToken, Any]:
     try:
-        claims = _verify_jwt_with_row(token, row, None)
+        claims = _verify_jwt(token, audience)
     except Exception as exc:
-        raise AuthError(
-            401,
-            "Invalid access token.",
-            challenge='Bearer error="invalid_token"',
-        ) from exc
+        raise AuthError(401, "Invalid access token.", challenge=invalid_challenge) from exc
     sub = claims.get("sub") if isinstance(claims.get("sub"), str) else ""
     jti = claims.get("jti") if isinstance(claims.get("jti"), str) else ""
     if sub == "" or jti == "" or not _verify_issuer_claim(claims):
-        raise AuthError(
-            401,
-            "Invalid access token.",
-            challenge='Bearer error="invalid_token"',
-        )
+        raise AuthError(401, "Invalid access token.", challenge=invalid_challenge)
     access = OAuthAccessToken.objects.filter(id=jti).first()
     if access is None or access.revoked is not None:
         raise AuthError(
@@ -403,8 +441,22 @@ def verify_userinfo_token(token: str) -> dict[str, Any]:
             "Access token has expired.",
             challenge='Bearer error="invalid_token"',
         )
+    if access.user_id is not None and str(access.user_id) != sub:
+        raise AuthError(401, "Invalid access token.", challenge=invalid_challenge)
+    claim_client = claims.get("client_id")
+    if isinstance(claim_client, str) and claim_client and claim_client != access.client_id:
+        raise AuthError(401, "Invalid access token.", challenge=invalid_challenge)
     user = _get_user_by_id(sub)
     _check_user_available(user)
+    return claims, access, user
+
+
+def verify_userinfo_token(token: str) -> dict[str, Any]:
+    _claims, _access, user = _load_access_token_claims(
+        token,
+        None,
+        invalid_challenge='Bearer error="invalid_token"',
+    )
     return {
         "sub": user.id,
         "email": user.email,
@@ -434,40 +486,15 @@ def verify_access_token(
     audience: str | None,
     required_scopes: list[str] | None = None,
 ) -> Identity:
-    if decode_jwt_claims_no_verify(token) is None:
-        raise AuthError(
-            401,
-            "Invalid access token.",
-            challenge='Bearer error="invalid_token"',
-        )
     metadata_challenge = (
         'Bearer error="invalid_token", '
         f'resource_metadata="{base_url()}/.well-known/oauth-protected-resource/mcp"'
     )
-    row = get_or_create_jwk()
-    try:
-        claims = _verify_jwt_with_row(token, row, audience)
-    except Exception as exc:
-        raise AuthError(401, "Invalid access token.", challenge=metadata_challenge) from exc
-    sub = claims.get("sub") if isinstance(claims.get("sub"), str) else ""
-    jti = claims.get("jti") if isinstance(claims.get("jti"), str) else ""
-    if sub == "" or jti == "" or not _verify_issuer_claim(claims):
-        raise AuthError(401, "Invalid access token.", challenge=metadata_challenge)
-    access = OAuthAccessToken.objects.filter(id=jti).first()
-    if access is None or access.revoked is not None:
-        raise AuthError(
-            401,
-            "Access token has been revoked.",
-            challenge='Bearer error="invalid_token"',
-        )
-    if access.expires_at is not None and _is_before_now(access.expires_at):
-        raise AuthError(
-            401,
-            "Access token has expired.",
-            challenge='Bearer error="invalid_token"',
-        )
-    user = _get_user_by_id(sub)
-    _check_user_available(user)
+    claims, access, user = _load_access_token_claims(
+        token,
+        audience,
+        invalid_challenge=metadata_challenge,
+    )
     scope_value = claims.get("scope") if isinstance(claims.get("scope"), str) else ""
     scopes = [part for part in scope_value.split(" ") if part]
     if isinstance(required_scopes, str):
@@ -503,6 +530,7 @@ def create_refresh_token(
     resource: str,
     session_id: str | None = None,
     authorization_code_id: str | None = None,
+    reference_id: str | None = None,
 ) -> tuple[str, OAuthRefreshToken]:
     raw = new_token(40)
     now = _now()
@@ -511,12 +539,14 @@ def create_refresh_token(
     if scopes is None:
         scopes = []
     scopes = list(scopes)
+    row_id = str(uuid.uuid4())
     row = OAuthRefreshToken.objects.create(
-        id=str(uuid.uuid4()),
+        id=row_id,
         token=sha256_hex(raw),
         client_id=client_id,
         session_id=session_id,
         user_id=user.id,
+        reference_id=reference_id or row_id,
         authorization_code_id=authorization_code_id,
         resources=[resource],
         expires_at=expires_at,
@@ -538,14 +568,62 @@ def find_refresh_token(raw: str) -> OAuthRefreshToken | None:
 FindRefreshToken = find_refresh_token
 
 
+def _replay_fernet() -> Fernet:
+    secret = getattr(settings, "BETTER_AUTH_SECRET", settings.SECRET_KEY)
+    key = base64.urlsafe_b64encode(hashlib.sha256(str(secret).encode("utf-8")).digest())
+    return Fernet(key)
+
+
+def _encode_replay_response(payload: dict[str, Any]) -> str:
+    raw = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    return "enc:" + _replay_fernet().encrypt(raw).decode("ascii")
+
+
+def _decode_replay_response(value: str | None) -> dict[str, Any] | None:
+    if not value:
+        return None
+    try:
+        raw = value
+        if raw.startswith("enc:"):
+            raw = _replay_fernet().decrypt(raw[4:].encode("ascii")).decode("utf-8")
+        decoded = json.loads(raw)
+    except Exception:
+        return None
+    return decoded if isinstance(decoded, dict) else None
+
+
+def _grant_family_filter(row: OAuthRefreshToken) -> Q:
+    filters = Q(id=row.id)
+    family_id = row.reference_id or row.id
+    if family_id:
+        filters |= Q(reference_id=family_id)
+    if row.authorization_code_id:
+        filters |= Q(authorization_code_id=row.authorization_code_id)
+    return filters
+
+
+def _revoke_grant_family(row: OAuthRefreshToken, now: datetime | None = None) -> None:
+    now = now or _now()
+    refresh_ids = list(
+        OAuthRefreshToken.objects.filter(_grant_family_filter(row)).values_list("id", flat=True)
+    )
+    if refresh_ids:
+        OAuthRefreshToken.objects.filter(id__in=refresh_ids).update(
+            revoked=now,
+            rotation_replay_response=None,
+            rotation_replay_expires_at=None,
+        )
+    access_filter = Q(refresh_id__in=refresh_ids)
+    if row.authorization_code_id:
+        access_filter |= Q(authorization_code_id=row.authorization_code_id)
+    OAuthAccessToken.objects.filter(access_filter).update(revoked=now)
+
+
 def revoke_access_token(token: str) -> None:
-    claims = decode_jwt_claims_no_verify(token)
-    if not isinstance(claims, dict):
+    if not token:
         return
-    jti = claims.get("jti")
-    if not isinstance(jti, str) or jti == "":
-        return
-    OAuthAccessToken.objects.filter(id=jti).update(revoked=_now())
+    token_hash = sha256_hex(token)
+    OAuthAccessToken.objects.filter(Q(token=token_hash) | Q(token=token)).update(revoked=_now())
 
 
 RevokeAccessToken = revoke_access_token
@@ -554,19 +632,19 @@ RevokeAccessToken = revoke_access_token
 def revoke_refresh_token(raw: str) -> None:
     row = find_refresh_token(raw)
     if row is not None:
-        OAuthRefreshToken.objects.filter(id=row.id).update(revoked=_now())
+        _revoke_grant_family(row)
 
 
 def revoke_token(raw: str) -> None:
-    """Revoke either an access JWT (by jti) or a refresh token; unknown is no-op."""
+    """Revoke either an access JWT or a refresh token; unknown is no-op."""
     if not raw:
         return
-    claims = decode_jwt_claims_no_verify(raw)
-    if isinstance(claims, dict):
-        jti = claims.get("jti")
-        if isinstance(jti, str) and jti != "":
-            OAuthAccessToken.objects.filter(id=jti).update(revoked=_now())
-            return
+    token_hash = sha256_hex(raw)
+    access_updated = OAuthAccessToken.objects.filter(
+        Q(token=token_hash) | Q(token=raw)
+    ).update(revoked=_now())
+    if access_updated:
+        return
     revoke_refresh_token(raw)
 
 
@@ -600,13 +678,37 @@ RevokeUserGrants = revoke_user_grants
 
 
 def pkce_challenge(verifier: str) -> str:
-    import hashlib
-
     digest = hashlib.sha256(verifier.encode("utf-8")).digest()
     return base64.urlsafe_b64encode(digest).rstrip(b"=").decode("ascii")
 
 
 PKCEChallenge = pkce_challenge
+
+
+def validate_pkce_challenge(code_challenge: str, method: str) -> None:
+    if method != "S256":
+        raise ToolError("INVALID_INPUT", "PKCE with S256 is required.")
+    if not isinstance(code_challenge, str) or not PKCE_CHALLENGE_RE.fullmatch(code_challenge):
+        raise ToolError("INVALID_INPUT", "Invalid PKCE code_challenge.")
+
+
+def _revoke_code_tokens(row: OAuthAuthorizationCode, now: datetime | None = None) -> None:
+    now = now or _now()
+    refresh_ids = list(
+        OAuthRefreshToken.objects.filter(
+            Q(authorization_code_id=row.id) | Q(reference_id=row.id)
+        ).values_list("id", flat=True)
+    )
+    if refresh_ids:
+        OAuthRefreshToken.objects.filter(id__in=refresh_ids).update(
+            revoked=now,
+            rotation_replay_response=None,
+            rotation_replay_expires_at=None,
+        )
+    access_filter = Q(authorization_code_id=row.id)
+    if refresh_ids:
+        access_filter |= Q(refresh_id__in=refresh_ids)
+    OAuthAccessToken.objects.filter(access_filter).update(revoked=now)
 
 
 def issue_authorization_code(
@@ -619,12 +721,13 @@ def issue_authorization_code(
     code_challenge: str,
     method: str = "",
 ) -> tuple[str, OAuthAuthorizationCode]:
+    if not method:
+        method = "S256"
+    validate_pkce_challenge(code_challenge, method)
     raw = new_token(32)
     now = _now()
     scopes = list(scopes or [])
     resources = list(resources or [])
-    if not method:
-        method = "S256"
     row = OAuthAuthorizationCode.objects.create(
         id=sha256_hex(raw),
         client_id=client_id,
@@ -650,22 +753,49 @@ def consume_authorization_code(
     redirect_uri: str,
     code_verifier: str | None,
 ) -> OAuthAuthorizationCode:
-    row = OAuthAuthorizationCode.objects.filter(id=sha256_hex(code)).first()
-    if row is None:
+    if not isinstance(code, str) or not code:
         raise ToolError("INVALID_INPUT", "Authorization code is invalid or already used.")
-    if row.consumed_at is not None:
-        raise ToolError("INVALID_INPUT", "Authorization code is invalid or already used.")
-    if _is_before_now(row.expires_at):
-        raise ToolError("INVALID_INPUT", "Authorization code has expired.")
-    if row.client_id != client_id or row.redirect_uri != redirect_uri:
-        raise ToolError("INVALID_INPUT", "Authorization code does not match the request.")
-    if code_verifier is None or not constant_time_equal(
-        pkce_challenge(code_verifier), row.code_challenge
-    ):
-        raise ToolError("INVALID_INPUT", "PKCE verification failed.")
-    now = _now()
-    row.consumed_at = now
-    row.save(update_fields=["consumed_at"])
+    pending_error: ToolError | None = None
+    row = None
+    with transaction.atomic():
+        row = (
+            OAuthAuthorizationCode.objects.select_for_update()
+            .filter(id=sha256_hex(code))
+            .first()
+        )
+        if row is None:
+            raise ToolError("INVALID_INPUT", "Authorization code is invalid or already used.")
+        now = _now()
+        if row.consumed_at is not None:
+            _revoke_code_tokens(row, now)
+            pending_error = ToolError(
+                "INVALID_INPUT", "Authorization code is invalid or already used."
+            )
+        else:
+            if _is_before_now(row.expires_at):
+                raise ToolError("INVALID_INPUT", "Authorization code has expired.")
+            if row.client_id != client_id or row.redirect_uri != redirect_uri:
+                raise ToolError("INVALID_INPUT", "Authorization code does not match the request.")
+            if row.code_challenge_method != "S256":
+                raise ToolError("INVALID_INPUT", "PKCE verification failed.")
+            if not isinstance(code_verifier, str) or not PKCE_VERIFIER_RE.fullmatch(
+                code_verifier
+            ):
+                raise ToolError("INVALID_INPUT", "PKCE verification failed.")
+            if not constant_time_equal(pkce_challenge(code_verifier), row.code_challenge):
+                raise ToolError("INVALID_INPUT", "PKCE verification failed.")
+            updated = OAuthAuthorizationCode.objects.filter(
+                id=row.id, consumed_at__isnull=True
+            ).update(consumed_at=now)
+            if not updated:
+                _revoke_code_tokens(row, now)
+                pending_error = ToolError(
+                    "INVALID_INPUT", "Authorization code is invalid or already used."
+                )
+            else:
+                row.consumed_at = now
+    if pending_error is not None:
+        raise pending_error
     return row
 
 
@@ -697,6 +827,37 @@ def _client_supports_grant(client: OAuthClient | None, grant: str) -> bool:
 
 def client_supports_grant(client: OAuthClient | None, grant: str) -> bool:
     return _client_supports_grant(client, grant)
+
+
+def client_supports_response_type(client: OAuthClient | None, response_type: str) -> bool:
+    if client is None:
+        return False
+    values = coerce_string_list(client.response_types)
+    if len(values) == 0:
+        return True
+    return response_type in values
+
+
+def authenticate_client(client: OAuthClient | None, client_secret: str | None = None) -> OAuthClient:
+    if client is None or bool(client.disabled):
+        raise ToolError("INVALID_CLIENT", "Unknown client.")
+    method = (client.token_endpoint_auth_method or "").strip().lower()
+    if not method:
+        method = "client_secret_post" if client.client_secret else "none"
+    if method == "none":
+        return client
+    if method not in ("client_secret_basic", "client_secret_post"):
+        raise ToolError(
+            "INVALID_CLIENT",
+            "Unsupported client authentication method.",
+        )
+    if (
+        not client.client_secret
+        or client_secret is None
+        or not constant_time_equal(client.client_secret, client_secret)
+    ):
+        raise ToolError("INVALID_CLIENT", "Invalid client credentials.")
+    return client
 
 
 def requested_resources(resource: str | None) -> list[str]:
@@ -751,6 +912,34 @@ def has_consent(
 HasConsent = has_consent
 
 
+def consume_consent_nonce(nonce: str, ttl_seconds: int | None = None) -> bool:
+    """Atomically consume a one-time consent nonce in the database.
+
+    Returns ``True`` when the nonce is fresh (or absent for legacy signed
+    queries) and was consumed, ``False`` when it was already used.
+    """
+    if nonce is None or nonce == "":
+        return True
+    if not isinstance(nonce, str) or len(nonce) > 255:
+        return False
+    now = _now()
+    ttl = ConsentTTL + 60 if ttl_seconds is None else int(ttl_seconds)
+    expires_at = now + timedelta(seconds=ttl)
+    with transaction.atomic():
+        OAuthConsentNonce.objects.filter(expires_at__lte=now).delete()
+        try:
+            with transaction.atomic():
+                OAuthConsentNonce.objects.create(
+                    id=str(uuid.uuid4()),
+                    nonce=nonce,
+                    created_at=now,
+                    expires_at=expires_at,
+                )
+        except IntegrityError:
+            return False
+    return True
+
+
 def save_consent(
     user_id: str,
     client_id: str,
@@ -760,23 +949,31 @@ def save_consent(
     scopes = list(scopes or [])
     resources = list(resources or [])
     now = _now()
-    rows = OAuthConsent.objects.filter(user_id=user_id, client_id=client_id).order_by("created_at", "id")
-    first = rows.first()
-    if first is not None:
-        first.scopes = scopes
-        first.resources = resources
-        first.updated_at = now
-        first.save(update_fields=["scopes", "resources", "updated_at"])
-        return
-    OAuthConsent.objects.create(
-        id=str(uuid.uuid4()),
-        client_id=client_id,
-        user_id=user_id,
-        scopes=scopes,
-        resources=resources,
-        created_at=now,
-        updated_at=now,
-    )
+    with transaction.atomic():
+        rows = list(
+            OAuthConsent.objects.select_for_update()
+            .filter(user_id=user_id, client_id=client_id)
+            .order_by("created_at", "id")
+        )
+        if rows:
+            first = rows[0]
+            first.scopes = scopes
+            first.resources = resources
+            first.updated_at = now
+            first.save(update_fields=["scopes", "resources", "updated_at"])
+            extra_ids = [row.id for row in rows[1:]]
+            if extra_ids:
+                OAuthConsent.objects.filter(id__in=extra_ids).delete()
+            return
+        OAuthConsent.objects.create(
+            id=str(uuid.uuid4()),
+            client_id=client_id,
+            user_id=user_id,
+            scopes=scopes,
+            resources=resources,
+            created_at=now,
+            updated_at=now,
+        )
 
 
 SaveConsent = save_consent
@@ -926,17 +1123,16 @@ def grant_authorization_code(
     client_id: str,
     redirect_uri: str,
     code_verifier: str,
+    client_secret: str | None = None,
 ) -> dict[str, Any]:
+    client = authenticate_client(get_client(client_id), client_secret)
+    if not _client_supports_grant(client, "authorization_code"):
+        raise ToolError("INVALID_CLIENT", "Unknown client.")
+    row = consume_authorization_code(code, client_id, redirect_uri, code_verifier)
+    user = _get_user_by_id(row.user_id)
+    if user is None or not user_may_sign_in(user):
+        raise ToolError("INVALID_GRANT", "The account is not available.")
     with transaction.atomic():
-        client = get_client(client_id)
-        if client is None or bool(client.disabled) or not _client_supports_grant(
-            client, "authorization_code"
-        ):
-            raise ToolError("INVALID_CLIENT", "Unknown client.")
-        row = consume_authorization_code(code, client_id, redirect_uri, code_verifier)
-        user = _get_user_by_id(row.user_id)
-        if user is None or not user_may_sign_in(user):
-            raise ToolError("INVALID_GRANT", "The account is not available.")
         resources = coerce_string_list(row.resources)
         resource = resources[0] if resources else mcp_resource()
         scopes = coerce_string_list(row.scopes)
@@ -971,17 +1167,26 @@ def grant_authorization_code(
         return payload
 
 
-def grant_refresh_token(refresh_token: str, client_id: str) -> dict[str, Any]:
+def grant_refresh_token(
+    refresh_token: str,
+    client_id: str,
+    client_secret: str | None = None,
+) -> dict[str, Any]:
+    pending_error: ToolError | None = None
+    payload: dict[str, Any] | None = None
     with transaction.atomic():
-        client = get_client(client_id)
-        if client is None or bool(client.disabled):
-            raise ToolError("INVALID_CLIENT", "Unknown client.")
+        client = authenticate_client(get_client(client_id), client_secret)
         if not _client_supports_grant(client, "refresh_token"):
             raise ToolError(
                 "INVALID_CLIENT",
                 "The client is not allowed to use refresh tokens.",
             )
-        row = find_refresh_token(refresh_token)
+        token_hash = sha256_hex(refresh_token) if refresh_token else ""
+        row = (
+            OAuthRefreshToken.objects.select_for_update()
+            .filter(token=token_hash)
+            .first()
+        )
         if row is None or row.client_id != client_id:
             raise ToolError("INVALID_GRANT", "The refresh token is invalid.")
         now = _now()
@@ -991,62 +1196,66 @@ def grant_refresh_token(refresh_token: str, client_id: str) -> dict[str, Any]:
             and replay_expires is not None
             and replay_expires > now
         ):
-            try:
-                replayed = json.loads(row.rotation_replay_response)
-            except (TypeError, ValueError):
-                replayed = None
-            if isinstance(replayed, dict):
+            replayed = _decode_replay_response(row.rotation_replay_response)
+            if replayed is not None:
                 return replayed
         if row.revoked is not None:
-            raise ToolError("INVALID_GRANT", "The refresh token is invalid.")
-        if row.expires_at is not None and _aware(row.expires_at) <= now:
-            raise ToolError("INVALID_GRANT", "The refresh token has expired.")
-        user = _get_user_by_id(row.user_id)
-        if user is None or not user_may_sign_in(user):
-            raise ToolError("INVALID_GRANT", "The account is not available.")
-        resources = coerce_string_list(row.resources)
-        resource = resources[0] if resources else mcp_resource()
-        scopes = coerce_string_list(row.scopes)
-        access = create_access_token(
-            user,
-            client_id,
-            scopes,
-            resource,
-            session_id=row.session_id,
-            authorization_code_id=None,
-            refresh_id=row.id,
-        )
-        new_refresh_raw, _ = create_refresh_token(
-            user,
-            client_id,
-            scopes,
-            resource,
-            session_id=row.session_id,
-            authorization_code_id=None,
-        )
-        ttl = int(getattr(settings, "ACCESS_TOKEN_TTL_SECONDS", AccessTokenTTLDef))
-        payload = {
-            "access_token": access,
-            "token_type": "Bearer",
-            "expires_in": ttl,
-            "scope": " ".join(scopes),
-            "refresh_token": new_refresh_raw,
-        }
-        row.revoked = now
-        row.rotated_at = now
-        row.rotation_replay_response = json.dumps(
-            payload, ensure_ascii=False, separators=(",", ":")
-        )
-        row.rotation_replay_expires_at = now + timedelta(seconds=60)
-        row.save(
-            update_fields=[
-                "revoked",
-                "rotated_at",
-                "rotation_replay_response",
-                "rotation_replay_expires_at",
-            ]
-        )
-        return payload
+            if row.rotated_at is not None:
+                _revoke_grant_family(row, now)
+                pending_error = ToolError("INVALID_GRANT", "The refresh token is invalid.")
+            else:
+                pending_error = ToolError("INVALID_GRANT", "The refresh token is invalid.")
+        elif row.expires_at is not None and _aware(row.expires_at) <= now:
+            pending_error = ToolError("INVALID_GRANT", "The refresh token has expired.")
+        else:
+            user = _get_user_by_id(row.user_id)
+            if user is None or not user_may_sign_in(user):
+                raise ToolError("INVALID_GRANT", "The account is not available.")
+            resources = coerce_string_list(row.resources)
+            resource = resources[0] if resources else mcp_resource()
+            scopes = coerce_string_list(row.scopes)
+            access = create_access_token(
+                user,
+                client_id,
+                scopes,
+                resource,
+                session_id=row.session_id,
+                authorization_code_id=row.authorization_code_id,
+                refresh_id=row.id,
+            )
+            family_id = row.reference_id or row.id
+            new_refresh_raw, _ = create_refresh_token(
+                user,
+                client_id,
+                scopes,
+                resource,
+                session_id=row.session_id,
+                authorization_code_id=row.authorization_code_id,
+                reference_id=family_id,
+            )
+            ttl = int(getattr(settings, "ACCESS_TOKEN_TTL_SECONDS", AccessTokenTTLDef))
+            payload = {
+                "access_token": access,
+                "token_type": "Bearer",
+                "expires_in": ttl,
+                "scope": " ".join(scopes),
+                "refresh_token": new_refresh_raw,
+            }
+            row.revoked = now
+            row.rotated_at = now
+            row.rotation_replay_response = _encode_replay_response(payload)
+            row.rotation_replay_expires_at = now + timedelta(seconds=RefreshReplayTTL)
+            row.save(
+                update_fields=[
+                    "revoked",
+                    "rotated_at",
+                    "rotation_replay_response",
+                    "rotation_replay_expires_at",
+                ]
+            )
+    if pending_error is not None:
+        raise pending_error
+    return payload or {}
 
 
 GrantAuthorizationCode = grant_authorization_code
@@ -1070,7 +1279,11 @@ def authorization_metadata() -> dict[str, Any]:
         "response_types_supported": ["code"],
         "grant_types_supported": ["authorization_code", "refresh_token"],
         "code_challenge_methods_supported": ["S256"],
-        "token_endpoint_auth_methods_supported": ["none"],
+        "token_endpoint_auth_methods_supported": [
+            "none",
+            "client_secret_basic",
+            "client_secret_post",
+        ],
         "scopes_supported": list(OAuthScopes),
         "resource_indicators_supported": True,
         "client_id_metadata_document_supported": True,
@@ -1276,7 +1489,7 @@ def required_scope_for_mcp_request(body: Any) -> str:
         if method == "tools/call":
             params = raw.get("params")
             name = params.get("name") if isinstance(params, dict) else ""
-            if name in WriteTools:
+            if isinstance(name, str) and name in WriteTools:
                 return ScopeWrite
             needs_read = True
     return ScopeRead if needs_read else ""

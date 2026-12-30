@@ -1470,3 +1470,227 @@ def test_model_constraints_cleanup_and_new_ids(user_a, user_b, seeded):
     assert state["workouts"] == []
     assert state["customExercises"] == []
     assert isinstance(state["syncedAt"], int)
+
+
+@pytest.mark.django_db
+def test_training_bounds_times_and_sync_validation(user_a, user_b, seeded):
+    a = _uid(user_a)
+    b = _uid(user_b)
+
+    # Overflowing/NaN values are rejected instead of raising or being stored.
+    for bad_weight in (10**400, float("nan"), float("inf"), "70", True):
+        with pytest.raises(ToolError) as exc:
+            services.validate_weight(bad_weight)
+        assert exc.value.code == "INVALID_INPUT"
+    for bad_reps in (10**400, float("nan"), float("inf"), 1.5, "5"):
+        with pytest.raises(ToolError) as exc:
+            services.validate_reps(bad_reps)
+        assert exc.value.code == "INVALID_INPUT"
+
+    with pytest.raises(ToolError) as exc:
+        services.log_workout(
+            a,
+            {
+                "date": "2026-12-01",
+                "exercises": [
+                    {"exercise": "ds-0025", "sets": [{"weight": 10**400, "reps": 5}]}
+                ],
+            },
+        )
+    assert exc.value.code == "INVALID_INPUT"
+    assert not Workout.objects.filter(user_id=a).exists()
+
+    # Sync rejects fractional reps instead of silently truncating them.
+    wid = str(uuid.uuid4())
+    with pytest.raises(ToolError) as exc:
+        services.sync_training(
+            a,
+            {
+                "workouts": [
+                    {
+                        "workout": {"id": wid, "date": "2026-12-01"},
+                        "exercises": [
+                            {
+                                "exerciseId": "ds-0025",
+                                "sets": [
+                                    {"id": wid + "-s1", "weight": 50, "reps": 5.5}
+                                ],
+                            }
+                        ],
+                    }
+                ]
+            },
+        )
+    assert exc.value.code == "INVALID_INPUT"
+    assert not Workout.objects.filter(id=wid).exists()
+
+    # Invalid workout time is rejected both in sync and CRUD updates.
+    with pytest.raises(ToolError) as exc:
+        services.sync_training(
+            a,
+            {
+                "workouts": [
+                    {
+                        "workout": {
+                            "id": wid,
+                            "date": "2026-12-01",
+                            "startTime": "25:00",
+                        },
+                        "exercises": [],
+                    }
+                ]
+            },
+        )
+    assert exc.value.code == "INVALID_INPUT"
+    assert not Workout.objects.filter(id=wid).exists()
+
+    logged = services.log_workout(
+        a,
+        {
+            "date": "2026-12-01",
+            "exercises": [
+                {"exercise": "ds-0025", "sets": [{"weight": 50, "reps": 5}]}
+            ],
+        },
+    )
+    workout_id = logged["workout"]["workout"]["id"]
+    with pytest.raises(ToolError) as exc:
+        services.update_workout(a, workout_id, {"start_time": "9:30"})
+    assert exc.value.code == "INVALID_INPUT"
+
+    # The same set id cannot be attached to two exercises in one payload.
+    dup_wid = str(uuid.uuid4())
+    with pytest.raises(ToolError) as exc:
+        services.sync_training(
+            a,
+            {
+                "workouts": [
+                    {
+                        "workout": {"id": dup_wid, "date": "2026-12-01"},
+                        "exercises": [
+                            {
+                                "exerciseId": "ds-0025",
+                                "sets": [
+                                    {"id": dup_wid + "-dup", "weight": 50, "reps": 5}
+                                ],
+                            },
+                            {
+                                "exerciseId": "ds-0100",
+                                "sets": [
+                                    {"id": dup_wid + "-dup", "weight": 40, "reps": 8}
+                                ],
+                            },
+                        ],
+                    }
+                ]
+            },
+        )
+    assert exc.value.code == "INVALID_INPUT"
+    assert "appears twice" in exc.value.message
+    assert not Workout.objects.filter(id=dup_wid).exists()
+
+    # Another user's custom exercise cannot be referenced in a workout.
+    custom = services.create_custom_exercise(
+        a, {"name": "A Private Press", "muscleGroup": "chest", "equipment": "barbell"}
+    )
+    foreign_wid = str(uuid.uuid4())
+    with pytest.raises(ToolError) as exc:
+        services.sync_training(
+            b,
+            {
+                "workouts": [
+                    {
+                        "workout": {"id": foreign_wid, "date": "2026-12-02"},
+                        "exercises": [
+                            {
+                                "exerciseId": custom["id"],
+                                "sets": [{"id": foreign_wid + "-s", "weight": 30, "reps": 5}],
+                            }
+                        ],
+                    }
+                ]
+            },
+        )
+    assert exc.value.code == "INVALID_INPUT"
+    assert "Unknown exercises" in exc.value.message
+    assert not Workout.objects.filter(user_id=b).exists()
+    assert Exercise.objects.get(id=custom["id"]).owner_id == a
+
+
+@pytest.mark.django_db
+def test_week_summary_deleted_sets_snapshot_ids_and_week_usage(user_a, seeded):
+    a = _uid(user_a)
+
+    logged = services.log_workout(
+        a,
+        {
+            "date": "2026-12-01",
+            "exercises": [
+                {"exercise": "ds-0025", "sets": [{"weight": 80, "reps": 5}]}
+            ],
+        },
+    )
+    workout_id = logged["workout"]["workout"]["id"]
+    entry_id = logged["workout"]["exercises"][0]["id"]
+    set_id = logged["workout"]["exercises"][0]["sets"][0]["id"]
+    snapshot = services.workout_snapshot(a, workout_id)
+
+    # A workout with all sets soft-deleted still counts as a workout.
+    services.delete_set(a, set_id)
+    summary = services.get_week_summary(a, {"from": "2026-12-01", "to": "2026-12-02"})
+    assert summary["workouts"] == 1
+    assert summary["sets"] == 0
+    assert summary["volume"] == 0
+    assert summary["by_muscle_group"] == []
+    with pytest.raises(ToolError) as exc:
+        services.get_week_summary(a, {"from": "bad"})
+    assert exc.value.code == "INVALID_INPUT"
+    with pytest.raises(ToolError) as exc:
+        services.get_week_summary(a, {"to": "2026-13-01"})
+    assert exc.value.code == "INVALID_INPUT"
+
+    # Restoring a workout snapshot preserves exercise-entry ids and active sets.
+    services.restore_workout(a, snapshot)
+    restored = services.get_workout(a, {"id": workout_id})
+    assert restored["exercises"][0]["id"] == entry_id
+    assert len(restored["exercises"][0]["sets"]) == 1
+    assert services.search_exercises(a, {"query": "Жим штанги лёжа"})["items"][0][
+        "usage_count"
+    ] == 1
+
+    # Usage stats ignore sets belonging to soft-deleted workouts.
+    services.soft_delete_workout(a, workout_id)
+    assert services.search_exercises(a, {"query": "Жим штанги лёжа"})["items"][0][
+        "usage_count"
+    ] == 0
+
+
+@pytest.mark.django_db
+def test_set_snapshot_restore_hard_delete_ownership(user_a, user_b, seeded):
+    a = _uid(user_a)
+    b = _uid(user_b)
+    logged = services.log_workout(
+        a,
+        {
+            "date": "2026-12-03",
+            "exercises": [
+                {"exercise": "ds-0025", "sets": [{"weight": 70, "reps": 5}]}
+            ],
+        },
+    )
+    set_id = logged["workout"]["exercises"][0]["sets"][0]["id"]
+    snapshot = services.set_snapshot(a, set_id)
+    services.delete_set(a, set_id)
+
+    with pytest.raises(ToolError) as exc:
+        services.restore_set(snapshot, b)
+    assert exc.value.code == "SET_NOT_FOUND"
+    assert services.set_snapshot(a, set_id)["set"]["deletedAt"] is not None
+
+    services.hard_delete_set(set_id, b)
+    assert services.set_snapshot(a, set_id) is not None
+
+    services.restore_set(snapshot, a)
+    assert services.set_snapshot(a, set_id)["set"]["deletedAt"] is None
+    services.hard_delete_set(set_id, a)
+    assert services.set_snapshot(a, set_id) is None

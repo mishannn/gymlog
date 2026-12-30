@@ -12,6 +12,7 @@ from __future__ import annotations
 import copy
 import ipaddress
 import json
+import re
 import socket
 import ssl
 from dataclasses import dataclass
@@ -23,7 +24,11 @@ import httpcore
 import httpx
 from httpcore._backends.sync import SyncStream
 
-from .redirects import IsPrivateHostname, IsAllowedRedirectURI
+from .redirects import (
+    SPECIAL_USE_PREFIXES,
+    IsAllowedRedirectURI,
+    IsPrivateHostname,
+)
 
 MAX_DOCUMENT_BYTES = 5 * 1024
 CACHE_TTL_SECONDS = 60 * 60
@@ -33,27 +38,9 @@ CIMD_CACHE_TTL_SECONDS = CACHE_TTL_SECONDS
 SUPPORTED_GRANT_TYPES = ["authorization_code", "refresh_token"]
 SUPPORTED_RESPONSE_TYPES = ["code"]
 
-_SPECIAL_USE_PREFIXES = [
-    ipaddress.ip_network("0.0.0.0/8"),
-    ipaddress.ip_network("100.64.0.0/10"),
-    ipaddress.ip_network("192.0.0.0/24"),
-    ipaddress.ip_network("192.0.2.0/24"),
-    ipaddress.ip_network("192.88.99.0/24"),
-    ipaddress.ip_network("198.18.0.0/15"),
-    ipaddress.ip_network("198.51.100.0/24"),
-    ipaddress.ip_network("203.0.113.0/24"),
-    ipaddress.ip_network("240.0.0.0/4"),
-    ipaddress.ip_network("100::/64"),
-    ipaddress.ip_network("2001::/32"),
-    ipaddress.ip_network("2001:2::/48"),
-    ipaddress.ip_network("2001:10::/28"),
-    ipaddress.ip_network("2001:20::/28"),
-    ipaddress.ip_network("2001:db8::/32"),
-    ipaddress.ip_network("2002::/16"),
-    ipaddress.ip_network("3fff::/20"),
-    ipaddress.ip_network("64:ff9b::/96"),
-    ipaddress.ip_network("64:ff9b:1::/48"),
-]
+_SPECIAL_USE_PREFIXES = SPECIAL_USE_PREFIXES
+
+_NUMERIC_HOST_RE = re.compile(r"^(?:0x[0-9a-f]+|\d+)(?:\.(?:0x[0-9a-f]+|\d+)){0,3}$")
 
 
 class CIMDError(Exception):
@@ -85,7 +72,10 @@ def validate_cimd_client_id(client_id: str) -> None:
         raise ValueError("invalid client identifier URL length")
     if len(client_id.encode("utf-8")) > 2048:
         raise ValueError("invalid client identifier URL length")
-    if any(ch in client_id for ch in " \t\r\n"):
+    if any(
+        ord(ch) < 0x20 or ord(ch) == 0x7F or ch.isspace() or ch == "\\"
+        for ch in client_id
+    ):
         raise ValueError("client identifier URL contains whitespace")
     try:
         u = urlsplit(client_id)
@@ -99,25 +89,31 @@ def validate_cimd_client_id(client_id: str) -> None:
         raise ValueError("client identifier URL is malformed") from exc
     if "@" in u.netloc or u.username is not None or u.password is not None:
         raise ValueError("client identifier URL must not contain userinfo")
+    if "%" in u.netloc:
+        raise ValueError("client identifier URL must not contain percent-encoded host")
     if "#" in client_id or u.fragment != "":
         raise ValueError("client identifier URL must not contain a fragment")
     if "?" in client_id or u.query != "":
         raise ValueError("client identifier URL must not contain a query")
     if u.path == "" or u.path == "/":
         raise ValueError("client identifier URL must contain a path other than /")
-    for path_value in (u.path, unquote(u.path)):
+    for path_value in (u.path, unquote(u.path), unquote(unquote(u.path))):
         for segment in path_value.split("/"):
-            if segment in (".", ".."):
+            if segment in (".", "..") or "\\" in segment:
                 raise ValueError("client identifier URL must not contain dot path segments")
     host = (u.hostname or "").lower()
     if host == "" or IsPrivateHostname(host):
         raise ValueError("client identifier URL must use a public hostname")
+    if _NUMERIC_HOST_RE.fullmatch(host) or ":" in host:
+        raise ValueError("client identifier URL must not be an IP literal")
     try:
         ipaddress.ip_address(host)
     except ValueError:
         pass
     else:
         raise ValueError("client identifier URL must not be an IP literal")
+    if not IsAllowedRedirectURI(f"https://{host}/x"):
+        raise ValueError("client identifier URL must use a valid hostname")
 
 
 ValidateCIMDClientID = validate_cimd_client_id
@@ -258,6 +254,10 @@ def is_json_content_type(value: str | None) -> bool:
 
 
 def fetch_cimd_document(client_id: str, client: httpx.Client | None = None) -> dict[str, Any]:
+    try:
+        validate_cimd_client_id(client_id)
+    except ValueError as exc:
+        raise CIMDError(str(exc)) from exc
     if client is None:
         client = new_cimd_http_client()
         owned = True
@@ -340,6 +340,8 @@ def fetch_cimd_metadata(
         if fetch is not None:
             try:
                 metadata = fetch(client_id)
+            except CIMDError:
+                raise
             except Exception as exc:  # noqa: BLE001 - hook failures are transient
                 raise cimd_transient(f"could not fetch client metadata: {exc}") from exc
         else:

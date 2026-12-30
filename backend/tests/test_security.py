@@ -20,7 +20,11 @@ from apps.accounts.security import (
     parse_query_pairs,
     safe_next,
     same_origin,
+    sanitize_oauth_query,
+    sign_oauth_query,
     switch_locale_href,
+    verify_signed_oauth_query,
+    with_signed_query,
 )
 
 
@@ -47,6 +51,9 @@ class TestLocaleAndHelpers:
             "https://evil.example": "/",
             "//evil.example/path": "/",
             "/\\evil.example": "/",
+            "/%5cevil.example": "/",
+            "/%255cevil.example": "/",
+            "/%2f%2fevil.example": "/",
             "javascript:alert(1)": "/",
             "/path\nSet-Cookie: x=1": "/",
             "": "/",
@@ -61,36 +68,85 @@ class TestLocaleAndHelpers:
             "client_id=gymlog-spa&redirect_uri=https%3A%2F%2Fexample.com%2Fcb&state=a&evil=1"
         ) == "client_id=gymlog-spa&redirect_uri=https%3A%2F%2Fexample.com%2Fcb&state=a"
         assert oauth_query_from_sign_in_query("state=abc") == ""
+        assert sanitize_oauth_query("client_id=x&state=a%0d%0ab&evil=1") == "client_id=x"
+        assert sanitize_oauth_query("client_id=&state=a") == ""
+        assert sanitize_oauth_query("client_id=x&lang=ru") == "client_id=x&lang=ru"
         reg, sign = links_for("ru", "client_id=x", "/account")
         assert reg == "/register?lang=ru&oauth_query=client_id%3Dx&next=%2Faccount"
         assert sign == "/sign-in?lang=ru&oauth_query=client_id%3Dx&next=%2Faccount"
+        reg, sign = links_for("ru", "client_id=x&evil=1", "https://evil.example/")
+        assert reg == "/register?lang=ru&oauth_query=client_id%3Dx"
+        assert sign == "/sign-in?lang=ru&oauth_query=client_id%3Dx"
         assert locale_href("/account?lang=ru&x=1", "en") == "/account?x=1&lang=en"
+        assert locale_href("https://evil.example/x", "en") == "/?lang=en"
         assert switch_locale_href("ru", "/account") == "/account?lang=en"
         assert parse_query_pairs("a=1&a=2&b=x+y") == [("a", "1"), ("a", "2"), ("b", "x y")]
 
+    def test_signed_oauth_query_helpers(self):
+        secret = "test-secret"
+        query = "client_id=gymlog-spa&state=a&scope=gymlog%3Aread"
+        signed = with_signed_query(query, secret)
+        assert verify_signed_oauth_query(signed, secret)
+        reordered = "scope=gymlog%3Aread&state=a&client_id=gymlog-spa&sig=" + sign_oauth_query(query, secret)
+        assert verify_signed_oauth_query(reordered, secret)
+        assert verify_signed_oauth_query(signed + "&lang_override=ru", secret)
+        assert not verify_signed_oauth_query(signed + "&state=evil", secret)
+        assert not verify_signed_oauth_query(signed, "other-secret")
+
     def test_client_ip_precedence_and_truncation(self):
         rf = RequestFactory()
-        req = rf.get("/", HTTP_CF_CONNECTING_IP="1.1.1.1", HTTP_X_FORWARDED_FOR="2.2.2.2, 3.3.3.3", HTTP_X_REAL_IP="4.4.4.4")
-        assert client_ip(req) == "1.1.1.1"
-        req = rf.get("/", HTTP_X_FORWARDED_FOR="2.2.2.2, 3.3.3.3", HTTP_X_REAL_IP="4.4.4.4")
-        assert client_ip(req) == "2.2.2.2"
-        req = rf.get("/", HTTP_X_REAL_IP="4.4.4.4")
+        req = rf.get(
+            "/",
+            REMOTE_ADDR="127.0.0.1",
+            HTTP_CF_CONNECTING_IP="1.1.1.1",
+            HTTP_X_FORWARDED_FOR="2.2.2.2, 3.3.3.3",
+            HTTP_X_REAL_IP="4.4.4.4",
+        )
+        # XFF is preferred over client-spoofable CF-Connecting-IP; rightmost untrusted hop wins.
+        assert client_ip(req) == "3.3.3.3"
+        req = rf.get("/", REMOTE_ADDR="127.0.0.1", HTTP_X_FORWARDED_FOR="203.0.113.5, 10.0.0.1")
+        assert client_ip(req) == "203.0.113.5"
+        req = rf.get("/", REMOTE_ADDR="127.0.0.1", HTTP_CF_CONNECTING_IP="1.1.1.1", HTTP_X_REAL_IP="4.4.4.4")
         assert client_ip(req) == "4.4.4.4"
-        req = rf.get("/")
-        assert client_ip(req) == "unknown"
-        req = rf.get("/", HTTP_X_REAL_IP="x" * 200)
+        req = rf.get("/", REMOTE_ADDR="127.0.0.1", HTTP_CF_CONNECTING_IP="1.1.1.1")
+        assert client_ip(req) == "1.1.1.1"
+        req = rf.get("/", REMOTE_ADDR="127.0.0.1")
+        assert client_ip(req) == "127.0.0.1"
+        # Untrusted direct peers cannot spoof forwarding headers.
+        req = rf.get(
+            "/",
+            REMOTE_ADDR="203.0.113.9",
+            HTTP_CF_CONNECTING_IP="1.1.1.1",
+            HTTP_X_FORWARDED_FOR="2.2.2.2, 3.3.3.3",
+            HTTP_X_REAL_IP="4.4.4.4",
+        )
+        assert client_ip(req) == "203.0.113.9"
+        req = rf.get("/", REMOTE_ADDR="::ffff:127.0.0.1", HTTP_X_REAL_IP="4.4.4.4")
+        assert client_ip(req) == "4.4.4.4"
+        req = rf.get("/", REMOTE_ADDR="127.0.0.1", HTTP_X_REAL_IP="x" * 200)
         assert len(client_ip(req)) == 100
+        req = rf.get("/", REMOTE_ADDR="")
+        assert client_ip(req) == "unknown"
 
-    @override_settings(PUBLIC_BASE_URL="https://example.com")
+    @override_settings(TRUSTED_PROXY_IPS="10.0.0.0/8")
+    def test_client_ip_trusted_proxy_setting(self):
+        rf = RequestFactory()
+        req = rf.get("/", REMOTE_ADDR="10.0.0.5", HTTP_X_FORWARDED_FOR="198.51.100.7")
+        assert client_ip(req) == "198.51.100.7"
+        req = rf.get("/", REMOTE_ADDR="127.0.0.1", HTTP_X_FORWARDED_FOR="198.51.100.7")
+        assert client_ip(req) == "127.0.0.1"
+
+    @override_settings(PUBLIC_BASE_URL="https://example.com", APP_ORIGIN="https://app.example")
     def test_same_origin(self):
         rf = RequestFactory()
         assert same_origin(rf.post("/", HTTP_ORIGIN="https://example.com"))
         assert same_origin(rf.post("/", HTTP_ORIGIN="https://example.com/"))
+        assert same_origin(rf.post("/", HTTP_ORIGIN="https://app.example"))
         assert not same_origin(rf.post("/", HTTP_ORIGIN="https://evil.example"))
         assert not same_origin(rf.post("/", HTTP_SEC_FETCH_SITE="cross-site"))
         assert same_origin(rf.post("/", HTTP_SEC_FETCH_SITE="same-origin"))
         assert same_origin(rf.post("/"))
-        assert same_origin(rf.post("/", HTTP_ORIGIN="null"))
+        assert not same_origin(rf.post("/", HTTP_ORIGIN="null"))
 
 
 @pytest.mark.django_db
@@ -216,6 +272,16 @@ class TestMiddleware:
         assert "Access-Control-Allow-Origin" not in resp
         assert resp["Vary"] == "Origin"
 
+        # Existing Vary values are preserved when Origin is appended.
+        def varying_response(request):
+            response = HttpResponse("ok")
+            response["Vary"] = "Accept-Encoding"
+            return response
+
+        mw2 = SecurityHeadersMiddleware(varying_response)
+        resp = mw2(rf.get("/api/sync", HTTP_ORIGIN="https://app.example"))
+        assert "Accept-Encoding" in resp["Vary"] and "Origin" in resp["Vary"]
+
     @override_settings(PUBLIC_BASE_URL="https://example.com")
     def test_middleware_adds_all_headers_and_hsts(self):
         rf = RequestFactory()
@@ -252,3 +318,8 @@ class TestMiddleware:
         assert resp.content.decode() == "mw@example.com"
         resp = mw(rf.get("/account"))
         assert resp.content.decode() == "False"
+        # A stale/invalid public session cookie must not wipe a Django-admin login.
+        req = rf.get("/admin/", HTTP_COOKIE="session_token=invalid-token")
+        req.user = user
+        resp = mw(req)
+        assert resp.content.decode() == "mw@example.com"

@@ -401,3 +401,92 @@ class TestDjangoAdmin:
         assert not OAuthRefreshToken.objects.filter(user_id=target.id).exists()
         assert not OAuthAccessToken.objects.filter(user_id=target.id).exists()
         assert not OAuthConsent.objects.filter(user_id=target.id).exists()
+
+
+@pytest.mark.django_db
+class TestAdminSecurityHardening:
+    def setup_method(self):
+        self.admin = services.create_user("sec-admin@example.com", "password12345", "Sec Admin", "admin", True, None)
+        self.user = services.create_user("sec-user@example.com", "password12345", "Sec User")
+        self.admin_client = Client()
+        self.admin_client.force_login(self.admin)
+
+    def test_custom_admin_views_and_actions_require_csrf(self):
+        target = services.create_user("csrf-target@example.com", "password12345", "CSRF")
+        client = Client(enforce_csrf_checks=True)
+        client.force_login(self.admin)
+        role_resp = client.post(
+            f"/admin/accounts/user/{target.pk}/role/", {"role": "admin"}
+        )
+        assert role_resp.status_code == 403
+        target.refresh_from_db()
+        assert target.role == "user"
+        delete_resp = client.post(
+            f"/admin/accounts/user/{target.pk}/permanent-delete/",
+            {"confirm_email": target.email},
+        )
+        assert delete_resp.status_code == 403
+        assert User.objects.filter(pk=target.pk).exists()
+        action_resp = client.post(
+            "/admin/accounts/user/",
+            {"action": "ban_selected", "_selected_action": [str(target.pk)]},
+        )
+        assert action_resp.status_code == 403
+        target.refresh_from_db()
+        assert target.banned is False
+
+    def test_admin_login_rejects_external_next(self):
+        client = Client()
+        page = client.get("/admin/login/?next=https://evil.example/")
+        assert page.status_code == 200
+        csrf_token = client.cookies["csrftoken"].value
+        resp = client.post(
+            "/admin/login/?next=https://evil.example/",
+            {
+                "username": self.admin.email,
+                "password": "password12345",
+                "next": "https://evil.example/",
+                "csrfmiddlewaretoken": csrf_token,
+            },
+        )
+        assert resp.status_code == 302
+        assert "evil.example" not in resp["Location"]
+
+    def test_admin_errors_do_not_leak_exception_details(self, monkeypatch):
+        target = services.create_user("leak-target@example.com", "password12345", "Leak")
+        url = f"/admin/accounts/user/{target.pk}/permanent-delete/"
+
+        def boom(*args, **kwargs):
+            raise RuntimeError("SECRET-BACKEND-DETAIL")
+
+        monkeypatch.setattr(services, "delete_user_data", boom)
+        resp = self.admin_client.post(
+            url, {"confirm_email": target.email}, follow=True
+        )
+        body = resp.content.decode()
+        assert "SECRET-BACKEND-DETAIL" not in body
+        assert "The action could not be completed." in body
+        assert User.objects.filter(pk=target.pk).exists()
+
+    def test_admin_can_update_ban_reason_for_banned_user(self):
+        target = services.create_user("reason-target@example.com", "password12345", "Reason")
+        services.ban_user(self.admin, target.id, "old reason")
+        resp = self.admin_client.post(
+            f"/admin/accounts/user/{target.pk}/change/",
+            {
+                "email": target.email,
+                "name": target.name,
+                "role": "user",
+                "banned": "on",
+                "ban_reason": "new reason",
+            },
+        )
+        assert resp.status_code == 302
+        target.refresh_from_db()
+        assert target.banned is True
+        assert target.ban_reason == "new reason"
+        latest = AdminAudit.objects.filter(
+            action="user.ban", target_id=target.id
+        ).order_by("-created_at").first()
+        assert latest is not None
+        assert "new reason" in (latest.detail_json or "")

@@ -97,23 +97,26 @@ def record_hit(keys: list[str], now: int = 0) -> None:
     cutoff15 = now - short_window().ms
     cutoff60 = now - medium_window().ms
     cutoff1440 = now - long_window().ms
-    for key in keys:
-        with transaction.atomic():
+    with transaction.atomic():
+        for key in keys:
             row = RateLimit.objects.select_for_update().filter(key=key).first()
             if row is None:
                 try:
-                    RateLimit.objects.create(
-                        key=key,
-                        attempts15=1,
-                        window15_start=now,
-                        attempts60=1,
-                        window60_start=now,
-                        attempts1440=1,
-                        window1440_start=now,
-                        blocked_until=0,
-                        updated_at=now,
-                    )
+                    with transaction.atomic():
+                        RateLimit.objects.create(
+                            key=key,
+                            attempts15=1,
+                            window15_start=now,
+                            attempts60=1,
+                            window60_start=now,
+                            attempts1440=1,
+                            window1440_start=now,
+                            blocked_until=0,
+                            updated_at=now,
+                        )
                 except IntegrityError:
+                    # Another request inserted the row concurrently; the
+                    # savepoint keeps this transaction usable.
                     row = RateLimit.objects.select_for_update().filter(key=key).first()
                 else:
                     # First hit never locks (1/5, 1/10, 1/20).
@@ -142,15 +145,17 @@ def record_hit(keys: list[str], now: int = 0) -> None:
                 blocked = max(previous_blocked, now + duration)
                 if blocked > previous_blocked:
                     row.blocked_until = blocked
-            RateLimit.objects.filter(pk=row.pk).update(
-                attempts15=row.attempts15,
-                window15_start=row.window15_start,
-                attempts60=row.attempts60,
-                window60_start=row.window60_start,
-                attempts1440=row.attempts1440,
-                window1440_start=row.window1440_start,
-                blocked_until=row.blocked_until,
-                updated_at=row.updated_at,
+            row.save(
+                update_fields=[
+                    "attempts15",
+                    "window15_start",
+                    "attempts60",
+                    "window60_start",
+                    "attempts1440",
+                    "window1440_start",
+                    "blocked_until",
+                    "updated_at",
+                ]
             )
 
 
@@ -160,39 +165,17 @@ def reset(keys: list[str]) -> None:
     RateLimit.objects.filter(key__in=list(keys)).delete()
 
 
-class RateLimitService:
-    """Thin service wrapper for dependency injection and tests."""
+def purge_expired(now: int = 0, retention_ms: int = RL_DAY) -> int:
+    """Delete rows whose windows and locks have all expired.
 
-    def check(self, keys, now=0):
-        return check(list(keys), now)
-
-    def record_hit(self, keys, now=0):
-        return record_hit(list(keys), now)
-
-    def reset(self, keys):
-        return reset(list(keys))
-
-    @staticmethod
-    def ip_key(scope, ip):
-        return ip_key(scope, ip)
-
-    @staticmethod
-    def email_key(scope, digest):
-        return email_key(scope, digest)
-
-    @staticmethod
-    def user_key(scope, digest):
-        return user_key(scope, digest)
-
-    @staticmethod
-    def token_key(scope, digest):
-        return token_key(scope, digest)
-
-
-Service = RateLimitService
-
-
-IPKey = ip_key
-EmailKey = email_key
-UserKey = user_key
-TokenKey = token_key
+    Returns the number of deleted rows. Can be called periodically by cron or a
+    management task to keep the table bounded.
+    """
+    if not now:
+        now = _now_ms()
+    cutoff = now - max(0, int(retention_ms))
+    deleted, _ = RateLimit.objects.filter(
+        blocked_until__lte=now,
+        updated_at__lt=cutoff,
+    ).delete()
+    return deleted

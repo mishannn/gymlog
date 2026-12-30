@@ -7,6 +7,7 @@ import re
 from zoneinfo import ZoneInfo
 
 _DATE_KEY_RE = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$")
+_TIME_KEY_RE = re.compile(r"^[0-9]{2}:[0-9]{2}$")
 _DEFAULT_TZ = "Europe/Moscow"
 
 
@@ -18,6 +19,14 @@ def is_date_key(value) -> bool:
     except ValueError:
         return False
     return True
+
+
+def is_time_key(value) -> bool:
+    if not isinstance(value, str) or not _TIME_KEY_RE.match(value):
+        return False
+    hour = int(value[0:2])
+    minute = int(value[3:5])
+    return 0 <= hour <= 23 and 0 <= minute <= 59
 
 
 def _zone(tz: str) -> ZoneInfo:

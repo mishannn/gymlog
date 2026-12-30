@@ -1400,3 +1400,107 @@ def test_account_cleanup_removes_all_nutrition_rows_only_for_user():
     assert MealItem.objects.filter(meal_id=other_meal["meal"]["id"]).count() == 1
     assert n.get_meal(other, other_meal["meal"]["id"])["calories"] == 10.0
     assert meal["meal"]["id"]
+
+
+def test_nutrition_huge_numbers_and_restore_food_collision():
+    user = make_user("nutrition-edge@example.com")
+    for bad in (10**400, math.nan, math.inf, -math.inf):
+        expect_error(lambda b=bad: n.validate_amount(b), "INVALID_INPUT", "amount")
+        expect_error(
+            lambda b=bad: n.validate_nutrient("calories", b),
+            "INVALID_INPUT",
+            "calories",
+        )
+    expect_error(
+        lambda: n.create_food_item(user, "Huge", "g", calories=10**400),
+        "INVALID_INPUT",
+        "calories",
+    )
+    food = n.create_food_item(user, "Малая", "g", calories=100)
+    expect_error(
+        lambda: n.log_meal(
+            user,
+            {
+                "date": "2026-12-01",
+                "meal_type": "lunch",
+                "items": [{"food_item": food["id"], "amount": 10**400}],
+            },
+        ),
+        "INVALID_INPUT",
+        "amount",
+    )
+
+    # Undoing a rename must fail cleanly if the old name was reused meanwhile.
+    first = n.create_food_item(user, "Первый", "g", calories=100)
+    second = n.create_food_item(user, "Второй", "g", calories=200)
+    snapshot = n.food_item_snapshot(user, first["id"])
+    n.update_food_item(user, first["id"], {"name": "Первый новый"})
+    n.update_food_item(user, second["id"], {"name": "Первый"})
+    expect_error(
+        lambda: n.restore_food_item_snapshot(user, snapshot),
+        "FOOD_ITEM_EXISTS",
+    )
+    assert FoodItem.objects.get(pk=first["id"]).name == "Первый новый"
+    assert FoodItem.objects.get(pk=second["id"]).name == "Первый"
+
+
+def test_sync_item_tombstone_stability_include_deleted_and_restore_food_ownership(
+    monkeypatch,
+):
+    from apps.nutrition import sync as nutrition_sync
+
+    user = make_user("nutrition-sync-edge@example.com")
+    other = make_user("nutrition-sync-edge-other@example.com")
+    food = n.create_food_item(user, "Гречка", "g", calories=343)
+    meal = n.log_meal(
+        user,
+        {
+            "date": "2026-12-03",
+            "meal_type": "lunch",
+            "items": [{"food_item": food["id"], "amount": 100}],
+        },
+    )
+    meal_id = meal["meal"]["id"]
+    item_id = meal["items"][0]["id"]
+
+    # Repeated item tombstones keep the original deletedAt timestamp.
+    clock = [0]
+
+    def fake_now():
+        clock[0] += 1
+        return clock[0] * 1000
+
+    monkeypatch.setattr(nutrition_sync, "now_ms", fake_now)
+    n.apply_sync_nutrition(user, {"deletedMealItemIds": [item_id]})
+    n.apply_sync_nutrition(user, {"deletedMealItemIds": [item_id]})
+    item_row = MealItem.objects.get(pk=item_id)
+    assert item_row.deleted_at == 1000
+
+    # include_deleted=False hides meal tombstones but include_deleted=True keeps them.
+    n.soft_delete_meal(user, meal_id)
+    assert all(
+        bundle["meal"]["id"] != meal_id
+        for bundle in nutrition_sync.get_sync_state(user, include_deleted=False)["meals"]
+    )
+    assert any(
+        bundle["meal"]["id"] == meal_id
+        for bundle in nutrition_sync.get_sync_state(user, include_deleted=True)["meals"]
+    )
+
+    # Restoring a snapshot cannot attach another user's food item.
+    active_meal = n.log_meal(
+        user,
+        {
+            "date": "2026-12-04",
+            "meal_type": "dinner",
+            "items": [{"food_item": food["id"], "amount": 50}],
+        },
+    )
+    snapshot = n.meal_snapshot(user, active_meal["meal"]["id"])
+    foreign_food = n.create_food_item(other, "Чужая", "g", calories=50)
+    snapshot["items"][0]["foodItemId"] = foreign_food["id"]
+    expect_error(
+        lambda: n.restore_meal_snapshot(user, snapshot),
+        "FOOD_ITEM_ID_CONFLICT",
+    )
+    assert n.get_meal(user, active_meal["meal"]["id"])["items"][0]["foodItemId"] == food["id"]

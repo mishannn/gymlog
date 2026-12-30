@@ -3,6 +3,7 @@ import hashlib
 import hmac
 import json
 import secrets
+import time
 from urllib.parse import quote_plus, unquote_plus
 
 
@@ -70,17 +71,42 @@ def sign_oauth_query(query: str, secret: str) -> str:
 
 
 def verify_signed_oauth_query(query: str, secret: str) -> bool:
-    _, raw_signature = canonical_oauth_pairs(query)
+    pairs, raw_signature = canonical_oauth_pairs(query)
     if not raw_signature:
         return False
+    expiries = [value for key, value in pairs if key == "consent_exp"]
+    if expiries:
+        if len(expiries) != 1:
+            return False
+        try:
+            expires_at = int(expiries[0])
+        except (TypeError, ValueError):
+            return False
+        if expires_at <= int(time.time()):
+            return False
     expected = sign_oauth_query(query, secret)
     return constant_time_equal(raw_signature, expected)
 
 
-def with_signed_query(query: str, secret: str) -> str:
-    signature = sign_oauth_query(query, secret)
-    if query:
-        return f"{query}&sig={signature}"
+def with_signed_query(
+    query: str,
+    secret: str,
+    *,
+    ttl_seconds: int | None = None,
+    nonce: str | None = None,
+) -> str:
+    signed_query = query
+    extras: list[tuple[str, str]] = []
+    if ttl_seconds is not None:
+        extras.append(("consent_exp", str(int(time.time()) + int(ttl_seconds))))
+    if nonce:
+        extras.append(("consent_nonce", nonce))
+    if extras:
+        suffix = encode_pairs(extras)
+        signed_query = f"{signed_query}&{suffix}" if signed_query else suffix
+    signature = sign_oauth_query(signed_query, secret)
+    if signed_query:
+        return f"{signed_query}&sig={signature}"
     return f"sig={signature}"
 
 

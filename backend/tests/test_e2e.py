@@ -272,3 +272,116 @@ def test_django_admin_login_serves_its_static_assets_with_admin_csp():
     assert "/static/admin/js/" in document
     assert "script-src 'self'" in response["Content-Security-Policy"]
     assert "default-src 'self'" in response["Content-Security-Policy"]
+
+
+def test_settings_fail_closed_without_production_secrets():
+    import os
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    backend = Path(__file__).resolve().parent.parent
+    env = {
+        key: value
+        for key, value in os.environ.items()
+        if key
+        not in {
+            "DJANGO_SECRET_KEY",
+            "BETTER_AUTH_SECRET",
+            "DJANGO_DEBUG",
+            "ALLOWED_HOSTS",
+            "TRUSTED_PROXY_IPS",
+        }
+    }
+    env["DJANGO_DEBUG"] = "0"
+    env["DATABASE_URL"] = "sqlite:///:memory:"
+    failed = subprocess.run(
+        [sys.executable, "-c", "import config.settings"],
+        cwd=backend,
+        env=env,
+        capture_output=True,
+        text=True,
+    )
+    assert failed.returncode != 0
+    assert "ImproperlyConfigured" in failed.stderr
+
+    placeholder = dict(env)
+    placeholder["DJANGO_SECRET_KEY"] = "dev-only-change-me-at-least-32-characters"
+    placeholder["BETTER_AUTH_SECRET"] = "replace-with-another-long-random-secret"
+    rejected = subprocess.run(
+        [sys.executable, "-c", "import config.settings"],
+        cwd=backend,
+        env=placeholder,
+        capture_output=True,
+        text=True,
+    )
+    assert rejected.returncode != 0
+    assert "ImproperlyConfigured" in rejected.stderr
+
+    # Production requires both secrets independently; neither may fall back to the other.
+    only_django = dict(env)
+    only_django["DJANGO_SECRET_KEY"] = "a" * 48
+    missing_better = subprocess.run(
+        [sys.executable, "-c", "import config.settings"],
+        cwd=backend,
+        env=only_django,
+        capture_output=True,
+        text=True,
+    )
+    assert missing_better.returncode != 0
+    assert "BETTER_AUTH_SECRET" in missing_better.stderr
+
+    only_better = dict(env)
+    only_better["BETTER_AUTH_SECRET"] = "b" * 48
+    missing_django = subprocess.run(
+        [sys.executable, "-c", "import config.settings"],
+        cwd=backend,
+        env=only_better,
+        capture_output=True,
+        text=True,
+    )
+    assert missing_django.returncode != 0
+    assert "DJANGO_SECRET_KEY" in missing_django.stderr
+
+    strong = dict(env)
+    strong["DJANGO_SECRET_KEY"] = "a" * 48
+    strong["BETTER_AUTH_SECRET"] = "b" * 48
+    strong["TRUSTED_PROXY_IPS"] = "127.0.0.1/32,10.0.0.0/8"
+    ok = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "import config.settings as s; print(s.DEBUG, 'testserver' in s.ALLOWED_HOSTS, s.TRUSTED_PROXY_IPS)",
+        ],
+        cwd=backend,
+        env=strong,
+        capture_output=True,
+        text=True,
+    )
+    assert ok.returncode == 0, ok.stderr
+    assert ok.stdout.strip() == "False False 127.0.0.1/32,10.0.0.0/8"
+
+
+def test_dockerfile_includes_executable_entrypoint_without_copying_local_files():
+    import re
+    from pathlib import Path
+
+    backend = Path(__file__).resolve().parent.parent
+    dockerfile = (backend / "Dockerfile").read_text(encoding="utf-8")
+    assert "COPY . ." not in dockerfile
+    copy_entry = re.search(
+        r"^COPY\s+docker-entrypoint\.sh\s+\S+", dockerfile, re.MULTILINE
+    )
+    assert copy_entry is not None
+    assert copy_entry.start() < dockerfile.index("collectstatic")
+    assert re.search(
+        r"chmod\s+0?755\s+/app/docker-entrypoint\.sh", dockerfile
+    )
+    assert 'ENTRYPOINT ["/app/docker-entrypoint.sh"]' in dockerfile
+    assert "COPY --from=build --chown=gymlog:gymlog /app /app" in dockerfile
+    assert not re.search(r"^COPY\s+(\.env|gymlog\.db|.*\.sqlite3)", dockerfile, re.M)
+    entrypoint = backend / "docker-entrypoint.sh"
+    assert entrypoint.stat().st_mode & 0o111
+    assert "exec gunicorn config.wsgi:application" in entrypoint.read_text(
+        encoding="utf-8"
+    )

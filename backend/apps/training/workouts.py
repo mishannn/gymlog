@@ -30,6 +30,7 @@ from .models import (
 )
 from .timeutil import (
     is_date_key,
+    is_time_key,
     shift_date_key,
     start_of_week_key,
     today_key,
@@ -84,18 +85,7 @@ def validate_set(value: dict) -> None:
 
 
 def _focus_list(value) -> list:
-    if isinstance(value, list):
-        return value
-    if isinstance(value, str) and value != "":
-        try:
-            import json
-
-            parsed = json.loads(value)
-        except (ValueError, TypeError):
-            return []
-        if isinstance(parsed, list):
-            return parsed
-    return []
+    return parse_instructions(value)
 
 
 def _profile_map(row: UserProfile) -> dict:
@@ -114,20 +104,20 @@ def _profile_map(row: UserProfile) -> dict:
 
 def get_or_create_profile(user_id) -> dict:
     uid = user_id_of(user_id)
-    row = UserProfile.objects.filter(user_id=uid).first()
-    if row is None:
-        now = now_ms()
-        row = UserProfile.objects.create(
-            user_id=uid,
-            timezone="Europe/Moscow",
-            units="metric",
-            experience="intermediate",
-            mode="growth",
-            days_per_week=4,
-            focus_groups=[],
-            created_at=now,
-            updated_at=now,
-        )
+    now = now_ms()
+    row, _ = UserProfile.objects.get_or_create(
+        user_id=uid,
+        defaults={
+            "timezone": "Europe/Moscow",
+            "units": "metric",
+            "experience": "intermediate",
+            "mode": "growth",
+            "days_per_week": 4,
+            "focus_groups": [],
+            "created_at": now,
+            "updated_at": now,
+        },
+    )
     return _profile_map(row)
 
 
@@ -262,9 +252,11 @@ def assemble_bundles(user_id, workouts: list[Workout], include_deleted: bool = F
     entries_by_workout: dict[str, list[WorkoutExercise]] = {}
     for entry in entries:
         entries_by_workout.setdefault(entry.workout_id, []).append(entry)
-    sets_by_workout: dict[str, list[WorkoutSet]] = {}
+    sets_by_workout_exercise: dict[tuple[str, str], list[WorkoutSet]] = {}
     for item in sets:
-        sets_by_workout.setdefault(item.workout_id, []).append(item)
+        sets_by_workout_exercise.setdefault(
+            (item.workout_id, item.exercise_id), []
+        ).append(item)
 
     bundles: list[dict] = []
     for workout in workouts:
@@ -282,11 +274,9 @@ def assemble_bundles(user_id, workouts: list[Workout], include_deleted: bool = F
                     "category": {"id": "unknown", "label_ru": "Неизвестно"},
                     "target": None,
                 }
-            exercise_sets = [
-                item
-                for item in sets_by_workout.get(workout.id, [])
-                if item.exercise_id == entry.exercise_id
-            ]
+            exercise_sets = sets_by_workout_exercise.get(
+                (workout.id, entry.exercise_id), []
+            )
             volume = 0.0
             set_items: list[dict] = []
             for item in exercise_sets:
@@ -573,8 +563,9 @@ def _week_totals(user_id: str, from_key: str, to_key: str) -> dict:
                COUNT(s.id) AS sets_count,
                COALESCE(SUM(s.weight_kg * s.reps), 0) AS volume
         FROM training_workouts w
-        LEFT JOIN training_workout_sets s ON s.workout_id = w.id
-        WHERE w.user_id = %s AND w.deleted_at IS NULL AND s.deleted_at IS NULL
+        LEFT JOIN training_workout_sets s
+          ON s.workout_id = w.id AND s.deleted_at IS NULL
+        WHERE w.user_id = %s AND w.deleted_at IS NULL
           AND w.date >= %s AND w.date <= %s
     """
     with connection.cursor() as cursor:
@@ -597,6 +588,10 @@ def get_week_summary(user_id, input: dict) -> dict:
     to_val = as_str(data.get("to"))
     if to_val == "":
         to_val = as_str(data.get("to_date"))
+    if from_val != "" and not is_date_key(from_val):
+        raise ToolError("INVALID_INPUT", "from: YYYY-MM-DD")
+    if to_val != "" and not is_date_key(to_val):
+        raise ToolError("INVALID_INPUT", "to: YYYY-MM-DD")
     dates = week_range(profile["timezone"], from_val, to_val)
 
     totals = _week_totals(uid, dates["from"], dates["to"])
@@ -975,10 +970,14 @@ def update_workout(user_id, workout_id: str, patch: dict) -> dict:
         if "start_time" in data or "startTime" in data:
             raw = data.get("startTime") if "startTime" in data else data.get("start_time")
             start_time = raw if isinstance(raw, str) else None
+            if start_time not in (None, "") and not is_time_key(start_time):
+                raise ToolError("INVALID_INPUT", "start_time: HH:mm")
         end_time = workout.end_time
         if "end_time" in data or "endTime" in data:
             raw = data.get("endTime") if "endTime" in data else data.get("end_time")
             end_time = raw if isinstance(raw, str) else None
+            if end_time not in (None, "") and not is_time_key(end_time):
+                raise ToolError("INVALID_INPUT", "end_time: HH:mm")
         note = workout.note
         if "note" in data:
             raw = data.get("note")
@@ -1106,8 +1105,9 @@ def restore_workout(user_id, snapshot: dict) -> None:
         for ex_raw in exercises_raw:
             ex = as_map(ex_raw)
             exercise_id = as_str(ex.get("exerciseId"))
+            entry_id = as_str(ex.get("id")) or public_uuid()
             WorkoutExercise.objects.create(
-                id=public_uuid(),
+                id=entry_id,
                 workout_id=workout_id,
                 exercise_id=exercise_id,
                 position=_int_of(ex.get("position")),
@@ -1145,15 +1145,27 @@ def hard_delete_workout(user_id, workout_id: str) -> None:
         Workout.objects.filter(id=workout_id, user_id=uid).delete()
 
 
-def restore_set(snapshot: dict) -> None:
+def restore_set(snapshot: dict, user_id=None) -> None:
     data = as_map(snapshot)
     set_map = as_map(data.get("set"))
     set_id = as_str(set_map.get("id"))
+    workout_id = as_str(set_map.get("workoutId"))
+    if user_id is not None:
+        uid = user_id_of(user_id)
+        if not Workout.objects.filter(id=workout_id, user_id=uid).exists():
+            raise ToolError("SET_NOT_FOUND", "Set not found.")
+        existing_owner = (
+            WorkoutSet.objects.filter(id=set_id)
+            .values_list("workout__user_id", flat=True)
+            .first()
+        )
+        if existing_owner is not None and existing_owner != uid:
+            raise ToolError("SET_NOT_FOUND", "Set not found.")
     weight, _ = as_float(set_map.get("weight"))
     created_at, _ = as_int64(set_map.get("createdAt"))
     updated_at, _ = as_int64(set_map.get("updatedAt"))
     values = {
-        "workout_id": as_str(set_map.get("workoutId")),
+        "workout_id": workout_id,
         "exercise_id": as_str(set_map.get("exerciseId")),
         "position": _int_of(set_map.get("position")),
         "weight_kg": weight,
@@ -1168,5 +1180,8 @@ def restore_set(snapshot: dict) -> None:
         WorkoutSet.objects.create(id=set_id, **values)
 
 
-def hard_delete_set(set_id: str) -> None:
-    WorkoutSet.objects.filter(id=set_id).delete()
+def hard_delete_set(set_id: str, user_id=None) -> None:
+    queryset = WorkoutSet.objects.filter(id=set_id)
+    if user_id is not None:
+        queryset = queryset.filter(workout__user_id=user_id_of(user_id))
+    queryset.delete()

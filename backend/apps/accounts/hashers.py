@@ -7,7 +7,32 @@ import secrets
 import unicodedata
 
 from argon2.low_level import Type, hash_secret_raw
-from django.contrib.auth.hashers import BasePasswordHasher, constant_time_compare
+from django.contrib.auth.hashers import BasePasswordHasher
+
+# Bounds for legacy Argon2id parameters read from stored hashes so a corrupt or
+# hostile row cannot trigger an unbounded allocation / CPU burn on login.
+_MAX_ARGON2_MEMORY = 262144  # KiB (256 MiB)
+_MAX_ARGON2_TIME = 10
+_MAX_ARGON2_PARALLELISM = 16
+_MAX_ARGON2_HASH_LEN = 64
+_MAX_ARGON2_SALT_LEN = 64
+_DUMMY_SALT = b"gymlog-dummy-slt"
+
+
+def _burn_password_check(password: str) -> None:
+    """Spend the same Argon2 work as a real check (timing equalisation)."""
+    try:
+        hash_secret_raw(
+            secret=(password or "").encode(),
+            salt=_DUMMY_SALT,
+            time_cost=2,
+            memory_cost=19456,
+            parallelism=1,
+            hash_len=32,
+            type=Type.ID,
+        )
+    except Exception:
+        pass
 
 
 def _b64decode(value: str) -> bytes:
@@ -20,12 +45,12 @@ def _b64decode(value: str) -> bytes:
 
 def _argon2_parts(raw: str):
     parts = raw.split("$")
-    if len(parts) < 6 or parts[1] != "argon2id" or parts[2] != "v=19":
+    if len(parts) != 6 or parts[1] != "argon2id" or parts[2] != "v=19":
         raise ValueError("Unsupported Argon2id hash")
     params = {}
     for item in parts[3].split(","):
         key, sep, value = item.partition("=")
-        if not sep:
+        if not sep or key not in ("m", "t", "p"):
             raise ValueError("Invalid Argon2id parameters")
         params[key] = int(value)
     salt = _b64decode(parts[4])
@@ -38,20 +63,37 @@ def _argon2_parts(raw: str):
 def verify_raw_go_password(password: str, stored: str) -> tuple[bool, bool]:
     """Verify a raw Go/Better Auth hash and return (valid, needs_rehash)."""
     if not stored:
+        _burn_password_check(password)
         return False, False
     if stored.startswith("$argon2"):
         try:
             params, salt, expected = _argon2_parts(stored)
+            memory_cost = int(params.get("m", 65536))
+            time_cost = int(params.get("t", 3))
+            parallelism = int(params.get("p", 4))
+            if (
+                memory_cost <= 0
+                or memory_cost > _MAX_ARGON2_MEMORY
+                or time_cost <= 0
+                or time_cost > _MAX_ARGON2_TIME
+                or parallelism <= 0
+                or parallelism > _MAX_ARGON2_PARALLELISM
+                or not salt
+                or len(salt) > _MAX_ARGON2_SALT_LEN
+                or len(expected) > _MAX_ARGON2_HASH_LEN
+            ):
+                raise ValueError("Argon2id parameters out of bounds")
             actual = hash_secret_raw(
                 secret=password.encode(),
                 salt=salt,
-                time_cost=params.get("t", 3),
-                memory_cost=params.get("m", 65536),
-                parallelism=params.get("p", 4),
+                time_cost=time_cost,
+                memory_cost=memory_cost,
+                parallelism=parallelism,
                 hash_len=len(expected),
                 type=Type.ID,
             )
-        except (ValueError, TypeError):
+        except Exception:
+            _burn_password_check(password)
             return False, False
         valid = hmac.compare_digest(actual, expected)
         needs_rehash = valid and (
@@ -59,12 +101,14 @@ def verify_raw_go_password(password: str, stored: str) -> tuple[bool, bool]:
         )
         return valid, needs_rehash
     salt, sep, expected_hex = stored.partition(":")
-    if not sep or not salt:
+    if not sep or not salt or len(salt) > 256 or len(expected_hex) > 512:
+        _burn_password_check(password)
         return False, False
     normalized = unicodedata.normalize("NFKC", password).encode()
     try:
         actual = hashlib.scrypt(normalized, salt=salt.encode(), n=16384, r=16, p=1, dklen=64, maxmem=64 * 1024 * 1024)
-    except (ValueError, MemoryError):
+    except (ValueError, MemoryError, OverflowError):
+        _burn_password_check(password)
         return False, False
     valid = hmac.compare_digest(actual.hex(), expected_hex.lower())
     return valid, valid
@@ -177,6 +221,7 @@ def verify_password_hash(password: str, stored: str | None) -> tuple[bool, bool]
     Auth hashes imported from an existing database, and standard Django hashes.
     """
     if not stored:
+        _burn_password_check(password)
         return False, False
     value = str(stored)
     if value.startswith("argon2id_go$"):
@@ -191,6 +236,15 @@ def verify_password_hash(password: str, stored: str | None) -> tuple[bool, bool]
     if ":" in value and "$" not in value:
         valid, _ = verify_raw_go_password(password, value)
         return valid, valid
+    if value.startswith("pbkdf2_"):
+        parts = value.split("$")
+        try:
+            iterations = int(parts[1]) if len(parts) >= 4 else 0
+        except ValueError:
+            iterations = 0
+        if iterations < 1 or iterations > 5_000_000:
+            _burn_password_check(password)
+            return False, False
     try:
         from django.contrib.auth.hashers import identify_hasher
 
@@ -202,6 +256,7 @@ def verify_password_hash(password: str, stored: str | None) -> tuple[bool, bool]
             needs = True
         return valid, valid and needs
     except Exception:
+        _burn_password_check(password)
         return False, False
 
 

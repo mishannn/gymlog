@@ -50,7 +50,10 @@ def as_float(value) -> tuple[float, bool]:
     if isinstance(value, bool) or value is None:
         return 0.0, False
     if isinstance(value, (int, float)):
-        number = float(value)
+        try:
+            number = float(value)
+        except (OverflowError, ValueError):
+            return 0.0, False
         if not math.isfinite(number):
             return 0.0, False
         return number, True

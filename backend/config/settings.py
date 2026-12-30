@@ -1,7 +1,10 @@
 import os
+import sys
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import dj_database_url
+from django.core.exceptions import ImproperlyConfigured
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
@@ -24,9 +27,36 @@ def _database_url() -> str:
     return value
 
 
-SECRET_KEY = _env("DJANGO_SECRET_KEY") or _env("BETTER_AUTH_SECRET") or "dev-only-change-me-at-least-32-characters"
+def _is_build_or_check_command() -> bool:
+    argv = sys.argv
+    if not argv or Path(argv[0]).name != "manage.py" or len(argv) < 2:
+        return False
+    return argv[1] in {"check", "collectstatic", "makemigrations", "showmigrations"}
+
+
+def _effective_secret(name: str, value: str) -> str:
+    if DEBUG or _is_build_or_check_command():
+        return value or "dev-only-change-me-at-least-32-characters"
+    if (
+        not value
+        or len(value) < 32
+        or value.startswith(("replace-with", "dev-only-change", "change-me"))
+    ):
+        raise ImproperlyConfigured(
+            f"{name} must be set to a strong random value of at least 32 characters when DJANGO_DEBUG=0."
+        )
+    return value
+
+
 DEBUG = _env("DJANGO_DEBUG", "0") == "1"
-ALLOWED_HOSTS = [value.strip() for value in _env("ALLOWED_HOSTS", "localhost,127.0.0.1,testserver").split(",") if value.strip()]
+SECRET_KEY = _effective_secret("DJANGO_SECRET_KEY", _env("DJANGO_SECRET_KEY"))
+ALLOWED_HOSTS = [
+    value.strip()
+    for value in _env("ALLOWED_HOSTS", "localhost,127.0.0.1").split(",")
+    if value.strip()
+]
+if not DEBUG and not _is_build_or_check_command() and not ALLOWED_HOSTS:
+    raise ImproperlyConfigured("ALLOWED_HOSTS must not be empty when DJANGO_DEBUG=0.")
 
 INSTALLED_APPS = [
     "django.contrib.admin",
@@ -114,11 +144,38 @@ DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 PUBLIC_BASE_URL = _env("BETTER_AUTH_URL", "http://localhost:8000").rstrip("/") or "http://localhost:8000"
 APP_ORIGIN = _env("APP_ORIGIN", "http://localhost:5173").rstrip("/") or "http://localhost:5173"
 APP_HOME_URL = _env("APP_HOME_URL") or APP_ORIGIN
-BETTER_AUTH_SECRET = _env("BETTER_AUTH_SECRET", "dev-only-change-me-at-least-32-characters")
+BETTER_AUTH_SECRET = _effective_secret(
+    "BETTER_AUTH_SECRET", _env("BETTER_AUTH_SECRET")
+)
 SESSION_TTL_SECONDS = _env_int("SESSION_TTL_SECONDS", 7 * 24 * 60 * 60)
 ACCESS_TOKEN_TTL_SECONDS = _env_int("ACCESS_TOKEN_TTL_SECONDS", 60 * 60)
 REFRESH_TOKEN_TTL_SECONDS = _env_int("REFRESH_TOKEN_TTL_SECONDS", 30 * 24 * 60 * 60)
-MAX_SYNC_PAYLOAD_BYTES = _env_int("MAX_SYNC_PAYLOAD_BYTES", 8 * 1024 * 1024)
+MAX_SYNC_PAYLOAD_BYTES = max(1024, _env_int("MAX_SYNC_PAYLOAD_BYTES", 8 * 1024 * 1024))
+MCP_RATE_LIMIT_PER_MINUTE = _env_int("MCP_RATE_LIMIT_PER_MINUTE", 300)
+MCP_RATE_LIMIT_WINDOW_SECONDS = max(
+    1, _env_int("MCP_RATE_LIMIT_WINDOW_SECONDS", 60)
+)
+DATA_UPLOAD_MAX_MEMORY_SIZE = max(8 * 1024 * 1024, MAX_SYNC_PAYLOAD_BYTES + 65536)
+DATA_UPLOAD_MAX_NUMBER_FIELDS = _env_int("DATA_UPLOAD_MAX_NUMBER_FIELDS", 10000)
+
+
+def _origin(url: str) -> str:
+    try:
+        parts = urlsplit(url)
+    except ValueError:
+        return ""
+    if parts.scheme in ("http", "https") and parts.netloc:
+        return f"{parts.scheme}://{parts.netloc}"
+    return ""
+
+
+CSRF_TRUSTED_ORIGINS = list(
+    {
+        origin
+        for origin in (_origin(PUBLIC_BASE_URL), _origin(APP_ORIGIN))
+        if origin
+    }
+)
 
 SESSION_COOKIE_NAME = "gymlog_admin_session"
 SESSION_COOKIE_HTTPONLY = True
@@ -127,6 +184,9 @@ SESSION_COOKIE_SECURE = PUBLIC_BASE_URL.startswith("https://")
 CSRF_COOKIE_SAMESITE = "Lax"
 CSRF_COOKIE_SECURE = PUBLIC_BASE_URL.startswith("https://")
 SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
+# Comma-separated reverse-proxy IPs/CIDRs trusted for client IP headers.
+# Empty keeps accounts.security defaults (loopback and private networks).
+TRUSTED_PROXY_IPS = _env("TRUSTED_PROXY_IPS")
 SECURE_HSTS_SECONDS = 31_536_000 if PUBLIC_BASE_URL.startswith("https://") else 0
 SECURE_HSTS_INCLUDE_SUBDOMAINS = PUBLIC_BASE_URL.startswith("https://")
 X_FRAME_OPTIONS = "DENY"

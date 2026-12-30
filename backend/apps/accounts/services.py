@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import timedelta
 
 from django.conf import settings
-from django.db import transaction
+from django.db import IntegrityError, transaction
 from django.db.models import Q
 from django.utils import timezone
 
@@ -137,16 +137,20 @@ def create_user(
     banned = not approved
     ban_reason = "" if approved else PENDING_APPROVAL_REASON
     with transaction.atomic():
-        user = User.objects.create(
-            id=public_uuid(),
-            email=normalized,
-            name=name,
-            password=hashed,
-            role=role,
-            banned=banned,
-            ban_reason=ban_reason,
-            email_verified=False,
-        )
+        try:
+            user = User.objects.create(
+                id=public_uuid(),
+                email=normalized,
+                name=name,
+                password=hashed,
+                role=role,
+                banned=banned,
+                ban_reason=ban_reason,
+                email_verified=False,
+            )
+        except IntegrityError as exc:
+            # A concurrent registration won the unique-email race.
+            raise UserAlreadyExists() from exc
         if approved:
             Approval.objects.create(
                 user=user,
@@ -235,8 +239,52 @@ def is_admin_role(role: str | None) -> bool:
     return any(part.strip() == "admin" for part in str(role).split(","))
 
 
+def _is_active_admin_row(user: User, approval: str | None) -> bool:
+    return (
+        is_admin_role(user.role)
+        and not user.banned
+        and (approval or "") in ("", "approved")
+    )
+
+
 def count_active_admins() -> int:
-    return User.objects.filter(role__contains="admin", banned=False).count()
+    candidates = list(
+        User.objects.filter(role__contains="admin", banned=False).only("id", "role")
+    )
+    if not candidates:
+        return 0
+    statuses = {
+        row.user_id: row.status or ""
+        for row in Approval.objects.filter(
+            user_id__in=[user.id for user in candidates]
+        ).only("user_id", "status")
+    }
+    return sum(
+        1 for user in candidates if _is_active_admin_row(user, statuses.get(user.id, ""))
+    )
+
+
+def _locked_active_admin_ids() -> set[str]:
+    """Lock admin rows and return ids of currently active administrators."""
+    rows = list(
+        User.objects.select_for_update()
+        .filter(role__contains="admin")
+        .order_by("pk")
+    )
+    active_candidates = [row for row in rows if is_admin_role(row.role) and not row.banned]
+    if not active_candidates:
+        return set()
+    statuses = {
+        value.user_id: value.status or ""
+        for value in Approval.objects.filter(
+            user_id__in=[row.id for row in active_candidates]
+        ).only("user_id", "status")
+    }
+    return {
+        row.id
+        for row in active_candidates
+        if _is_active_admin_row(row, statuses.get(row.id, ""))
+    }
 
 
 def user_state(
@@ -421,32 +469,45 @@ def _resolve_actor(actor) -> User:
     if actor is None:
         raise HTTPError(403, "FORBIDDEN", "The admin role is required.")
     if isinstance(actor, User):
-        return actor
-    resolved = get_user_by_id(str(getattr(actor, "id", actor)))
-    if resolved is None:
-        raise UserNotFound("User not found")
+        resolved = actor
+    else:
+        resolved = get_user_by_id(str(getattr(actor, "id", actor)))
+        if resolved is None:
+            raise UserNotFound("User not found")
+    if not is_admin_role(resolved.role) or not user_may_sign_in(resolved):
+        raise HTTPError(403, "FORBIDDEN", "The admin role is required.")
     return resolved
 
 
-def _require_target(target_id: str) -> User:
-    target = get_user_by_id(target_id)
+def _lock_target(target_id: str) -> User:
+    target = (
+        User.objects.select_for_update()
+        .filter(pk=str(target_id))
+        .first()
+    )
     if target is None:
         raise HTTPError(404, "NOT_FOUND", "User not found.")
     return target
+
+
+def _require_locked_actor(actor_user: User, active_ids: set[str]) -> None:
+    if actor_user.id not in active_ids:
+        raise HTTPError(403, "FORBIDDEN", "The admin role is required.")
 
 
 def set_role(actor, target_id: str, role: str, ip_address: str | None = None) -> dict:
     if role not in ("admin", "user"):
         raise HTTPError(400, "INVALID_INPUT", "role must be admin or user.")
     actor_user = _resolve_actor(actor)
-    target = _require_target(target_id)
-    active_admins = count_active_admins()
-    if role == "user" and is_admin_role(target.role):
-        if target.id == actor_user.id:
-            raise HTTPError(400, "FORBIDDEN", "You cannot remove your own admin role.")
-        if active_admins <= 1:
-            raise HTTPError(400, "FORBIDDEN", "The last active administrator is protected.")
     with transaction.atomic():
+        active_ids = _locked_active_admin_ids()
+        _require_locked_actor(actor_user, active_ids)
+        target = _lock_target(target_id)
+        if role == "user" and is_admin_role(target.role):
+            if target.id == actor_user.id:
+                raise HTTPError(400, "FORBIDDEN", "You cannot remove your own admin role.")
+            if len(active_ids) <= 1:
+                raise HTTPError(400, "FORBIDDEN", "The last active administrator is protected.")
         target.role = role
         target.save(update_fields=["role", "updated_at"])
         record_admin_audit(
@@ -470,14 +531,16 @@ def ban_user(
     default_reason: str = DEFAULT_BAN_REASON,
 ) -> dict:
     actor_user = _resolve_actor(actor)
-    target = _require_target(target_id)
     trimmed = (reason or "").strip()
-    if target.id == actor_user.id:
-        raise HTTPError(400, "FORBIDDEN", "You cannot ban your own account.")
-    if is_admin_role(target.role) and count_active_admins() <= 1:
-        raise HTTPError(400, "FORBIDDEN", "The last active administrator is protected.")
     new_reason = trimmed[:200] if trimmed else default_reason
     with transaction.atomic():
+        active_ids = _locked_active_admin_ids()
+        _require_locked_actor(actor_user, active_ids)
+        target = _lock_target(target_id)
+        if target.id == actor_user.id:
+            raise HTTPError(400, "FORBIDDEN", "You cannot ban your own account.")
+        if is_admin_role(target.role) and len(active_ids) <= 1:
+            raise HTTPError(400, "FORBIDDEN", "The last active administrator is protected.")
         target.banned = True
         target.ban_reason = new_reason
         target.ban_expires = None
@@ -498,11 +561,13 @@ def ban_user(
 
 def unban_user(actor, target_id: str, ip_address: str | None = None) -> dict:
     actor_user = _resolve_actor(actor)
-    target = _require_target(target_id)
-    approval = approval_status(target.id)
-    if approval in ("pending", "rejected"):
-        raise HTTPError(409, "INVALID_INPUT", "A pending registration must be approved through the admin panel.")
     with transaction.atomic():
+        active_ids = _locked_active_admin_ids()
+        _require_locked_actor(actor_user, active_ids)
+        target = _lock_target(target_id)
+        approval = approval_status(target.id)
+        if approval in ("pending", "rejected"):
+            raise HTTPError(409, "INVALID_INPUT", "A pending registration must be approved through the admin panel.")
         target.banned = False
         target.ban_reason = ""
         target.ban_expires = None
@@ -550,22 +615,23 @@ def admin_update_user(
             raise HTTPError(400, "INVALID_INPUT", "banned must be a boolean.")
         banned_value = banned
     actor_user = _resolve_actor(actor)
-    target = _require_target(target_id)
-    approval = approval_status(target.id)
-    active_admins = count_active_admins()
-    if role_provided and role_value == "user" and is_admin_role(target.role):
-        if target.id == actor_user.id:
-            raise HTTPError(400, "FORBIDDEN", "You cannot remove your own admin role.")
-        if active_admins <= 1:
-            raise HTTPError(400, "FORBIDDEN", "The last active administrator is protected.")
-    if banned_provided and banned_value:
-        if target.id == actor_user.id:
-            raise HTTPError(400, "FORBIDDEN", "You cannot ban your own account.")
-        if is_admin_role(target.role) and active_admins <= 1:
-            raise HTTPError(400, "FORBIDDEN", "The last active administrator is protected.")
-    if banned_provided and not banned_value and approval in ("pending", "rejected"):
-        raise HTTPError(409, "INVALID_INPUT", "A pending registration must be approved through the admin panel.")
     with transaction.atomic():
+        active_ids = _locked_active_admin_ids()
+        _require_locked_actor(actor_user, active_ids)
+        target = _lock_target(target_id)
+        approval = approval_status(target.id)
+        if role_provided and role_value == "user" and is_admin_role(target.role):
+            if target.id == actor_user.id:
+                raise HTTPError(400, "FORBIDDEN", "You cannot remove your own admin role.")
+            if len(active_ids) <= 1:
+                raise HTTPError(400, "FORBIDDEN", "The last active administrator is protected.")
+        if banned_provided and banned_value:
+            if target.id == actor_user.id:
+                raise HTTPError(400, "FORBIDDEN", "You cannot ban your own account.")
+            if is_admin_role(target.role) and len(active_ids) <= 1:
+                raise HTTPError(400, "FORBIDDEN", "The last active administrator is protected.")
+        if banned_provided and not banned_value and approval in ("pending", "rejected"):
+            raise HTTPError(409, "INVALID_INPUT", "A pending registration must be approved through the admin panel.")
         if role_provided:
             target.role = role_value
             target.save(update_fields=["role", "updated_at"])
@@ -716,7 +782,6 @@ def delete_user_data(
     with transaction.atomic():
         cleanup.cleanup_user_domain_data(uid)
         Approval.objects.filter(user_id=uid).delete()
-        revoke_user_oauth_grants(uid)
         Session.objects.filter(user_id=uid).delete()
         scrub_admin_audit_for_user(uid)
         record_admin_audit(
@@ -739,42 +804,7 @@ def unregister_cleanup_hook(hook) -> None:
     cleanup.unregister_cleanup_hook(hook)
 
 
-class AccountService:
-    """Object-oriented facade used by views/tests; methods mirror module funcs."""
-
-    normalize_email = staticmethod(normalize_email)
-    verify_password = staticmethod(verify_password)
-    hash_password = staticmethod(hash_password)
-    get_user_by_email = staticmethod(get_user_by_email)
-    get_user_by_id = staticmethod(get_user_by_id)
-    get_auth_account = staticmethod(get_auth_account)
-    get_auth_password = staticmethod(get_auth_password)
-    get_login_record = staticmethod(get_login_record)
-    approval_status = staticmethod(approval_status)
-    user_may_sign_in = staticmethod(user_may_sign_in)
-    set_password = staticmethod(set_password)
-    update_password_hash = staticmethod(update_password_hash)
-    create_user = staticmethod(create_user)
-    approve_user = staticmethod(approve_user)
-    reject_user = staticmethod(reject_user)
-    count_active_admins = staticmethod(count_active_admins)
-    revoke_user_oauth_grants = staticmethod(revoke_user_oauth_grants)
-    revoke_user_access = staticmethod(revoke_user_access)
-    create_session = staticmethod(create_session)
-    get_session = staticmethod(get_session)
-    get_session_user = staticmethod(get_session_user)
-    delete_session = staticmethod(delete_session)
-    public_user = staticmethod(public_user)
-    delete_user_data = staticmethod(delete_user_data)
-    rotate_session_after_password_change = staticmethod(rotate_session_after_password_change)
-    set_role = staticmethod(set_role)
-    ban_user = staticmethod(ban_user)
-    unban_user = staticmethod(unban_user)
-    admin_update_user = staticmethod(admin_update_user)
-
-
 __all__ = [
-    "AccountService",
     "AdminAudit",
     "Approval",
     "DEFAULT_BAN_REASON",

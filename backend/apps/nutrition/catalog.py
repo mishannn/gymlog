@@ -54,12 +54,12 @@ def search_food_items(user_id, query="", limit=20) -> list[dict]:
     if numeric_limit > 50:
         numeric_limit = 50
 
-    rows = list(FoodItem.objects.filter(owner_id=uid).order_by("-is_active", "name"))
+    rows = list(
+        FoodItem.objects.filter(owner_id=uid, is_active=True).order_by("name")
+    )
     needle = normalize_food_name(query)
     matches: list[tuple[int, FoodItem]] = []
     for row in rows:
-        if not row.is_active:
-            continue
         score = 10
         if needle != "":
             if row.normalized_name == needle:
@@ -190,7 +190,6 @@ def create_food_item_and_add_to_meal(
     from .meals import get_meal
     from .models import Meal, MealItem
     from .serialization import meal_item_value
-    from .validation import valid_unit as unit_is_valid
 
     uid = user_id_of(user_id)
     clean_name, normalized, food_unit, values = _validate_food_create_input(
@@ -242,7 +241,7 @@ def create_food_item_and_add_to_meal(
         item_unit = as_string(unit).strip()
         if item_unit == "":
             item_unit = food.default_unit
-        if not unit_is_valid(item_unit):
+        if not valid_unit(item_unit):
             raise tool_error("INVALID_INPUT", "unit: g | ml | pcs")
 
         existing_item = MealItem.objects.filter(
@@ -446,9 +445,12 @@ def restore_food_item_snapshot(user_id, snapshot: Mapping) -> None:
     if row is None:
         return None
 
-    name = as_string(item.get("name"))
-    if name == "":
+    raw_name = as_string(item.get("name"))
+    if raw_name == "":
         name = row.name
+        normalized = row.normalized_name
+    else:
+        name, normalized = validate_name(raw_name)
     unit = as_string(item.get("defaultUnit"))
     if not valid_unit(unit):
         unit = row.default_unit
@@ -460,25 +462,37 @@ def restore_food_item_snapshot(user_id, snapshot: Mapping) -> None:
     created_at = as_int64(item.get("createdAt")) or row.created_at
     updated_at = as_int64(item.get("updatedAt")) or now_ms()
 
-    row.name = name
-    row.normalized_name = normalize_food_name(name)
-    row.default_unit = unit
-    for key in NUTRIENT_KEYS:
-        setattr(row, key, values[key])
-    row.is_active = is_active
-    row.created_at = created_at
-    row.updated_at = updated_at
-    row.save(
-        update_fields=[
-            "name",
-            "normalized_name",
-            "default_unit",
-            *NUTRIENT_KEYS,
-            "is_active",
-            "created_at",
-            "updated_at",
-        ]
-    )
+    with transaction.atomic():
+        existing = (
+            FoodItem.objects.filter(owner_id=uid, normalized_name=normalized)
+            .exclude(pk=row.pk)
+            .first()
+        )
+        if existing is not None:
+            raise tool_error(
+                "FOOD_ITEM_EXISTS",
+                "Another food item with this name already exists.",
+                candidates=[food_item_ref(existing)],
+            )
+        row.name = name
+        row.normalized_name = normalized
+        row.default_unit = unit
+        for key in NUTRIENT_KEYS:
+            setattr(row, key, values[key])
+        row.is_active = is_active
+        row.created_at = created_at
+        row.updated_at = updated_at
+        row.save(
+            update_fields=[
+                "name",
+                "normalized_name",
+                "default_unit",
+                *NUTRIENT_KEYS,
+                "is_active",
+                "created_at",
+                "updated_at",
+            ]
+        )
     return None
 
 

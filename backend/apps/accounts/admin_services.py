@@ -112,6 +112,11 @@ def admin_workout_detail(workout_id: str):
 def set_workout_deleted(actor, workout_id: str, restore: bool = False, ip_address: str | None = None):
     workout_id = str(workout_id)
     actor_id = str(getattr(actor, "id", actor or ""))
+    model = find_workout_model()
+    workout = None
+    if model is not None:
+        workout = model._default_manager.filter(pk=workout_id).first()
+
     service_result = None
     service_called = False
     try:
@@ -126,44 +131,35 @@ def set_workout_deleted(actor, workout_id: str, restore: bool = False, ip_addres
                 service_called = True
                 break
         if not service_called:
-            func = getattr(training_services, "admin_restore_workout" if restore else "admin_soft_delete_workout", None)
+            func = getattr(
+                training_services,
+                "admin_restore_workout" if restore else "admin_soft_delete_workout",
+                None,
+            )
             if callable(func):
                 service_result = func(workout_id)
                 service_called = True
-    model = find_workout_model()
-    workout = None
-    if model is not None:
-        workout = model._default_manager.filter(pk=workout_id).first()
-    if not service_called and model is not None and workout is not None:
-        admin_set_workout_deleted(workout_id, restore)
-        workout = model._default_manager.filter(pk=workout_id).first()
-    if service_result is not None and workout is None and not isinstance(service_result, bool):
-        workout = service_result
-    if workout is None:
-        if not service_called and service_result is None:
+
+    if not service_called:
+        if workout is None:
             raise HTTPError(404, "NOT_FOUND", "Workout not found.")
+        admin_set_workout_deleted(workout_id, restore)
         if model is not None:
             workout = model._default_manager.filter(pk=workout_id).first()
-    if workout is None:
-        # Service handled it but we still need a date/user for the audit row.
-        record_admin_audit(
-            actor_user_id=actor_id,
-            action="workout.restore" if restore else "workout.delete",
-            target_type="workout",
-            target_id=workout_id,
-            detail=None,
-            ip_address=ip_address,
-        )
-        return None
-    names = _field_names(model) if model is not None else set()
+    elif workout is None and model is not None:
+        workout = model._default_manager.filter(pk=workout_id).first()
+    if workout is None and service_result is not None and not isinstance(service_result, bool):
+        workout = service_result
+
     detail = {}
-    if hasattr(workout, "date"):
-        detail["date"] = getattr(workout, "date")
-    lookup = _user_lookup(model) if model is not None else None
-    if lookup:
-        uid = getattr(workout, lookup[1], "") if lookup[2] else getattr(workout, lookup[1], "")
-        if uid:
-            detail["userId"] = str(uid)
+    if workout is not None and model is not None:
+        if hasattr(workout, "date"):
+            detail["date"] = getattr(workout, "date")
+        lookup = _user_lookup(model)
+        if lookup:
+            uid = getattr(workout, lookup[1], "")
+            if uid:
+                detail["userId"] = str(uid)
     record_admin_audit(
         actor_user_id=actor_id,
         action="workout.restore" if restore else "workout.delete",

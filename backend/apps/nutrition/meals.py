@@ -12,7 +12,7 @@ from django.db.models import F, Max
 from apps.common.timeutil import now_ms
 
 from .catalog import resolve_food_item
-from .models import Meal, MealItem, new_id
+from .models import FoodItem, Meal, MealItem, new_id
 from .serialization import (
     assemble_meal_bundles,
     meal_item_value,
@@ -468,6 +468,26 @@ def restore_meal_snapshot(user_id, snapshot: Mapping) -> None:
     if row is None:
         raise tool_error("MEAL_NOT_FOUND", "Cannot undo: meal not found.")
 
+    raw_items = snapshot.get("items")
+    if not isinstance(raw_items, (list, tuple)):
+        raw_items = []
+    food_ids = set()
+    for raw in raw_items:
+        item = as_map(raw)
+        food_id = as_string(item.get("foodItemId", item.get("food_item_id")))
+        if food_id != "":
+            food_ids.add(food_id)
+    if (
+        food_ids
+        and FoodItem.objects.filter(pk__in=food_ids)
+        .exclude(owner_id=uid)
+        .exists()
+    ):
+        raise tool_error(
+            "FOOD_ITEM_ID_CONFLICT",
+            "Referencing another user's food item is not allowed.",
+        )
+
     with transaction.atomic():
         MealItem.objects.filter(meal_id=meal_id).delete()
         created_at = as_int64(meal.get("createdAt"))
@@ -494,9 +514,6 @@ def restore_meal_snapshot(user_id, snapshot: Mapping) -> None:
             ]
         )
 
-        raw_items = snapshot.get("items")
-        if not isinstance(raw_items, (list, tuple)):
-            raw_items = []
         for raw in raw_items:
             item = as_map(raw)
             food_id = as_string(item.get("foodItemId", item.get("food_item_id")))

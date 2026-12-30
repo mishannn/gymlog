@@ -291,7 +291,11 @@ def apply_sync_nutrition(user_id, payload: Mapping) -> None:
         deleted_item_set: set[str] = set()
         for item_id in deleted_item_ids:
             deleted_item_set.add(item_id)
-            MealItem.objects.filter(pk=item_id).update(deleted_at=now, updated_at=now)
+            MealItem.objects.filter(
+                pk=item_id,
+                meal__owner_id=uid,
+                deleted_at__isnull=True,
+            ).update(deleted_at=now, updated_at=now)
 
         # 3. Incoming meals: ownership first, then timestamp-based merge.
         meal_ids: list[str] = []
@@ -550,7 +554,10 @@ def get_sync_state(user_id, *, include_deleted: bool = True) -> dict:
     uid = user_id_of(user_id)
     food_rows = list(FoodItem.objects.filter(owner_id=uid).order_by("-is_active", "name"))
     food_items = [food_item_sync_value(row) for row in food_rows]
-    meal_rows = list(Meal.objects.filter(owner_id=uid).order_by("date", "created_at"))
+    meal_queryset = Meal.objects.filter(owner_id=uid)
+    if not include_deleted:
+        meal_queryset = meal_queryset.filter(deleted_at__isnull=True)
+    meal_rows = list(meal_queryset.order_by("date", "created_at"))
     meals = assemble_meal_bundles(uid, meal_rows, include_deleted=include_deleted)
     return {"foodItems": food_items, "meals": meals, "syncedAt": now_ms()}
 

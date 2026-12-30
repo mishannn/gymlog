@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import math
 from typing import Any
 
@@ -12,14 +13,19 @@ from django.views.decorators.csrf import csrf_exempt
 
 from apps.common.errors import AuthError, ToolError
 from apps.oauth.services import (
+    ScopeRead,
     ScopeWrite,
-    required_scope_for_mcp_request,
+    WriteTools,
     verify_access_token,
 )
 
+from . import services as mcp_services
 from .tools import TOOL_SPECS, dispatch_tool, make_result
 
+logger = logging.getLogger(__name__)
+
 MAX_BODY_BYTES = 8 * 1024 * 1024
+MAX_BATCH_ITEMS = 100
 
 
 def _base_url() -> str:
@@ -123,6 +129,43 @@ def _as_string(value: Any) -> str:
     return ""
 
 
+def _valid_message_id(value: Any) -> bool:
+    if value is None or isinstance(value, str):
+        return True
+    if isinstance(value, bool):
+        return False
+    if isinstance(value, int):
+        return True
+    if isinstance(value, float):
+        return math.isfinite(value)
+    return False
+
+
+def _required_scopes(payload: Any) -> list[str]:
+    messages = payload if isinstance(payload, list) else [payload]
+    needs_read = False
+    needs_write = False
+    for raw in messages:
+        if not isinstance(raw, dict):
+            continue
+        method = raw.get("method")
+        if method == "tools/list":
+            needs_read = True
+        elif method == "tools/call":
+            params = raw.get("params")
+            name = params.get("name") if isinstance(params, dict) else ""
+            if isinstance(name, str) and name in WriteTools:
+                needs_write = True
+            else:
+                needs_read = True
+    required: list[str] = []
+    if needs_read:
+        required.append(ScopeRead)
+    if needs_write:
+        required.append(ScopeWrite)
+    return required
+
+
 def handle_message(identity: Any, raw: Any) -> dict | None:
     if not isinstance(raw, dict):
         return {
@@ -130,9 +173,15 @@ def handle_message(identity: Any, raw: Any) -> dict | None:
             "id": None,
             "error": {"code": -32600, "message": "Invalid Request"},
         }
-    method = _as_string(raw.get("method"))
     has_id = "id" in raw
     message_id = raw.get("id")
+    if has_id and not _valid_message_id(message_id):
+        return {
+            "jsonrpc": "2.0",
+            "id": None,
+            "error": {"code": -32600, "message": "Invalid Request"},
+        }
+    method = _as_string(raw.get("method"))
     if method == "":
         if has_id:
             return {
@@ -141,7 +190,7 @@ def handle_message(identity: Any, raw: Any) -> dict | None:
                 "error": {"code": -32600, "message": "Invalid Request"},
             }
         return None
-    if method.startswith("notifications/"):
+    if method.startswith("notifications/") or not has_id:
         return None
     params_raw = raw.get("params")
     params = params_raw if isinstance(params_raw, dict) else None
@@ -187,19 +236,21 @@ def handle_message(identity: Any, raw: Any) -> dict | None:
         else:
             try:
                 payload = dispatch_tool(identity, name, args)
+                result = make_result(payload, False)
             except ToolError as exc:
                 result = make_result(exc.as_dict(), True)
-            except Exception as exc:
-                message = str(exc) or "Unknown error"
+            except Exception:
+                logger.exception("MCP tool %s failed", name)
                 result = make_result(
                     {
                         "ok": False,
-                        "error": {"code": "INTERNAL", "message": message},
+                        "error": {
+                            "code": "INTERNAL",
+                            "message": "Internal server error.",
+                        },
                     },
                     True,
                 )
-            else:
-                result = make_result(payload, False)
     elif method == "resources/list":
         result = {"resources": []}
     elif method == "prompts/list":
@@ -236,6 +287,17 @@ def mcp_endpoint(request):
     except AuthError as exc:
         return _write_auth_error(exc)
 
+    retry_after = mcp_services.check_mcp_rate_limit(identity.user_id)
+    if retry_after > 0:
+        return _json_response(
+            {
+                "ok": False,
+                "error": {"code": "RATE_LIMITED", "message": "Too many requests."},
+            },
+            status=429,
+            headers={"Retry-After": str(retry_after)},
+        )
+
     try:
         content_length = int(request.headers.get("Content-Length") or 0)
     except ValueError:
@@ -267,29 +329,30 @@ def mcp_endpoint(request):
             raw_body.decode("utf-8"),
             parse_constant=_reject_json_constant,
         )
-    except (UnicodeDecodeError, ValueError, json.JSONDecodeError):
+    except (UnicodeDecodeError, ValueError, json.JSONDecodeError, RecursionError):
         return _parse_error()
 
-    required = required_scope_for_mcp_request(payload)
-    if required != "" and required not in (identity.scopes or []):
-        challenge = (
-            'Bearer error="insufficient_scope", scope="'
-            + required
-            + '", resource_metadata="'
-            + _metadata_url()
-            + '"'
-        )
-        return _json_response(
-            {
-                "error": "insufficient_scope",
-                "error_description": "Missing required scope " + required,
-            },
-            status=403,
-            headers={"WWW-Authenticate": challenge},
-        )
+    scopes = set(identity.scopes or [])
+    for required in _required_scopes(payload):
+        if required not in scopes:
+            challenge = (
+                'Bearer error="insufficient_scope", scope="'
+                + required
+                + '", resource_metadata="'
+                + _metadata_url()
+                + '"'
+            )
+            return _json_response(
+                {
+                    "error": "insufficient_scope",
+                    "error_description": "Missing required scope " + required,
+                },
+                status=403,
+                headers={"WWW-Authenticate": challenge},
+            )
 
     if isinstance(payload, list):
-        if len(payload) == 0:
+        if len(payload) == 0 or len(payload) > MAX_BATCH_ITEMS:
             return _invalid_request(400)
         responses = []
         for item in payload:

@@ -10,6 +10,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 
 from django.db import transaction
+from django.db.models import Q
 
 from apps.common.errors import ToolError
 
@@ -26,7 +27,7 @@ from .models import (
     WorkoutExercise,
     WorkoutSet,
 )
-from .timeutil import is_date_key
+from .timeutil import is_date_key, is_time_key
 from .utils import (
     as_float,
     as_int,
@@ -38,6 +39,7 @@ from .utils import (
     int_or_now,
     js_number_string,
     now_ms,
+    number_value,
     parse_instructions,
     ptr_equal,
     public_uuid,
@@ -150,6 +152,12 @@ def _normalize_incoming_workout(input_data: Mapping) -> dict:
         raise ToolError(
             "INVALID_INPUT", f"Invalid workout date {workout_id}: YYYY-MM-DD"
         )
+    for key in ("startTime", "endTime"):
+        value = workout.get(key)
+        if isinstance(value, str) and value != "" and not is_time_key(value):
+            raise ToolError(
+                "INVALID_INPUT", f"Invalid workout time {workout_id}: {key} must be HH:mm"
+            )
     seen_exercises: set[str] = set()
     exercises_out: list[dict] = []
     raw_exercises = as_slice(input_data.get("exercises"))
@@ -174,21 +182,14 @@ def _normalize_incoming_workout(input_data: Mapping) -> dict:
             if set_id in seen_sets:
                 raise ToolError("INVALID_INPUT", f"Set {set_id} appears twice.")
             seen_sets.add(set_id)
-            weight, ok_w = _number_value(set_value.get("weight"))
-            reps, ok_r = _number_value(set_value.get("reps"))
+            weight, ok_w = number_value(set_value.get("weight"))
+            reps, ok_r = number_value(set_value.get("reps"))
             if not ok_w or not ok_r:
                 raise ToolError("INVALID_INPUT", "Set weight and reps are required.")
-            reps_float, _ = as_float(reps)
-            validate_set({"weight": weight, "reps": float(int(reps_float))})
+            validate_set({"weight": weight, "reps": reps})
             sets_out.append(set_value)
         exercises_out.append({"id": item.get("id"), "sets": sets_out, "raw": item})
     return {"workout": workout, "exercises": exercises_out}
-
-
-def _number_value(value):
-    from .utils import number_value
-
-    return number_value(value)
 
 
 def _workouts_by_ids(ids: list[str]) -> list[Workout]:
@@ -207,10 +208,14 @@ def _sets_with_owners_by_ids(ids: list[str]) -> list[WorkoutSet]:
     return result
 
 
-def _exercises_by_ids(ids: list[str]) -> list[Exercise]:
+def _exercises_by_ids(ids: list[str], user_id: str) -> list[Exercise]:
     result: list[Exercise] = []
     for part in chunked(ids, 200):
-        result.extend(Exercise.objects.filter(id__in=part))
+        result.extend(
+            Exercise.objects.filter(id__in=part).filter(
+                Q(owner_id__isnull=True) | Q(owner_id=user_id)
+            )
+        )
     return result
 
 
@@ -233,6 +238,7 @@ def apply_sync_training(user_id, payload: Mapping) -> None:
         ]
 
         seen_workout_ids: set[str] = set()
+        seen_payload_set_ids: set[str] = set()
         for bundle in incoming_workouts:
             wid = as_str(bundle["workout"].get("id"))
             if wid in seen_workout_ids:
@@ -241,6 +247,14 @@ def apply_sync_training(user_id, payload: Mapping) -> None:
                     f"Workout {wid} appears twice in the request; send it as a single bundle.",
                 )
             seen_workout_ids.add(wid)
+            for item in bundle["exercises"]:
+                for set_value in item["sets"]:
+                    set_id = as_str(set_value.get("id"))
+                    if set_id in seen_payload_set_ids:
+                        raise ToolError(
+                            "INVALID_INPUT", f"Set {set_id} appears twice."
+                        )
+                    seen_payload_set_ids.add(set_id)
 
         workout_ids = [
             as_str(bundle["workout"].get("id")) for bundle in incoming_workouts
@@ -284,7 +298,9 @@ def apply_sync_training(user_id, payload: Mapping) -> None:
             deleted_at = now_ms()
             for part in chunked(deleted_set_ids, 200):
                 WorkoutSet.objects.filter(
-                    deleted_at__isnull=True, id__in=part
+                    workout__user_id=uid,
+                    deleted_at__isnull=True,
+                    id__in=part,
                 ).update(deleted_at=deleted_at, updated_at=deleted_at)
 
         deleted_set_id_set = set(deleted_set_ids)
@@ -313,7 +329,7 @@ def apply_sync_training(user_id, payload: Mapping) -> None:
                     all_exercise_ids.add(exercise_id)
                     all_exercise_ids_order.append(exercise_id)
         known_ids_slice = [
-            row.id for row in _exercises_by_ids(all_exercise_ids_order)
+            row.id for row in _exercises_by_ids(all_exercise_ids_order, uid)
         ]
         known_ids = set(known_ids_slice)
         missing = [

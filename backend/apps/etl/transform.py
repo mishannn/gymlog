@@ -161,7 +161,7 @@ def _validated_json_text(
         return text
     try:
         json.loads(text)
-    except (ValueError, TypeError):
+    except (ValueError, TypeError, RecursionError):
         raise ValidationProblem("invalid_json", f"{field} is not valid JSON") from None
     return text
 
@@ -284,6 +284,9 @@ def transform_users(
         role = optional_text(row.get("role"), "role", max_length=16, default="")
         if role in (None, ""):
             role = "user"
+        role_parts = [part.strip() for part in role.split(",")]
+        if not role_parts or any(part not in ("admin", "user") for part in role_parts):
+            raise ValidationProblem("invalid_role", "unknown user role")
         banned = optional_bool(row.get("banned"), "banned", default=False)
         return {
             "id": user_id,

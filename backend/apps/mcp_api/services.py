@@ -8,23 +8,29 @@ with its idempotency key and audit row; errors roll the whole transaction back
 
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 import uuid
 from typing import Any, Callable, Mapping
 
-from django.db import transaction
+from django.conf import settings
+from django.db import IntegrityError, transaction
 
 from apps.common.errors import ToolError
 from apps.common.timeutil import now_ms
+from apps.accounts.models import RateLimit
 from apps.nutrition import services as nutrition
 from apps.training import services as training
+from apps.training.models import WorkoutSet
 
 from .models import IdempotencyKey, McpAudit, PendingAction
 
 PENDING_IDEMPOTENCY = "__pending__"
 PENDING_TTL_MS = 5 * 60 * 1000
 IN_PROGRESS_TTL_MS = 60_000
+MAX_REQUEST_ID_LENGTH = 255
+MAX_CONFIRM_TOKEN_LENGTH = 64
 
 
 def _json_marshal(value: Any) -> str:
@@ -73,7 +79,13 @@ def _as_map(value: Any) -> dict:
 def require_request_id(value: Any) -> str:
     if not isinstance(value, str) or value.strip() == "":
         raise ToolError("INVALID_INPUT", "request_id is required for any write tool.")
-    return value.strip()
+    normalized = value.strip()
+    if len(normalized) > MAX_REQUEST_ID_LENGTH:
+        raise ToolError(
+            "INVALID_INPUT",
+            f"request_id must be at most {MAX_REQUEST_ID_LENGTH} characters.",
+        )
+    return normalized
 
 
 def with_idempotency(
@@ -164,6 +176,8 @@ def create_delete_workout_confirm(user_id: str, workout_id: str) -> dict:
 
 def consume_confirm_token(user_id: str, token: str, action: str) -> dict:
     uid = str(user_id)
+    if not isinstance(token, str) or token == "" or len(token) > MAX_CONFIRM_TOKEN_LENGTH:
+        raise ToolError("CONFIRM_INVALID", "The confirmation token is invalid.")
     row = PendingAction.objects.filter(id=token, user_id=uid).first()
     if row is None or row.action != action:
         raise ToolError("CONFIRM_INVALID", "The confirmation token is invalid.")
@@ -215,10 +229,10 @@ def record_mcp_audit(
     args_json = _json_marshal(_sanitize_audit_value(args if args is not None else {}))
     before_json = None
     if isinstance(before, Mapping) and len(before) > 0:
-        before_json = _json_marshal(before)
+        before_json = _json_marshal(_sanitize_audit_value(before))
     after_json = None
     if isinstance(after, Mapping) and len(after) > 0:
-        after_json = _json_marshal(after)
+        after_json = _json_marshal(_sanitize_audit_value(after))
     summary = None
     if result_summary is not None and str(result_summary).strip() != "":
         summary = str(result_summary)
@@ -263,36 +277,75 @@ def undo_last_change(user_id: str) -> dict:
         if len(target) == 0:
             raise ToolError("NOT_FOUND", "The last change has no snapshot to undo.")
         kind = _as_str(target.get("kind"))
+        applied = False
         if kind == "workout":
             if len(before) == 0:
                 target_workout = _as_map(_as_map(target.get("workout")).get("workout"))
-                training.hard_delete_workout(uid, _as_str(target_workout.get("id")))
+                workout_id = _as_str(target_workout.get("id"))
+                if workout_id == "":
+                    raise ToolError("NOT_FOUND", "The last change has no snapshot to undo.")
+                training.hard_delete_workout(uid, workout_id)
+                applied = True
             elif _as_str(before.get("kind")) == "workout":
                 training.restore_workout(uid, _as_map(before.get("workout")))
+                applied = True
         elif kind == "set":
             if len(before) == 0:
                 set_map = _as_map(target.get("set"))
-                training.hard_delete_set(_as_str(set_map.get("id")))
+                set_id = _as_str(set_map.get("id"))
+                if set_id == "" or training.set_snapshot(uid, set_id) is None:
+                    raise ToolError("NOT_FOUND", "Cannot undo: set not found.")
+                training.hard_delete_set(set_id, user_id=uid)
+                applied = True
             elif _as_str(before.get("kind")) == "set":
-                training.restore_set(before)
+                snapshot_set = _as_map(before.get("set"))
+                set_id = _as_str(snapshot_set.get("id"))
+                workout_id = _as_str(snapshot_set.get("workoutId"))
+                if set_id == "" or workout_id == "":
+                    raise ToolError("NOT_FOUND", "Cannot undo: invalid set snapshot.")
+                if training.workout_snapshot(uid, workout_id) is None:
+                    raise ToolError("NOT_FOUND", "Cannot undo: workout not found.")
+                if training.set_snapshot(uid, set_id) is None:
+                    if WorkoutSet.objects.filter(pk=set_id).exists():
+                        raise ToolError("NOT_FOUND", "Cannot undo: set not found.")
+                training.restore_set(before, user_id=uid)
+                applied = True
         elif kind == "exercise":
-            training.undo_custom_exercise(uid, _as_str(target.get("exerciseId")))
+            exercise_id = _as_str(target.get("exerciseId"))
+            if exercise_id != "":
+                training.undo_custom_exercise(uid, exercise_id)
+                applied = True
         elif kind == "profile":
             if len(before) > 0 and _as_str(before.get("kind")) == "profile":
                 training.restore_profile_snapshot(uid, _as_map(before.get("profile")))
+                applied = True
         elif kind == "food_item":
             item_id = _as_str(_as_map(target.get("foodItem")).get("id"))
+            if item_id == "":
+                raise ToolError("NOT_FOUND", "Cannot undo: food item not found.")
             if len(before) == 0:
                 nutrition.undo_create_food_item(uid, item_id)
+                applied = True
             elif _as_str(before.get("kind")) == "food_item":
+                if nutrition.food_item_snapshot(uid, item_id) is None:
+                    raise ToolError("NOT_FOUND", "Cannot undo: food item not found.")
                 nutrition.restore_food_item_snapshot(uid, before)
+                applied = True
         elif kind == "meal":
             meal = _as_map(target.get("meal"))
             meal_id = _as_str(meal.get("id"))
+            if meal_id == "":
+                raise ToolError("NOT_FOUND", "Cannot undo: meal not found.")
             if len(before) == 0:
                 nutrition.hard_delete_meal(uid, meal_id)
+                applied = True
             elif _as_str(before.get("kind")) == "meal":
+                if nutrition.meal_snapshot(uid, meal_id) is None:
+                    raise ToolError("NOT_FOUND", "Cannot undo: meal not found.")
                 nutrition.restore_meal_snapshot(uid, before)
+                applied = True
+        if not applied:
+            raise ToolError("NOT_FOUND", "The last change cannot be undone.")
         McpAudit.objects.filter(pk=row.pk).update(result_summary="undone")
         return {
             "ok": True,
@@ -300,6 +353,69 @@ def undo_last_change(user_id: str) -> dict:
             "undone_at": row.created_at,
             "kind": kind,
         }
+
+
+def _mcp_rate_limit_key(user_id: str) -> str:
+    return "mcp:user:" + hashlib.sha256(str(user_id).encode("utf-8")).hexdigest()
+
+
+def check_mcp_rate_limit(user_id: str, now: int | None = None) -> int:
+    """Return Retry-After seconds when the user exceeded the MCP quota, else 0."""
+    limit = getattr(settings, "MCP_RATE_LIMIT_PER_MINUTE", 300)
+    try:
+        limit = int(limit)
+    except (TypeError, ValueError):
+        limit = 300
+    if limit <= 0:
+        return 0
+    try:
+        window_seconds = int(getattr(settings, "MCP_RATE_LIMIT_WINDOW_SECONDS", 60))
+    except (TypeError, ValueError):
+        window_seconds = 60
+    window_ms = max(1, window_seconds) * 1000
+    timestamp = int(now if now is not None else now_ms())
+    key = _mcp_rate_limit_key(str(user_id))
+    with transaction.atomic():
+        row = RateLimit.objects.select_for_update().filter(key=key).first()
+        if row is None:
+            try:
+                with transaction.atomic():
+                    RateLimit.objects.create(
+                        key=key,
+                        attempts15=0,
+                        window15_start=timestamp,
+                        attempts60=1,
+                        window60_start=timestamp,
+                        attempts1440=0,
+                        window1440_start=timestamp,
+                        blocked_until=0,
+                        updated_at=timestamp,
+                    )
+                return 0
+            except IntegrityError:
+                row = RateLimit.objects.select_for_update().filter(key=key).first()
+                if row is None:
+                    return 0
+        if int(row.blocked_until or 0) > timestamp:
+            return max(1, (int(row.blocked_until) - timestamp + 999) // 1000)
+        if int(row.window60_start or 0) <= timestamp - window_ms:
+            attempts = 1
+            window_start = timestamp
+        else:
+            attempts = int(row.attempts60 or 0) + 1
+            window_start = int(row.window60_start or timestamp)
+        blocked_until = 0
+        retry_after = 0
+        if attempts > limit:
+            blocked_until = timestamp + window_ms
+            retry_after = max(1, (blocked_until - timestamp + 999) // 1000)
+        RateLimit.objects.filter(pk=key).update(
+            attempts60=attempts,
+            window60_start=window_start,
+            blocked_until=blocked_until,
+            updated_at=timestamp,
+        )
+        return retry_after
 
 
 def cleanup_user_mcp_data(user_id: str) -> dict:
@@ -319,6 +435,7 @@ def cleanup_user_mcp_data(user_id: str) -> dict:
 __all__ = [
     "PENDING_IDEMPOTENCY",
     "PENDING_TTL_MS",
+    "check_mcp_rate_limit",
     "cleanup_user_mcp_data",
     "consume_confirm_token",
     "create_confirm",

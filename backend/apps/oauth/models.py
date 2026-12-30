@@ -184,6 +184,16 @@ class OAuthAccessToken(models.Model):
         ]
 
 
+class OAuthConsentNonce(models.Model):
+    id = models.CharField(max_length=128, primary_key=True, default=uuid_str, editable=False)
+    nonce = models.CharField(max_length=255, unique=True)
+    created_at = models.DateTimeField(default=timezone.now)
+    expires_at = models.DateTimeField(db_index=True)
+
+    class Meta:
+        db_table = "oauth_consent_nonce"
+
+
 class OAuthConsent(models.Model):
     id = models.CharField(max_length=128, primary_key=True, default=uuid_str, editable=False)
     client_id = models.CharField(max_length=2048, db_index=True)
@@ -252,5 +262,6 @@ Resource = OAuthResource
 RefreshToken = OAuthRefreshToken
 AccessToken = OAuthAccessToken
 Consent = OAuthConsent
+ConsentNonce = OAuthConsentNonce
 AuthorizationCode = OAuthAuthorizationCode
 JWK = OAuthJWK

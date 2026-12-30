@@ -17,12 +17,13 @@ from apps.accounts.hashers import (
     verify_raw_go_password,
     wrap_imported_hash,
 )
-from apps.accounts.models import AdminAudit, Approval, Session, User
+from apps.accounts.models import AdminAudit, Approval, RateLimit, Session, User
 from apps.accounts.ratelimit import (
     check as rl_check,
     email_key,
     ip_key,
     lock_duration,
+    purge_expired,
     record_hit,
     reset as rl_reset,
     user_key,
@@ -36,6 +37,7 @@ from apps.accounts.security import (
     oauth_query_from_sign_in_query,
     safe_next,
     same_origin,
+    sha256_hex,
 )
 
 
@@ -121,6 +123,34 @@ class TestHashing:
         assert valid and needs
         wrapped = "argon2id_go$" + stored
         assert GoArgon2idHasher().must_update(wrapped)
+
+    def test_corrupt_and_oversized_hashes_fail_closed(self, monkeypatch):
+        import base64
+
+        from apps.accounts import hashers
+
+        salt = base64.b64encode(b"0123456789abcdef").decode().rstrip("=")
+        digest = base64.b64encode(b"x" * 32).decode().rstrip("=")
+        oversized = f"$argon2id$v=19$m=999999999,t=2,p=1${salt}${digest}"
+        assert verify_password_hash("password12345", oversized) == (False, False)
+        corrupt_values = [
+            "$argon2id$v=19$m=oops,t=2,p=1$" + salt + "$" + digest,
+            "$argon2id$v=19$broken",
+            "argon2id_go$",
+            "$argon2id$v=19$m=19456,t=2,p=1$!!!$!!!",
+            "pbkdf2_sha256$999999999$salt$hash",
+            "pbkdf2_sha256$abc$salt$hash",
+            "!unusable-password-marker",
+        ]
+        for value in corrupt_values:
+            assert verify_password_hash("password12345", value) == (False, False)
+        assert verify_password_hash("password12345", None) == (False, False)
+
+        burned = []
+        monkeypatch.setattr(hashers, "_burn_password_check", lambda value: burned.append(value))
+        assert hashers.verify_password_hash("secret", None) == (False, False)
+        assert hashers.verify_password_hash("secret", "!unusable") == (False, False)
+        assert burned == ["secret", "secret"]
 
     def test_rehash_on_sign_in(self):
         user = services.create_user("rehash@example.com", "password12345", "Rehash")
@@ -272,6 +302,57 @@ class TestRegistrationAndSignIn:
         assert resp.status_code == 200
         assert "Registration submitted" in resp.content.decode()
         assert not User.objects.filter(email="bot@example.com").exists()
+
+    def test_duplicate_registration_race_returns_user_already_exists(self, monkeypatch):
+        existing = services.create_user("race@example.com", "password12345", "Race")
+        monkeypatch.setattr(services, "get_user_by_email", lambda email: None)
+        with pytest.raises(services.UserAlreadyExists):
+            services.create_user("race@example.com", "other-password-1", "Race 2")
+        assert User.objects.filter(email="race@example.com").count() == 1
+        existing.refresh_from_db()
+        assert existing.check_password("password12345")
+        assert not existing.check_password("other-password-1")
+
+    def test_sign_in_rotates_previous_cookie_session(self):
+        services.create_user("rotate@example.com", "password12345", "Rotate")
+        client = Client()
+        payload = json.dumps({"email": "rotate@example.com", "password": "password12345"})
+        first = client.post("/api/auth/sign-in/email", payload, content_type="application/json")
+        first_token = cookie_from(first)
+        assert first_token
+        second = client.post(
+            "/api/auth/sign-in/email",
+            payload,
+            content_type="application/json",
+            HTTP_COOKIE=f"session_token={first_token}",
+        )
+        second_token = cookie_from(second)
+        assert second_token and second_token != first_token
+        assert not Session.objects.filter(token_hash=sha256_hex(first_token)).exists()
+        check = client.get("/api/auth/get-session", HTTP_COOKIE=f"session_token={first_token}")
+        assert check.content.strip() == b"null"
+
+    def test_post_sign_in_sanitizes_oauth_query(self):
+        services.create_user("oauthq@example.com", "password12345", "OAuthQ")
+        client = Client()
+        _resp, csrf, csrf_cookie = make_csrf(client, "/sign-in")
+        resp = client.post(
+            "/sign-in",
+            {
+                "csrf": csrf,
+                "oauth_query": "client_id=gymlog-spa&state=ok&redirect_uri=%0d%0aevil&evil=1",
+                "next": "",
+                "email": "oauthq@example.com",
+                "password": "password12345",
+                "lang": "en",
+            },
+            HTTP_ORIGIN="http://localhost:8000",
+            HTTP_COOKIE=f"gymlog_csrf={csrf_cookie}",
+        )
+        assert resp.status_code == 302
+        location = resp["Location"]
+        assert location == "http://localhost:8000/api/auth/oauth2/authorize?client_id=gymlog-spa&state=ok"
+        assert "evil" not in location
 
     def test_register_validation_errors_and_csrf(self):
         client = Client()
@@ -626,6 +707,7 @@ class TestJsonAuthEndpoints:
             HTTP_COOKIE=f"session_token={cookie}",
         )
         assert resp.status_code == 200 and resp.json() == {"ok": True}
+        assert AdminAudit.objects.filter(action="account.password_change").exists()
         new_cookie = cookie_from(resp)
         assert new_cookie and new_cookie != cookie
         old_check = client.get("/api/auth/get-session", HTTP_COOKIE=f"session_token={cookie}")
@@ -687,6 +769,94 @@ class TestJsonAuthEndpoints:
         for _ in range(5):
             resp = client.post("/api/auth/sign-in/email", body, content_type="application/json", HTTP_CF_CONNECTING_IP=ip)
             assert resp.status_code == 401
+
+    def test_api_origin_checks_reject_foreign_and_null(self):
+        services.create_user("origin@example.com", "password12345", "Origin")
+        client = Client()
+        body = json.dumps({"email": "origin@example.com", "password": "password12345"})
+        for origin in ("https://evil.example", "null"):
+            resp = client.post(
+                "/api/auth/sign-in/email",
+                body,
+                content_type="application/json",
+                HTTP_ORIGIN=origin,
+            )
+            assert resp.status_code == 403
+            assert resp.json()["error"]["code"] == "FORBIDDEN"
+        resp = client.post("/api/auth/sign-in/email", body, content_type="application/json")
+        assert resp.status_code == 200
+        token = cookie_from(resp)
+        resp = client.post(
+            "/api/auth/sign-out",
+            HTTP_ORIGIN="https://evil.example",
+            HTTP_COOKIE=f"session_token={token}",
+        )
+        assert resp.status_code == 403
+        assert Session.objects.filter(token_hash=sha256_hex(token)).exists()
+        resp = client.post(
+            "/api/auth/change-password",
+            json.dumps({"currentPassword": "password12345", "newPassword": "new-password-1"}),
+            content_type="application/json",
+            HTTP_ORIGIN="https://evil.example",
+            HTTP_COOKIE=f"session_token={token}",
+        )
+        assert resp.status_code == 403
+        resp = client.post("/api/auth/sign-out", HTTP_COOKIE=f"session_token={token}")
+        assert resp.status_code == 200 and resp.json() == {"ok": True}
+
+    def test_change_password_api_rate_limit_and_audit(self):
+        services.create_user("api-rl@example.com", "password12345", "API RL")
+        client = Client()
+        resp = client.post(
+            "/api/auth/sign-in/email",
+            json.dumps({"email": "api-rl@example.com", "password": "password12345"}),
+            content_type="application/json",
+        )
+        token = cookie_from(resp)
+        wrong = json.dumps({"currentPassword": "wrong-password", "newPassword": "new-password-1"})
+        for _ in range(4):
+            resp = client.post(
+                "/api/auth/change-password",
+                wrong,
+                content_type="application/json",
+                HTTP_COOKIE=f"session_token={token}",
+            )
+            assert resp.status_code == 400
+        resp = client.post(
+            "/api/auth/change-password",
+            wrong,
+            content_type="application/json",
+            HTTP_COOKIE=f"session_token={token}",
+        )
+        assert resp.status_code == 429
+        assert resp.json()["error"]["code"] == "RATE_LIMITED"
+        assert int(resp["Retry-After"]) >= 1
+        resp = client.post(
+            "/api/auth/change-password",
+            json.dumps({"currentPassword": "password12345", "newPassword": "new-password-1"}),
+            content_type="application/json",
+            HTTP_COOKIE=f"session_token={token}",
+        )
+        assert resp.status_code == 429
+
+    def test_banned_user_stale_session_is_rejected(self):
+        user = services.create_user("stale@example.com", "password12345", "Stale")
+        token = services.create_session(user)
+        user.banned = True
+        user.ban_reason = "banned directly"
+        user.save(update_fields=["banned", "ban_reason"])
+        client = Client()
+        resp = client.get("/account", HTTP_COOKIE=f"session_token={token}")
+        assert resp.status_code == 302 and "/sign-in" in resp["Location"]
+        resp = client.get("/api/auth/get-session", HTTP_COOKIE=f"session_token={token}")
+        assert resp.content.strip() == b"null"
+        resp = client.post(
+            "/api/auth/change-password",
+            json.dumps({"currentPassword": "password12345", "newPassword": "new-password-1"}),
+            content_type="application/json",
+            HTTP_COOKIE=f"session_token={token}",
+        )
+        assert resp.status_code == 401
 
     def test_sign_in_accepts_form_encoded_body(self):
         services.create_user("form@example.com", "password12345", "Form")
@@ -784,3 +954,94 @@ class TestServicesAndRateLimit:
         assert email_key("login", hash_identifier(secret, "A@B.com")) == email_key("login", hash_identifier(secret, " a@b.com "))
         assert user_key("password", "x").startswith("password:user:")
         assert constant_time_equal("abc", "abc") and not constant_time_equal("abc", "abd")
+
+    def test_non_admin_actor_cannot_mutate_users(self):
+        admin = services.create_user("admin3@example.com", "password12345", "Admin", "admin", True, None)
+        actor = services.create_user("actor@example.com", "password12345", "Actor")
+        target = services.create_user("target3@example.com", "password12345", "Target")
+        calls = [
+            lambda: services.set_role(actor, target.id, "admin"),
+            lambda: services.ban_user(actor, target.id, "nope"),
+            lambda: services.admin_update_user(actor, target.id, banned=True),
+            lambda: services.admin_update_user(actor, admin.id, role="user"),
+        ]
+        for call in calls:
+            with pytest.raises(Exception) as exc:
+                call()
+            assert getattr(exc.value, "status", None) == 403
+        target.refresh_from_db()
+        admin.refresh_from_db()
+        assert target.role == "user" and target.banned is False
+        assert admin.role == "admin"
+
+    def test_active_admin_count_excludes_pending_banned_and_checks_approval(self):
+        admin1 = services.create_user("act1@example.com", "password12345", "A1", "admin", True, None)
+        admin2 = services.create_user("act2@example.com", "password12345", "A2", "admin", True, None)
+        assert services.count_active_admins() == 2
+        Approval.objects.filter(user=admin2).update(status=Approval.Status.PENDING)
+        assert services.count_active_admins() == 1
+        Approval.objects.filter(user=admin2).update(status=Approval.Status.APPROVED)
+        admin2.banned = True
+        admin2.save(update_fields=["banned"])
+        assert services.count_active_admins() == 1
+        admin2.banned = False
+        admin2.role = "admin,user"
+        admin2.save(update_fields=["role", "banned"])
+        assert services.count_active_admins() == 2
+        assert services.is_admin_role(admin1.role) and services.is_admin_role(admin2.role)
+
+    def test_record_hit_recovers_from_concurrent_insert_race(self, monkeypatch):
+        from django.db import IntegrityError
+
+        from apps.accounts import ratelimit
+
+        key = ip_key("race", "9.9.9.9")
+        now = 1_700_000_000_000
+
+        def raising_create(**kwargs):
+            raise IntegrityError("duplicate key")
+
+        monkeypatch.setattr(ratelimit.RateLimit.objects, "create", raising_create)
+        # Must not leak TransactionManagementError from the broken inner atomic.
+        ratelimit.record_hit([key], now)
+        ratelimit.record_hit([key], now + 1)
+
+    def test_rate_limit_purge_expired(self):
+        now = 1_700_000_000_000
+        old_key = ip_key("purge", "1.1.1.1")
+        active_key = ip_key("purge", "2.2.2.2")
+        record_hit([old_key], now - 3 * 24 * 60 * 60 * 1000)
+        record_hit([active_key], now)
+        RateLimit.objects.filter(pk=active_key).update(blocked_until=now + 60_000)
+        assert purge_expired(now) == 1
+        assert not RateLimit.objects.filter(pk=old_key).exists()
+        assert RateLimit.objects.filter(pk=active_key).exists()
+
+    def test_cleanup_hook_failure_rolls_back_account_deletion(self):
+        from apps.accounts import cleanup
+
+        user = services.create_user("rollback@example.com", "password12345", "Rollback")
+        token = services.create_session(user)
+
+        def failing_hook(uid):
+            raise RuntimeError("cleanup failed")
+
+        cleanup.register_cleanup_hook(failing_hook)
+        with pytest.raises(RuntimeError):
+            services.delete_user_data(user.id, actor_user_id=user.id)
+        assert User.objects.filter(pk=user.id).exists()
+        assert Session.objects.filter(token_hash=sha256_hex(token)).exists()
+        assert not AdminAudit.objects.filter(action="account.delete", target_id=user.id).exists()
+
+    def test_delete_user_data_uses_oauth_revoke_service(self, monkeypatch):
+        from apps.oauth import services as oauth_services
+
+        user = services.create_user("oauthdel@example.com", "password12345", "OAuthDel")
+        revoked = []
+        monkeypatch.setattr(
+            oauth_services,
+            "revoke_user_grants",
+            lambda uid: revoked.append(str(uid)) or {},
+        )
+        services.delete_user_data(user.id, actor_user_id=user.id)
+        assert revoked == [user.id]

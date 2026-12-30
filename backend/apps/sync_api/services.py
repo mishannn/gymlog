@@ -31,7 +31,6 @@ from apps.nutrition import services as nutrition_services
 from apps.oauth import services as oauth_services
 from apps.training import services as training_services
 from apps.training.utils import user_id_of
-from apps.training.utils import as_map as _as_map
 
 SCOPE_READ = "gymlog:read"
 SCOPE_WRITE = "gymlog:write"
@@ -88,96 +87,13 @@ def authenticate_bearer(request, required_scopes: list[str]):
     return verify_access_token(token, api_audience(), required_scopes)
 
 
-def _validate_id_list(data: Mapping, key: str) -> None:
-    if key not in data or data.get(key) is None:
-        return
-    value = data.get(key)
-    if not isinstance(value, (list, tuple)) or len(value) > MAX_DELETED_IDS:
-        raise ToolError("INVALID_INPUT", key + " must be an array of ids.")
-    for item in value:
-        if (
-            not isinstance(item, str)
-            or len(item) < 1
-            or len(item) > MAX_ID_LENGTH
-        ):
-            raise ToolError("INVALID_INPUT", key + " must be an array of ids.")
-
-
 def validate_sync_shape(payload: Mapping) -> None:
     """Validate the complete sync payload shape like Go ``ValidateShape``.
 
-    This runs in the HTTP/sync adapter before opening the transaction. The
-    optional nutrition collections may be absent or null for legacy clients;
-    when present they must match the API shape.
+    Delegates to the training sync validator, which already covers the full
+    combined payload (training, nutrition and all tombstone id lists).
     """
-    data = _as_map(payload)
-
-    workouts = data.get("workouts")
-    if not isinstance(workouts, (list, tuple)) or len(workouts) > MAX_WORKOUTS:
-        raise ToolError(
-            "INVALID_INPUT",
-            "workouts must be an array of at most 5000 items.",
-        )
-    for bundle_raw in workouts:
-        if not isinstance(bundle_raw, Mapping):
-            raise ToolError("INVALID_INPUT", "Invalid workout bundle.")
-        exercises = bundle_raw.get("exercises")
-        if not isinstance(exercises, (list, tuple)) or len(exercises) > MAX_EXERCISES:
-            raise ToolError(
-                "INVALID_INPUT",
-                "exercises must be an array of at most 200 items.",
-            )
-        for item_raw in exercises:
-            if not isinstance(item_raw, Mapping):
-                raise ToolError(
-                    "INVALID_INPUT",
-                    "sets must be an array of at most 500 items.",
-                )
-            sets = item_raw.get("sets")
-            if not isinstance(sets, (list, tuple)) or len(sets) > MAX_SETS:
-                raise ToolError(
-                    "INVALID_INPUT",
-                    "sets must be an array of at most 500 items.",
-                )
-
-    for key in DELETED_ID_KEYS:
-        _validate_id_list(data, key)
-
-    if "customExercises" in data and data.get("customExercises") is not None:
-        value = data.get("customExercises")
-        if (
-            not isinstance(value, (list, tuple))
-            or len(value) > MAX_CUSTOM_EXERCISES
-        ):
-            raise ToolError(
-                "INVALID_INPUT",
-                "customExercises must be an array of at most 5000 items.",
-            )
-
-    if "foodItems" in data and data.get("foodItems") is not None:
-        value = data.get("foodItems")
-        if not isinstance(value, (list, tuple)) or len(value) > MAX_FOOD_ITEMS:
-            raise ToolError(
-                "INVALID_INPUT",
-                "foodItems must be an array of at most 5000 items.",
-            )
-
-    if "meals" in data and data.get("meals") is not None:
-        meals = data.get("meals")
-        if not isinstance(meals, (list, tuple)) or len(meals) > MAX_MEALS:
-            raise ToolError(
-                "INVALID_INPUT",
-                "meals must be an array of at most 5000 items.",
-            )
-        for raw in meals:
-            if not isinstance(raw, Mapping):
-                raise ToolError("INVALID_INPUT", "Invalid meal bundle.")
-            items = raw.get("items")
-            if not isinstance(items, (list, tuple)) or len(items) > MAX_MEAL_ITEMS:
-                raise ToolError(
-                    "INVALID_INPUT",
-                    "meal items must be an array of at most 100 items.",
-                )
+    training_services.validate_sync_shape(payload)
 
 
 def validate_sync_payload(payload: Any) -> dict:

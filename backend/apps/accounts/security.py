@@ -6,9 +6,11 @@ import base64
 import datetime as _dt
 import hashlib
 import hmac
+import ipaddress
 import os
 import unicodedata
-from urllib.parse import quote_plus, unquote_plus, urlsplit
+from functools import lru_cache
+from urllib.parse import quote_plus, unquote, unquote_plus, urlsplit
 
 from django.conf import settings
 
@@ -17,6 +19,31 @@ CSRF_MAX_AGE = 60 * 10
 SESSION_COOKIE = "session_token"
 LOCALE_COOKIE = "gymlog_locale"
 LOCALE_MAX_AGE = 60 * 60 * 24 * 365
+
+# Forwarded client-IP headers are only honoured when the TCP peer is a trusted
+# proxy (loopback/private networks by default; override with the
+# TRUSTED_PROXY_IPS setting or env variable, comma separated IPs/CIDRs).
+_DEFAULT_TRUSTED_PROXY_IPS = (
+    "127.0.0.0/8",
+    "::1/128",
+    "10.0.0.0/8",
+    "172.16.0.0/12",
+    "192.168.0.0/16",
+    "169.254.0.0/16",
+)
+
+_OAUTH_QUERY_ALLOWED = {
+    "client_id",
+    "redirect_uri",
+    "response_type",
+    "scope",
+    "state",
+    "code_challenge",
+    "code_challenge_method",
+    "resource",
+    "prompt",
+    "lang",
+}
 
 
 def new_token(byte_length: int = 32) -> str:
@@ -59,39 +86,120 @@ def safe_next(value: str | None, fallback: str = "/") -> str:
         return fallback
     if not trimmed.startswith("/") or trimmed.startswith("//"):
         return fallback
-    if "\\" in trimmed:
-        return fallback
     for ch in trimmed:
         code = ord(ch)
         if code <= 0x1F or code == 0x7F or ch == "\ufffd":
             return fallback
-    if "\n" in trimmed or "\r" in trimmed:
-        return fallback
     try:
         parsed = urlsplit(trimmed)
     except ValueError:
         return fallback
     if parsed.scheme or parsed.netloc:
         return fallback
+    # Reject encoded backslashes / protocol-relative tricks (e.g. /%5cevil.com).
+    decoded = trimmed
+    for _ in range(2):
+        next_decoded = unquote(decoded)
+        if next_decoded == decoded:
+            break
+        decoded = next_decoded
+    if "\\" in decoded or decoded.startswith("//"):
+        return fallback
+    if any(ord(ch) <= 0x1F or ord(ch) == 0x7F for ch in decoded):
+        return fallback
     return trimmed
 
 
-def client_ip(request) -> str:
-    headers = getattr(request, "headers", None)
-    if headers is not None:
-        value = (headers.get("CF-Connecting-IP") or "").strip()
-        xff = headers.get("X-Forwarded-For") or ""
-        real_ip = headers.get("X-Real-IP") or ""
+@lru_cache(maxsize=8)
+def _parse_proxy_networks(parts: tuple[str, ...]):
+    networks = []
+    for part in parts:
+        try:
+            networks.append(ipaddress.ip_network(part, strict=False))
+        except ValueError:
+            continue
+    return tuple(networks)
+
+
+def _trusted_proxy_networks():
+    raw = getattr(settings, "TRUSTED_PROXY_IPS", None)
+    if raw is None:
+        raw = os.environ.get("TRUSTED_PROXY_IPS", "")
+    if isinstance(raw, str):
+        parts = tuple(p.strip() for p in raw.split(",") if p.strip())
     else:
-        meta = getattr(request, "META", {}) or {}
-        value = (meta.get("HTTP_CF_CONNECTING_IP") or "").strip()
-        xff = meta.get("HTTP_X_FORWARDED_FOR") or ""
-        real_ip = meta.get("HTTP_X_REAL_IP") or ""
-    if not value and xff:
-        value = xff.split(",", 1)[0].strip()
-    if not value:
-        value = real_ip.strip()
-    if not value:
+        try:
+            parts = tuple(str(p).strip() for p in raw if str(p).strip())
+        except TypeError:
+            parts = ()
+    if not parts:
+        parts = _DEFAULT_TRUSTED_PROXY_IPS
+    return _parse_proxy_networks(parts)
+
+
+def _parse_ip(value: str):
+    try:
+        return ipaddress.ip_address(str(value).strip())
+    except ValueError:
+        return None
+
+
+def _is_trusted_proxy(value: str) -> bool:
+    address = _parse_ip(value)
+    if address is None:
+        return False
+    mapped = getattr(address, "ipv4_mapped", None)
+    if mapped is not None:
+        address = mapped
+    return any(address in network for network in _trusted_proxy_networks())
+
+
+def _header_safe(value: str) -> bool:
+    if not value or len(value) > 1000:
+        return False
+    return not any(ord(ch) < 0x20 or ord(ch) == 0x7F or ch.isspace() for ch in value)
+
+
+def client_ip(request) -> str:
+    meta = getattr(request, "META", {}) or {}
+    headers = getattr(request, "headers", None)
+
+    def header(name: str, meta_name: str) -> str:
+        if headers is not None:
+            value = headers.get(name)
+            if value is not None:
+                return str(value).strip()
+        return str(meta.get(meta_name, "") or "").strip()
+
+    remote = str(meta.get("REMOTE_ADDR", "") or "").strip()
+    value = ""
+    if _is_trusted_proxy(remote):
+        cf_ip = header("CF-Connecting-IP", "HTTP_CF_CONNECTING_IP")
+        xff = header("X-Forwarded-For", "HTTP_X_FORWARDED_FOR")
+        real_ip = header("X-Real-IP", "HTTP_X_REAL_IP")
+        # Prefer the proxy-maintained X-Forwarded-For chain / X-Real-IP over
+        # CF-Connecting-IP, which a client may inject through a generic proxy.
+        if xff:
+            candidates = [part.strip() for part in xff.split(",") if part.strip()]
+            # Walk from the proxy side: the rightmost untrusted hop is the
+            # client address the trusted proxy actually saw.
+            for candidate in reversed(candidates):
+                if _is_trusted_proxy(candidate):
+                    continue
+                if _header_safe(candidate):
+                    value = candidate
+                    break
+            if not value and candidates and _header_safe(candidates[0]):
+                value = candidates[0]
+        if not value and real_ip and _header_safe(real_ip):
+            value = real_ip
+        if not value and cf_ip and "," not in cf_ip and _header_safe(cf_ip):
+            value = cf_ip
+        if not value:
+            value = remote
+    else:
+        value = remote
+    if not value or not _header_safe(value):
         value = "unknown"
     if len(value) > 100:
         value = value[:100]
@@ -99,14 +207,20 @@ def client_ip(request) -> str:
 
 
 def same_origin(request, base_url: str | None = None) -> bool:
-    fetch_site = (request.headers.get("Sec-Fetch-Site") or "").strip()
+    fetch_site = (request.headers.get("Sec-Fetch-Site") or "").strip().lower()
     if fetch_site and fetch_site not in ("same-origin", "none"):
         return False
     origin = (request.headers.get("Origin") or "").strip()
-    if not origin or origin == "null":
+    if not origin:
         return True
+    if origin == "null":
+        return False
     base = (base_url if base_url is not None else _base_url()).rstrip("/")
-    return origin.rstrip("/") == base
+    allowed = {base.lower()}
+    app_origin = str(getattr(settings, "APP_ORIGIN", "") or "").rstrip("/")
+    if app_origin:
+        allowed.add(app_origin.lower())
+    return origin.rstrip("/").lower() in allowed
 
 
 def current_path(request) -> str:
@@ -150,30 +264,36 @@ def encode_pairs(pairs: list[tuple[str, str]]) -> str:
     return "&".join(parts)
 
 
-def oauth_query_from_sign_in_query(raw_query: str) -> str:
-    allowed = {
-        "client_id",
-        "redirect_uri",
-        "response_type",
-        "scope",
-        "state",
-        "code_challenge",
-        "code_challenge_method",
-        "resource",
-        "prompt",
-        "lang",
-    }
-    pairs = parse_query_pairs(raw_query)
-    has_client = any(key == "client_id" for key, _value in pairs)
+def sanitize_oauth_query(raw_query: str | None) -> str:
+    """Keep only whitelisted OAuth authorization parameters with a client_id."""
+    if not raw_query:
+        return ""
+    pairs = parse_query_pairs(str(raw_query))
+    filtered: list[tuple[str, str]] = []
+    has_client = False
+    for key, value in pairs:
+        if key not in _OAUTH_QUERY_ALLOWED:
+            continue
+        text = key + value
+        if any(ord(ch) < 0x20 or ord(ch) == 0x7F or ch == "\ufffd" for ch in text):
+            continue
+        if key == "client_id" and value.strip():
+            has_client = True
+        filtered.append((key, value))
     if not has_client:
         return ""
-    filtered = [(key, value) for key, value in pairs if key in allowed]
     return encode_pairs(filtered)
+
+
+def oauth_query_from_sign_in_query(raw_query: str) -> str:
+    return sanitize_oauth_query(raw_query)
 
 
 def links_for(locale: str, oauth_query: str, next_path: str) -> tuple[str, str]:
     register = [("lang", locale)]
     sign_in = [("lang", locale)]
+    oauth_query = sanitize_oauth_query(oauth_query)
+    next_path = safe_next(next_path, "") if next_path else ""
     if oauth_query:
         register.append(("oauth_query", oauth_query))
         sign_in.append(("oauth_query", oauth_query))
@@ -184,8 +304,7 @@ def links_for(locale: str, oauth_query: str, next_path: str) -> tuple[str, str]:
 
 
 def locale_href(path: str, locale: str) -> str:
-    if not path:
-        path = "/"
+    path = safe_next(path, "/") if path else "/"
     path_part, _sep, query = path.partition("?")
     if not path_part:
         path_part = "/"

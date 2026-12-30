@@ -386,7 +386,11 @@ def search_exercises(user_id, input: dict | None = None) -> dict:
     ids = [row.id for row in rows]
     aliases_by_exercise = _visible_aliases_for_ids(ids, uid)
     usage_rows = (
-        WorkoutSet.objects.filter(workout__user_id=uid, deleted_at__isnull=True)
+        WorkoutSet.objects.filter(
+            workout__user_id=uid,
+            workout__deleted_at__isnull=True,
+            deleted_at__isnull=True,
+        )
         .values("exercise_id")
         .annotate(cnt=Count("id"))
     )

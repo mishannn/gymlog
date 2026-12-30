@@ -12,10 +12,7 @@ from django.core.exceptions import ValidationError
 from django.http import HttpResponseRedirect
 from django.template.response import TemplateResponse
 from django.urls import path, reverse
-from django.utils.html import format_html, format_html_join
-
 from apps.common.errors import HTTPError
-from apps.common.timeutil import now_ms
 
 from . import admin_services, audit, services
 from .admin_services import find_workout_model
@@ -294,6 +291,8 @@ class UserAdmin(admin.ModelAdmin):
                 services.ban_user(request.user, obj.pk, form.cleaned_data.get("ban_reason"), ip)
             else:
                 services.unban_user(request.user, obj.pk, ip)
+        elif obj.banned and original.banned and obj.ban_reason != original.ban_reason:
+            services.ban_user(request.user, obj.pk, form.cleaned_data.get("ban_reason"), ip)
         refreshed = User.objects.filter(pk=obj.pk).first()
         if refreshed is not None:
             obj.role = refreshed.role
@@ -305,29 +304,6 @@ class UserAdmin(admin.ModelAdmin):
         actions = super().get_actions(request)
         actions.pop("delete_selected", None)
         return actions
-
-    def _action_actor(self, request, queryset, method_name, *, skip_self=False):
-        actor = request.user
-        ip = client_ip(request)
-        for user in queryset:
-            if skip_self and user.id == actor.id:
-                self.message_user(
-                    request, "This is your account.", level=messages.WARNING
-                )
-                continue
-            try:
-                getattr(services, method_name)(
-                    actor,
-                    user.id,
-                    **({"ip_address": ip} if method_name not in ("set_role",) else {"ip_address": ip}),
-                ) if method_name != "set_role" else services.set_role(actor, user.id, "user", ip)
-                self.message_user(request, f"{user.email}: done.", level=messages.SUCCESS)
-            except (HTTPError, services.UserNotFound) as exc:
-                self.message_user(
-                    request,
-                    f"{user.email}: {getattr(exc, 'message', str(exc))}",
-                    level=messages.ERROR,
-                )
 
     @admin.action(description="Approve selected registrations")
     def approve_selected(self, request, queryset):
@@ -345,8 +321,16 @@ class UserAdmin(admin.ModelAdmin):
                     ip_address=ip,
                 )
                 self.message_user(request, f"{user.email}: approved.", level=messages.SUCCESS)
-            except Exception as exc:
-                self.message_user(request, f"{user.email}: {exc}", level=messages.ERROR)
+            except (HTTPError, services.UserNotFound) as exc:
+                self.message_user(
+                    request,
+                    f"{user.email}: {getattr(exc, 'message', str(exc))}",
+                    level=messages.ERROR,
+                )
+            except Exception:
+                self.message_user(
+                    request, f"{user.email}: the action could not be completed.", level=messages.ERROR
+                )
 
     @admin.action(description="Reject selected registrations")
     def reject_selected(self, request, queryset):
@@ -367,8 +351,16 @@ class UserAdmin(admin.ModelAdmin):
                     ip_address=ip,
                 )
                 self.message_user(request, f"{user.email}: rejected.", level=messages.SUCCESS)
-            except Exception as exc:
-                self.message_user(request, f"{user.email}: {exc}", level=messages.ERROR)
+            except (HTTPError, services.UserNotFound) as exc:
+                self.message_user(
+                    request,
+                    f"{user.email}: {getattr(exc, 'message', str(exc))}",
+                    level=messages.ERROR,
+                )
+            except Exception:
+                self.message_user(
+                    request, f"{user.email}: the action could not be completed.", level=messages.ERROR
+                )
 
     @admin.action(description="Ban selected users")
     def ban_selected(self, request, queryset):
@@ -578,8 +570,10 @@ class UserAdmin(admin.ModelAdmin):
                     action="user.delete",
                     ip_address=client_ip(request),
                 )
-            except Exception as exc:
-                self.message_user(request, f"The action could not be completed: {exc}", level=messages.ERROR)
+            except Exception:
+                self.message_user(
+                    request, "The action could not be completed.", level=messages.ERROR
+                )
                 return HttpResponseRedirect(
                     reverse("admin:accounts_user_permanent_delete", args=[target.pk])
                 )
@@ -683,8 +677,14 @@ class ApprovalAdmin(admin.ModelAdmin):
                     ip_address=ip,
                 )
                 self.message_user(request, f"{approval.user_id}: approved.", level=messages.SUCCESS)
-            except Exception as exc:
-                self.message_user(request, str(exc), level=messages.ERROR)
+            except (HTTPError, services.UserNotFound) as exc:
+                self.message_user(
+                    request, getattr(exc, "message", str(exc)), level=messages.ERROR
+                )
+            except Exception:
+                self.message_user(
+                    request, "The action could not be completed.", level=messages.ERROR
+                )
 
     @admin.action(description="Reject selected registrations")
     def reject_approvals(self, request, queryset):
@@ -704,8 +704,14 @@ class ApprovalAdmin(admin.ModelAdmin):
                     ip_address=ip,
                 )
                 self.message_user(request, f"{approval.user_id}: rejected.", level=messages.SUCCESS)
-            except Exception as exc:
-                self.message_user(request, str(exc), level=messages.ERROR)
+            except (HTTPError, services.UserNotFound) as exc:
+                self.message_user(
+                    request, getattr(exc, "message", str(exc)), level=messages.ERROR
+                )
+            except Exception:
+                self.message_user(
+                    request, "The action could not be completed.", level=messages.ERROR
+                )
 
 
 @admin.register(AdminAudit)
@@ -900,8 +906,14 @@ def _register_workout_admin():
                     request.user, workout.pk, False, client_ip(request)
                 )
                 self.message_user(request, f"{workout.pk}: soft-deleted.", level=messages.SUCCESS)
-            except Exception as exc:
-                self.message_user(request, f"{workout.pk}: {exc}", level=messages.ERROR)
+            except HTTPError as exc:
+                self.message_user(
+                    request, f"{workout.pk}: {exc.message}", level=messages.ERROR
+                )
+            except Exception:
+                self.message_user(
+                    request, f"{workout.pk}: the action could not be completed.", level=messages.ERROR
+                )
 
     def restore_selected(self, request, queryset):
         for workout in queryset:
@@ -910,8 +922,14 @@ def _register_workout_admin():
                     request.user, workout.pk, True, client_ip(request)
                 )
                 self.message_user(request, f"{workout.pk}: restored.", level=messages.SUCCESS)
-            except Exception as exc:
-                self.message_user(request, f"{workout.pk}: {exc}", level=messages.ERROR)
+            except HTTPError as exc:
+                self.message_user(
+                    request, f"{workout.pk}: {exc.message}", level=messages.ERROR
+                )
+            except Exception:
+                self.message_user(
+                    request, f"{workout.pk}: the action could not be completed.", level=messages.ERROR
+                )
 
     def user_column(self, obj):
         if not user_lookup:
@@ -968,10 +986,7 @@ def _register_workout_admin():
                 base_q |= Q(date__icontains=search_term)
             if "note" in names:
                 base_q |= Q(note__icontains=search_term)
-            try:
-                base_q |= Q(pk__icontains=search_term)
-            except Exception:
-                pass
+            base_q |= Q(pk__icontains=search_term)
             return queryset.filter(base_q), False
         return admin.ModelAdmin.get_search_results(self, request, queryset, search_term)
 
