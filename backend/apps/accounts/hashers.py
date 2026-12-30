@@ -114,10 +114,6 @@ def verify_raw_go_password(password: str, stored: str) -> tuple[bool, bool]:
     return valid, valid
 
 
-def _raw_argon2(raw: str) -> str:
-    return "argon2id_go$" + raw
-
-
 class GoArgon2idHasher(BasePasswordHasher):
     algorithm = "argon2id_go"
     library = ("argon2-cffi", "25.1.0")
@@ -195,19 +191,6 @@ class LegacyBetterAuthScryptHasher(BasePasswordHasher):
         return True
 
 
-def wrap_imported_hash(raw: str) -> str:
-    """Convert a raw Go/Better Auth hash into a Django-discoverable value."""
-    if raw.startswith(("argon2id_go$", "scrypt_legacy$")):
-        return raw
-    if raw.startswith("$argon2"):
-        return _raw_argon2(raw)
-    return "scrypt_legacy$" + raw
-
-
-def is_known_django_hash(value: str) -> bool:
-    return value.startswith(("argon2id_go$", "scrypt_legacy$", "argon2$", "pbkdf2_sha256$"))
-
-
 def hash_password_value(password: str) -> str:
     """Hash a new password with the Go-compatible Argon2id parameters."""
     hasher = GoArgon2idHasher()
@@ -258,7 +241,3 @@ def verify_password_hash(password: str, stored: str | None) -> tuple[bool, bool]
     except Exception:
         _burn_password_check(password)
         return False, False
-
-
-HashPassword = hash_password_value
-VerifyPassword = verify_password_hash

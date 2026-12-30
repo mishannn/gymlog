@@ -73,7 +73,6 @@ metadata.
 | `seed_training` | Idempotently import the embedded exercise catalog. |
 | `provision_clients` | Create/update the `gymlog-spa` and `gymlog-agent` clients and resources. |
 | `bootstrap_admin` | Create the first approved administrator. |
-| `import_legacy` | Copy an old Go database snapshot into the new schema; see [MIGRATION.md](MIGRATION.md). |
 
 ## Tests
 
@@ -85,8 +84,8 @@ uv run python manage.py makemigrations --check --dry-run
 
 The suite covers accounts and admin safeguards, OAuth/CIMD, sync conflicts and
 tombstones, all MCP tools with idempotency/confirm/undo, catalog and nutrition
-invariants, ETL and browser-style end-to-end flows. CI runs the suite against
-both SQLite and PostgreSQL 17.
+invariants, and browser-style end-to-end flows. CI runs the suite against both
+SQLite and PostgreSQL 17.
 
 ## URLs
 
@@ -99,6 +98,4 @@ URLs.
 
 `Dockerfile` builds a non-root Gunicorn image. `collectstatic` runs during the
 image build and WhiteNoise serves Django admin assets. The container applies
-pending migrations before starting Gunicorn. The one-time import from the
-previous schema and its rollback procedure are documented in
-[MIGRATION.md](MIGRATION.md).
+pending migrations before starting Gunicorn.

@@ -15,7 +15,6 @@ from apps.accounts.hashers import (
     GoArgon2idHasher,
     verify_password_hash,
     verify_raw_go_password,
-    wrap_imported_hash,
 )
 from apps.accounts.models import AdminAudit, Approval, RateLimit, Session, User
 from apps.accounts.ratelimit import (
@@ -97,8 +96,7 @@ class TestHashing:
         raw = salt + ":" + key.hex()
         valid, needs = verify_password_hash(password, raw)
         assert valid and needs
-        wrapped = wrap_imported_hash(raw)
-        assert wrapped.startswith("scrypt_legacy$")
+        wrapped = "scrypt_legacy$" + raw
         valid, needs = verify_password_hash(password, wrapped)
         assert valid and needs
         valid, needs = verify_password_hash("wrong", wrapped)
@@ -165,7 +163,7 @@ class TestHashing:
             dklen=64,
             maxmem=64 * 1024 * 1024,
         )
-        user.password = wrap_imported_hash(salt + ":" + key.hex())
+        user.password = "scrypt_legacy$" + salt + ":" + key.hex()
         user.save(update_fields=["password"])
         client = Client()
         resp = client.post(

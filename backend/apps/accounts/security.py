@@ -447,19 +447,3 @@ def with_signed_query(query: str, secret: str) -> str:
 
 def normalize_unicode(value: str) -> str:
     return unicodedata.normalize("NFKC", value)
-
-
-# Go-style compatibility aliases for unit tests ported from the Go backend.
-NewToken = new_token
-SHA256Hex = sha256_hex
-ConstantTimeEqual = constant_time_equal
-HashIdentifier = hash_identifier
-SafeNext = safe_next
-ClientIP = client_ip
-SameOrigin = same_origin
-CurrentPath = current_path
-ParseQueryPairs = parse_query_pairs
-EncodePairs = encode_pairs
-CSRFValid = csrf_valid
-IssueCSRF = issue_csrf
-CSRFToken = csrf_token

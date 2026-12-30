@@ -73,7 +73,6 @@ INSTALLED_APPS = [
     "apps.nutrition",
     "apps.sync_api",
     "apps.mcp_api",
-    "apps.etl",
     "apps.web",
 ]
 

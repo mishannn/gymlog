@@ -152,8 +152,7 @@ The backend in `backend/` is a Django application. It preserves the SPA and
 MCP contracts, uses a migration-managed schema, keeps compatible password
 hashes, and uses Django admin at `/admin/`. See
 [backend/README.md](backend/README.md) for setup, commands, configuration and
-tests, and [backend/MIGRATION.md](backend/MIGRATION.md) for the one-time
-production data import from the previous database schema.
+tests.
 
 The short version requires Python 3.12+ and uv:
 

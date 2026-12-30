@@ -89,16 +89,12 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - name: Deploy to Coolify after cutover
+      - name: Deploy to Coolify
         env:
           COOLIFY_URL: ${{ vars.COOLIFY_URL || secrets.COOLIFY_URL }}
           COOLIFY_API_TOKEN: ${{ secrets.COOLIFY_API_TOKEN }}
           COOLIFY_APP_UUID: ${{ secrets.COOLIFY_APP_UUID }}
         run: |
-          if [ ! -f .github/coolify-cutover-enabled ]; then
-            echo "Django cutover is not enabled yet; skipping automatic deployment"
-            exit 0
-          fi
           if [ -z "$COOLIFY_URL" ] || [ -z "$COOLIFY_API_TOKEN" ] || [ -z "$COOLIFY_APP_UUID" ]; then
             echo "::warning::Coolify variables are not set; skipping deployment"
             exit 0
