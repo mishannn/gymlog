@@ -3,7 +3,7 @@
 {% block body %}
 <div class="app-shell">
   <header class="topbar">
-    <a class="brand" href="/"><span>gymlog<span class="brand-dot">.</span></span></a>
+    <a class="brand" href="/"><span class="brand-mark"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.5 6.5v11M17.5 6.5v11M3.5 9v6M20.5 9v6M6.5 12h11"/></svg></span><span>gymlog<span class="brand-dot">.</span></span></a>
     <nav class="lang-switch" aria-label="{% t locale "language.label" %}">
       <a href="{% locale_href current_path "en" %}" lang="en"{% if locale == "en" %} aria-current="true"{% endif %}>EN</a>
       <a href="{% locale_href current_path "ru" %}" lang="ru"{% if locale == "ru" %} aria-current="true"{% endif %}>RU</a>
@@ -17,7 +17,10 @@
           <h2 class="hero-title">{% t locale "hero.line1" %}<br>{% t locale "hero.line2" %}<br>{% t locale "hero.line3" %}</h2>
           <p class="hero-copy">{% t locale "hero.description" %}</p>
         </div>
-        <div class="hero-badge"><span>{% t locale "hero.sync" %}</span></div>
+        <div class="hero-badge">
+          <span class="hero-mark"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.5 6.5v11M17.5 6.5v11M3.5 9v6M20.5 9v6M6.5 12h11"/></svg></span>
+          <span>{% t locale "hero.sync" %}</span>
+        </div>
       </div>
       <div class="auth-panel">
         {% block panel %}{% endblock %}

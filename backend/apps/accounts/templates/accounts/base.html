@@ -1,4 +1,4 @@
-{% load gymlog_tags %}<!doctype html>
+{% load gymlog_tags static %}<!doctype html>
 <html lang="{{ locale }}">
 <head>
   <meta charset="utf-8">
@@ -6,79 +6,8 @@
   <meta name="color-scheme" content="light dark">
   {% if noindex %}<meta name="robots" content="{% t locale "admin.robots" %}">{% endif %}
   <title>{{ title }} · Gymlog</title>
-  <style>
-    :root { color-scheme: light dark; --bg: #0f1115; --card: #171a21; --text: #eef1f6; --muted: #9aa3b2; --line: #2a2f3a; --brand: #6ee7b7; --danger: #f87171; --warn: #fbbf24; --field: #10131a; }
-    @media (prefers-color-scheme: light) { :root { --bg: #f4f6fb; --card: #ffffff; --text: #12161f; --muted: #5b6577; --line: #dfe4ee; --brand: #0f766e; --danger: #b91c1c; --warn: #92400e; --field: #f8fafc; } }
-    * { box-sizing: border-box; }
-    body { margin: 0; font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--text); line-height: 1.5; }
-    a { color: var(--brand); text-decoration: none; }
-    a:hover { text-decoration: underline; }
-    .app-shell, .admin-shell { min-height: 100vh; display: flex; flex-direction: column; }
-    .topbar, .admin-topbar { border-bottom: 1px solid var(--line); background: var(--card); }
-    .topbar { display: flex; align-items: center; justify-content: space-between; padding: 14px 24px; }
-    .brand { display: inline-flex; align-items: center; gap: 8px; font-weight: 700; color: var(--text); letter-spacing: -0.02em; }
-    .brand-dot { color: var(--brand); }
-    .lang-switch { display: inline-flex; gap: 6px; align-items: center; font-size: 13px; }
-    .lang-switch a { padding: 3px 8px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); }
-    .lang-switch a[aria-current="true"] { color: var(--text); border-color: var(--brand); }
-    .auth-main { flex: 1; display: grid; place-items: center; padding: 36px 18px; }
-    .auth-card { width: min(980px, 100%); display: grid; grid-template-columns: 1.05fr 1fr; background: var(--card); border: 1px solid var(--line); border-radius: 20px; overflow: hidden; }
-    .auth-hero { padding: 38px; background: linear-gradient(145deg, rgba(110,231,183,.14), rgba(110,231,183,.02)); border-right: 1px solid var(--line); display: flex; flex-direction: column; justify-content: space-between; gap: 26px; }
-    .hero-kicker, .eyebrow { text-transform: uppercase; letter-spacing: .12em; font-size: 11px; font-weight: 700; color: var(--brand); margin: 0 0 8px; }
-    .hero-title { font-size: clamp(28px, 4vw, 40px); line-height: 1.08; margin: 0 0 14px; }
-    .hero-copy, .lede, .meta, .fineprint, .hint { color: var(--muted); }
-    .hero-copy { margin: 0; max-width: 34ch; }
-    .hero-badge { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); }
-    .auth-panel { padding: 38px; }
-    .auth-panel h1, .page-title { margin: 0 0 8px; font-size: 28px; line-height: 1.15; }
-    .lede { margin: 0 0 22px; }
-    .form-grid { display: grid; gap: 14px; }
-    .field { display: grid; gap: 6px; }
-    label { font-size: 13px; font-weight: 600; }
-    input[type="text"], input[type="email"], input[type="password"] { width: 100%; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--field); color: var(--text); font: inherit; }
-    input:focus { outline: 2px solid rgba(110,231,183,.35); outline-offset: 1px; border-color: var(--brand); }
-    .hp { position: absolute; left: -9999px; width: 1px; height: 1px; overflow: hidden; }
-    .button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 10px 16px; border-radius: 10px; border: 1px solid transparent; background: var(--brand); color: #07130f; font: inherit; font-weight: 700; cursor: pointer; text-decoration: none; }
-    .button:hover { filter: brightness(1.05); text-decoration: none; }
-    .button.secondary { background: transparent; color: var(--text); border-color: var(--line); }
-    .button.danger { background: var(--danger); color: #fff; }
-    .button.small { padding: 6px 10px; font-size: 12px; }
-    .button-row { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 8px; }
-    .link-row { display: flex; flex-direction: column; gap: 10px; margin-top: 18px; }
-    .link-row-primary a { font-weight: 700; }
-    .link-row-secondary { display: flex; flex-wrap: wrap; gap: 14px; font-size: 13px; color: var(--muted); }
-    .fineprint { font-size: 12px; margin: 18px 0 0; }
-    .hint { font-size: 12px; }
-    .success, .error, .notice { padding: 10px 12px; border-radius: 10px; margin: 0 0 16px; font-size: 14px; border: 1px solid var(--line); }
-    .success { border-color: rgba(110,231,183,.45); background: rgba(110,231,183,.09); }
-    .error { border-color: rgba(248,113,113,.5); background: rgba(248,113,113,.1); }
-    .notice { border-color: rgba(251,191,36,.5); background: rgba(251,191,36,.1); }
-    .footer, .admin-footer { padding: 16px 24px; text-align: center; color: var(--muted); font-size: 12px; }
-    .admin-topbar-inner { max-width: 1120px; margin: 0 auto; padding: 12px 20px; display: flex; align-items: center; gap: 18px; flex-wrap: wrap; }
-    .admin-nav { display: flex; gap: 12px; flex-wrap: wrap; font-size: 14px; }
-    .admin-nav a[aria-current="page"] { color: var(--text); font-weight: 700; }
-    .admin-account { margin-left: auto; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
-    .sign-out-form { display: inline; margin: 0; }
-    .admin-main { width: 100%; max-width: 1120px; margin: 0 auto; padding: 26px 20px; flex: 1; }
-    .page-head { margin-bottom: 20px; }
-    .page-subtitle { color: var(--muted); margin: 0; }
-    .split { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 18px; align-items: start; }
-    .stack { display: grid; gap: 18px; }
-    .card { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 20px; }
-    .card-head { display: flex; align-items: start; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
-    .card-head h2 { margin: 0 0 4px; font-size: 18px; }
-    .kv { display: grid; grid-template-columns: minmax(110px, auto) 1fr; gap: 10px 18px; margin: 0; }
-    .kv dt { color: var(--muted); }
-    .kv dd { margin: 0; }
-    .badge { display: inline-flex; align-items: center; gap: 6px; padding: 3px 9px; border-radius: 999px; border: 1px solid var(--line); font-size: 12px; font-weight: 700; }
-    .badge.approved { border-color: rgba(110,231,183,.5); color: var(--brand); }
-    .badge.pending { border-color: rgba(251,191,36,.5); color: var(--warn); }
-    .badge.rejected, .badge.banned { border-color: rgba(248,113,113,.5); color: var(--danger); }
-    .danger-text { color: var(--danger); }
-    .check-field { display: flex; align-items: start; gap: 8px; font-weight: 500; font-size: 13px; }
-    .check-field input { margin-top: 3px; }
-    @media (max-width: 780px) { .auth-card { grid-template-columns: 1fr; } .auth-hero { border-right: 0; border-bottom: 1px solid var(--line); padding: 26px; } .auth-panel { padding: 26px; } .split { grid-template-columns: 1fr; } }
-  </style>
+  <link rel="stylesheet" href="{% static 'accounts/app.css' %}">
+  <link rel="stylesheet" href="{% static 'accounts/console.css' %}">
 </head>
 <body>
 {% block body %}{% endblock %}

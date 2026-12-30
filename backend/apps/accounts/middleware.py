@@ -16,7 +16,7 @@ from django.http import HttpResponse
 
 CSP = (
     "default-src 'none'; base-uri 'none'; frame-ancestors 'none'; "
-    "style-src 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'"
+    "style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'"
 )
 # Django admin ships its own scripts and styles; public API pages stay locked down.
 ADMIN_CSP = (
