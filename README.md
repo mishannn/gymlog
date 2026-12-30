@@ -179,7 +179,10 @@ server through `VITE_API_URL` or **Settings → Sync → Server address**.
 `backend/Dockerfile` builds a small non-root runtime image. Pushes that change
 `backend/` run `.github/workflows/deploy-api.yml`: it runs the Go test suite and
 `go vet`, then builds and pushes the image to GitHub Container Registry as
-`ghcr.io/<owner>/<repo>` with `latest` and commit SHA tags.
+`ghcr.io/<owner>/<repo>` with `latest` and commit SHA tags. On `main` it then
+asks Coolify to redeploy the configured resource (`POST /api/v1/deploy`) using
+the `COOLIFY_URL` variable, `COOLIFY_API_TOKEN` and `COOLIFY_APP_UUID` secrets;
+if any of them is missing, the step is skipped with a warning.
 
 The backend keeps the existing table and column names (embedded goose
 migrations are idempotent) and accepts legacy Better Auth scrypt password

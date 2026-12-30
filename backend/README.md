@@ -286,6 +286,9 @@ docker run --rm -p 8000:8000 \
 Pushes that change `backend/` run `.github/workflows/deploy-api.yml`: it runs
 the Go tests and vet, builds the image and pushes it to GitHub Container
 Registry as `ghcr.io/<owner>/<repo>` (tagged `latest` and `sha-<commit>`).
+On `main` it then triggers a Coolify deployment via `POST /api/v1/deploy`
+using the `COOLIFY_URL` variable and `COOLIFY_API_TOKEN`, `COOLIFY_APP_UUID`
+secrets; if they are not configured, that step is skipped with a warning.
 The container runs `serve` by default, which applies embedded migrations. After
 the first deployment, run the one-time initialization against the production
 database:
