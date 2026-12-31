@@ -12,6 +12,7 @@ from .models import FoodItem, Meal, MealItem
 from .serialization import (
     assemble_meal_bundles,
     food_item_sync_value,
+    food_snapshot_from_food,
 )
 from .validation import (
     MAX_MEAL_ITEMS,
@@ -88,6 +89,18 @@ def _validate_sync_shape(payload: Mapping) -> tuple[list, list]:
                     "INVALID_INPUT",
                     "meal items must be an array of at most 100 items.",
                 )
+            for item_raw in items:
+                if not isinstance(item_raw, Mapping):
+                    continue
+                if "foodSnapshot" in item_raw:
+                    snapshot_value = item_raw.get("foodSnapshot")
+                    if snapshot_value is not None and not isinstance(
+                        snapshot_value, Mapping
+                    ):
+                        raise tool_error(
+                            "INVALID_INPUT",
+                            "foodSnapshot must be an object or null.",
+                        )
     else:
         meals = []
 
@@ -460,16 +473,46 @@ def apply_sync_nutrition(user_id, payload: Mapping) -> None:
                     position = parsed_position
                 created_at = int_or_now(value.get("createdAt"), now)
                 updated_at = int_or_now(value.get("updatedAt"), now)
+                incoming_snapshot = value.get("foodSnapshot")
+                provided_snapshot = (
+                    dict(incoming_snapshot)
+                    if isinstance(incoming_snapshot, Mapping)
+                    else None
+                )
+                current_food = existing_food_by_id.get(food_id)
+                derived_snapshot = (
+                    food_snapshot_from_food(current_food)
+                    if current_food is not None
+                    else None
+                )
 
                 existing_item = item_by_id.get(item_id)
                 if existing_item is not None:
                     if existing_item.meal_id == meal_id:
-                        if (
+                        same_fields = (
                             existing_item.food_id == food_id
                             and existing_item.position == position
                             and float(existing_item.amount) == amount
                             and existing_item.unit == unit
-                        ):
+                        )
+                        if same_fields:
+                            target_snapshot = None
+                            if provided_snapshot is not None:
+                                if (
+                                    existing_item.snapshot != provided_snapshot
+                                    and updated_at >= existing_item.updated_at
+                                ):
+                                    target_snapshot = provided_snapshot
+                            elif not isinstance(existing_item.snapshot, Mapping):
+                                target_snapshot = derived_snapshot
+                            if (
+                                target_snapshot is not None
+                                and target_snapshot != existing_item.snapshot
+                            ):
+                                MealItem.objects.filter(pk=existing_item.id).update(
+                                    snapshot=target_snapshot
+                                )
+                                existing_item.snapshot = target_snapshot
                             continue
                         if updated_at >= existing_item.updated_at:
                             conflict = (
@@ -486,10 +529,17 @@ def apply_sync_nutrition(user_id, payload: Mapping) -> None:
                                     "INVALID_INPUT",
                                     f"Food item {food_id} appears twice in meal {meal_id}.",
                                 )
+                            if provided_snapshot is not None:
+                                target_snapshot = provided_snapshot
+                            elif isinstance(existing_item.snapshot, Mapping):
+                                target_snapshot = existing_item.snapshot
+                            else:
+                                target_snapshot = derived_snapshot
                             existing_item.food_id = food_id
                             existing_item.position = position
                             existing_item.amount = amount
                             existing_item.unit = unit
+                            existing_item.snapshot = target_snapshot
                             existing_item.updated_at = updated_at
                             existing_item.deleted_at = None
                             existing_item.save(
@@ -498,6 +548,7 @@ def apply_sync_nutrition(user_id, payload: Mapping) -> None:
                                     "position",
                                     "amount",
                                     "unit",
+                                    "snapshot",
                                     "updated_at",
                                     "deleted_at",
                                 ]
@@ -529,6 +580,11 @@ def apply_sync_nutrition(user_id, payload: Mapping) -> None:
                         "INVALID_INPUT",
                         f"Food item {food_id} appears twice in meal {meal_id}.",
                     )
+                snapshot = (
+                    provided_snapshot
+                    if provided_snapshot is not None
+                    else derived_snapshot
+                )
                 row = MealItem.objects.create(
                     id=item_id,
                     meal_id=meal_id,
@@ -536,6 +592,7 @@ def apply_sync_nutrition(user_id, payload: Mapping) -> None:
                     position=position,
                     amount=amount,
                     unit=unit,
+                    snapshot=snapshot,
                     created_at=created_at,
                     updated_at=updated_at,
                 )

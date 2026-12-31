@@ -12,6 +12,7 @@ from .models import FoodItem, new_id
 from .serialization import (
     food_item_ref,
     food_item_value,
+    food_snapshot_from_food,
 )
 from .validation import (
     NUTRIENT_KEYS,
@@ -252,8 +253,12 @@ def create_food_item_and_add_to_meal(
         if existing_item is not None:
             existing_item.amount = clean_amount
             existing_item.unit = item_unit
+            if not isinstance(existing_item.snapshot, Mapping):
+                existing_item.snapshot = food_snapshot_from_food(food)
             existing_item.updated_at = now
-            existing_item.save(update_fields=["amount", "unit", "updated_at"])
+            existing_item.save(
+                update_fields=["amount", "unit", "snapshot", "updated_at"]
+            )
             created = False
             item = existing_item
         else:
@@ -271,6 +276,7 @@ def create_food_item_and_add_to_meal(
                 position=max_position + 1,
                 amount=clean_amount,
                 unit=item_unit,
+                snapshot=food_snapshot_from_food(food),
                 created_at=now,
                 updated_at=now,
             )

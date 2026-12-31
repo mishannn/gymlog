@@ -28,6 +28,8 @@ class FoodItem(models.Model):
         settings.AUTH_USER_MODEL,
         on_delete=models.CASCADE,
         related_name="food_items",
+        null=True,
+        blank=True,
     )
     name = models.CharField(max_length=120)
     normalized_name = models.CharField(max_length=120)
@@ -46,6 +48,11 @@ class FoodItem(models.Model):
             models.UniqueConstraint(
                 fields=["owner", "normalized_name"],
                 name="nutrition_food_owner_normalized_uniq",
+            ),
+            models.UniqueConstraint(
+                fields=["normalized_name"],
+                condition=Q(owner__isnull=True),
+                name="nutrition_food_common_normalized_uniq",
             ),
         ]
         indexes = [
@@ -99,6 +106,7 @@ class MealItem(models.Model):
     position = models.IntegerField()
     amount = models.FloatField()
     unit = models.CharField(max_length=8, choices=FoodUnit.choices)
+    snapshot = models.JSONField(null=True, blank=True)
     created_at = models.BigIntegerField()
     updated_at = models.BigIntegerField()
     deleted_at = models.BigIntegerField(null=True, blank=True)

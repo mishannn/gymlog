@@ -15,6 +15,7 @@ from .catalog import resolve_food_item
 from .models import FoodItem, Meal, MealItem, new_id
 from .serialization import (
     assemble_meal_bundles,
+    food_snapshot_from_food,
     meal_item_value,
     meal_value,
 )
@@ -286,6 +287,7 @@ def log_meal(
                 position=index,
                 amount=item["amount"],
                 unit=item["unit"],
+                snapshot=food_snapshot_from_food(item["food"]),
                 created_at=now,
                 updated_at=now,
             )
@@ -325,9 +327,20 @@ def _replace_meal_items(meal_id: str, parsed: list[dict], now: int) -> None:
         row.position = position_by_food[item["food"].id]
         row.amount = item["amount"]
         row.unit = item["unit"]
+        if not isinstance(row.snapshot, Mapping):
+            row.snapshot = food_snapshot_from_food(item["food"])
         row.updated_at = now
         row.deleted_at = None
-        row.save(update_fields=["position", "amount", "unit", "updated_at", "deleted_at"])
+        row.save(
+            update_fields=[
+                "position",
+                "amount",
+                "unit",
+                "snapshot",
+                "updated_at",
+                "deleted_at",
+            ]
+        )
 
     for item in parsed:
         if final_food[item["food"].id] is not None:
@@ -339,6 +352,7 @@ def _replace_meal_items(meal_id: str, parsed: list[dict], now: int) -> None:
             position=position_by_food[item["food"].id],
             amount=item["amount"],
             unit=item["unit"],
+            snapshot=food_snapshot_from_food(item["food"]),
             created_at=now,
             updated_at=now,
         )
@@ -424,21 +438,36 @@ def meal_snapshot(user_id, meal_id) -> dict | None:
     row = Meal.objects.filter(pk=meal_id, owner_id=uid).first()
     if row is None:
         return None
-    items = MealItem.objects.filter(meal_id=row.id).order_by("position", "created_at")
-    out_items = [
-        {
-            "id": item.id,
-            "mealId": item.meal_id,
-            "foodItemId": item.food_id,
-            "position": item.position,
-            "amount": item.amount,
-            "unit": item.unit,
-            "createdAt": item.created_at,
-            "updatedAt": item.updated_at,
-            "deletedAt": item.deleted_at,
-        }
-        for item in items
-    ]
+    items = (
+        MealItem.objects.select_related("food")
+        .filter(meal_id=row.id)
+        .order_by("position", "created_at")
+    )
+    out_items = []
+    for item in items:
+        snapshot = (
+            dict(item.snapshot)
+            if isinstance(item.snapshot, Mapping)
+            else (
+                food_snapshot_from_food(item.food)
+                if item.food is not None
+                else None
+            )
+        )
+        out_items.append(
+            {
+                "id": item.id,
+                "mealId": item.meal_id,
+                "foodItemId": item.food_id,
+                "foodSnapshot": snapshot,
+                "position": item.position,
+                "amount": item.amount,
+                "unit": item.unit,
+                "createdAt": item.created_at,
+                "updatedAt": item.updated_at,
+                "deletedAt": item.deleted_at,
+            }
+        )
     return {"kind": "meal", "meal": meal_value(row), "items": out_items}
 
 
@@ -517,6 +546,10 @@ def restore_meal_snapshot(user_id, snapshot: Mapping) -> None:
         for raw in raw_items:
             item = as_map(raw)
             food_id = as_string(item.get("foodItemId", item.get("food_item_id")))
+            raw_snapshot = item.get("foodSnapshot")
+            snapshot = (
+                dict(raw_snapshot) if isinstance(raw_snapshot, Mapping) else None
+            )
             MealItem.objects.create(
                 id=as_string(item.get("id")),
                 meal_id=meal_id,
@@ -524,6 +557,7 @@ def restore_meal_snapshot(user_id, snapshot: Mapping) -> None:
                 position=as_int(item.get("position")) or 0,
                 amount=as_float(item.get("amount")) or 0.0,
                 unit=as_string(item.get("unit")),
+                snapshot=snapshot,
                 created_at=as_int64(item.get("createdAt")) or 0,
                 updated_at=as_int64(item.get("updatedAt")) or 0,
                 deleted_at=_snapshot_int64_ptr(item, "deletedAt"),
@@ -591,8 +625,10 @@ def add_meal_item(user_id, meal_id, food_item, amount, unit=None) -> dict:
         if item is not None:
             item.amount = clean_amount
             item.unit = item_unit
+            if not isinstance(item.snapshot, Mapping):
+                item.snapshot = food_snapshot_from_food(food)
             item.updated_at = now
-            item.save(update_fields=["amount", "unit", "updated_at"])
+            item.save(update_fields=["amount", "unit", "snapshot", "updated_at"])
         else:
             max_position = (
                 MealItem.objects.filter(meal_id=meal.id, deleted_at__isnull=True)
@@ -607,6 +643,7 @@ def add_meal_item(user_id, meal_id, food_item, amount, unit=None) -> dict:
                 position=max_position + 1,
                 amount=clean_amount,
                 unit=item_unit,
+                snapshot=food_snapshot_from_food(food),
                 created_at=now,
                 updated_at=now,
             )
@@ -637,8 +674,10 @@ def update_meal_item(user_id, item_id, amount=None, unit=None) -> dict:
     with transaction.atomic():
         item.amount = clean_amount
         item.unit = item_unit
+        if not isinstance(item.snapshot, Mapping) and item.food is not None:
+            item.snapshot = food_snapshot_from_food(item.food)
         item.updated_at = now
-        item.save(update_fields=["amount", "unit", "updated_at"])
+        item.save(update_fields=["amount", "unit", "snapshot", "updated_at"])
         Meal.objects.filter(pk=item.meal_id, owner_id=uid).update(updated_at=now)
     return meal_item_value(item, item.food)
 

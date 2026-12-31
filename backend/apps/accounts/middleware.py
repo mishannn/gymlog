@@ -105,7 +105,11 @@ class SecurityHeadersMiddleware:
         app_origin = _app_origin()
         if origin and app_origin and origin.rstrip("/").lower() == app_origin.lower():
             allowed_origin = app_origin
-        cors_path = request.path.startswith("/api/sync") or request.path.startswith("/api/auth/spa/")
+        cors_path = (
+            request.path.startswith("/api/sync")
+            or request.path.startswith("/api/auth/spa/")
+            or request.path.startswith("/api/catalog")
+        )
         if cors_path and request.method == "OPTIONS":
             response = HttpResponse(status=204)
             _add_cors(response, allowed_origin)

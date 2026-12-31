@@ -196,6 +196,71 @@ def load_exercise_refs(ids, user_id) -> dict[str, dict]:
     }
 
 
+def exercise_snapshot_from_row(
+    exercise: Exercise,
+    secondary_ids: list[str] | None = None,
+    alias_ru: str | None = None,
+) -> dict:
+    """Build a diary snapshot from the current exercise catalog row."""
+    if secondary_ids is None:
+        secondary_ids = list(
+            ExerciseSecondaryMuscleGroup.objects.filter(exercise_id=exercise.id)
+            .order_by("position")
+            .values_list("muscle_group_id", flat=True)
+        )
+    if alias_ru is None:
+        alias_ru = get_alias(exercise.name_en) or ""
+    return {
+        "id": exercise.id,
+        "name": exercise.name_en,
+        "nameRu": exercise.name_ru,
+        "aliasRu": alias_ru,
+        "category": exercise.category_id,
+        "equipment": exercise.equipment_id,
+        "target": exercise.target_id or "",
+        "muscleGroup": exercise.primary_muscle_group_id,
+        "secondaryMuscles": [str(value) for value in secondary_ids],
+        "searchText": exercise.search_text,
+    }
+
+
+def load_exercise_snapshots(ids, user_id) -> dict[str, dict]:
+    """Derive snapshots for the visible catalog rows matching *ids*."""
+    uid = user_id_of(user_id)
+    unique = unique_strings([as_str(item) for item in ids if as_str(item)])
+    result: dict[str, dict] = {}
+    if not unique:
+        return result
+    secondary = load_secondary_groups(unique)
+    aliases_by_id: dict[str, list[str]] = {}
+    for part in chunked(unique, 200):
+        alias_rows = (
+            ExerciseAlias.objects.filter(exercise_id__in=part, locale="ru")
+            .order_by("exercise_id", "alias")
+            .values_list("exercise_id", "alias")
+        )
+        for exercise_id, alias in alias_rows:
+            aliases_by_id.setdefault(exercise_id, []).append(alias)
+        rows = (
+            Exercise.objects.filter(id__in=part)
+            .filter(Q(owner_id__isnull=True) | Q(owner_id=uid))
+            .select_related("primary_muscle_group", "equipment", "category", "target")
+        )
+        for row in rows:
+            alias_ru = get_alias(row.name_en) or ""
+            if not alias_ru:
+                candidates = aliases_by_id.get(row.id, [])
+                alias_ru = next(
+                    (alias for alias in candidates if alias and alias != row.name_ru),
+                    candidates[0] if candidates else "",
+                )
+            secondary_ids = [item["id"] for item in secondary.get(row.id, [])]
+            result[row.id] = exercise_snapshot_from_row(
+                row, secondary_ids, alias_ru
+            )
+    return result
+
+
 def _facet_exercise_counts(user_id: str):
     visible = _visible_exercise_query(user_id)
     groups = dict(

@@ -7,6 +7,7 @@ shapes, ownership rules, epoch-ms timestamps and undo/audit snapshots.
 from __future__ import annotations
 
 import math
+from collections.abc import Mapping
 
 from django.db import connection, transaction
 from django.db.models import Q
@@ -14,7 +15,9 @@ from django.db.models import Q
 from apps.common.errors import ToolError
 
 from .exercises import (
+    exercise_snapshot_from_row,
     load_exercise_refs,
+    load_exercise_snapshots,
     load_facets,
     load_secondary_groups,
     resolve_exercise,
@@ -248,6 +251,16 @@ def assemble_bundles(user_id, workouts: list[Workout], include_deleted: bool = F
         exercise_ids.append(item.exercise_id)
     exercise_ids = unique_strings(exercise_ids)
     refs = load_exercise_refs(exercise_ids, uid)
+    missing_snapshot_ids = [
+        entry.exercise_id
+        for entry in entries
+        if not isinstance(entry.snapshot, Mapping)
+    ]
+    derived_snapshots = (
+        load_exercise_snapshots(missing_snapshot_ids, uid)
+        if missing_snapshot_ids
+        else {}
+    )
 
     entries_by_workout: dict[str, list[WorkoutExercise]] = {}
     for entry in entries:
@@ -292,12 +305,38 @@ def assemble_bundles(user_id, workouts: list[Workout], include_deleted: bool = F
                         "deletedAt": item.deleted_at,
                     }
                 )
+            snapshot = (
+                entry.snapshot
+                if isinstance(entry.snapshot, Mapping)
+                else derived_snapshots.get(entry.exercise_id)
+            )
+            if snapshot is None:
+                snapshot = {
+                    "id": entry.exercise_id,
+                    "name": ref.get("name_en") or entry.exercise_id,
+                    "nameRu": ref.get("name_ru") or entry.exercise_id,
+                    "aliasRu": "",
+                    "category": ref["category"]["id"],
+                    "equipment": ref["equipment"]["id"],
+                    "target": (
+                        ref.get("target") or {}
+                    ).get("id", "")
+                    if isinstance(ref.get("target"), Mapping)
+                    else "",
+                    "muscleGroup": ref["primary_muscle_group"]["id"],
+                    "secondaryMuscles": [
+                        group["id"]
+                        for group in ref.get("secondary_muscle_groups", [])
+                    ],
+                    "searchText": "",
+                }
             bundle_exercises.append(
                 {
                     "id": entry.id,
                     "exerciseId": entry.exercise_id,
                     "position": entry.position,
                     "exercise": ref,
+                    "exerciseSnapshot": snapshot,
                     "volume": volume,
                     "sets": set_items,
                 }
@@ -742,6 +781,7 @@ def log_workout(user_id, input: dict) -> dict:
                 merged[exercise_id] = {
                     "exercise_id": exercise_id,
                     "ref": resolved.ref,
+                    "resolved": resolved,
                     "sets": set_items,
                 }
                 merged_order.append(exercise_id)
@@ -770,11 +810,26 @@ def log_workout(user_id, input: dict) -> dict:
         )
         for index, exercise_id in enumerate(merged_order, start=1):
             item = merged[exercise_id]
+            resolved_item = item.get("resolved")
+            snapshot = (
+                exercise_snapshot_from_row(
+                    resolved_item.row,
+                    [
+                        group["id"]
+                        for group in resolved_item.ref.get(
+                            "secondary_muscle_groups", []
+                        )
+                    ],
+                )
+                if resolved_item is not None
+                else None
+            )
             WorkoutExercise.objects.create(
                 id=public_uuid(),
                 workout_id=workout_id,
                 exercise_id=exercise_id,
                 position=index,
+                snapshot=snapshot,
                 created_at=now,
                 updated_at=now,
             )
@@ -836,6 +891,15 @@ def append_sets(user_id, input: dict) -> dict:
                 workout_id=workout.id,
                 exercise_id=resolved.row.id,
                 position=len(existing_entries) + 1,
+                snapshot=exercise_snapshot_from_row(
+                    resolved.row,
+                    [
+                        group["id"]
+                        for group in resolved.ref.get(
+                            "secondary_muscle_groups", []
+                        )
+                    ],
+                ),
                 created_at=now,
                 updated_at=now,
             )
@@ -1106,11 +1170,14 @@ def restore_workout(user_id, snapshot: dict) -> None:
             ex = as_map(ex_raw)
             exercise_id = as_str(ex.get("exerciseId"))
             entry_id = as_str(ex.get("id")) or public_uuid()
+            raw_snapshot = ex.get("exerciseSnapshot")
+            snapshot = dict(raw_snapshot) if isinstance(raw_snapshot, Mapping) else None
             WorkoutExercise.objects.create(
                 id=entry_id,
                 workout_id=workout_id,
                 exercise_id=exercise_id,
                 position=_int_of(ex.get("position")),
+                snapshot=snapshot,
                 created_at=created_at,
                 updated_at=updated_at,
             )

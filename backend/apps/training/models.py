@@ -226,6 +226,7 @@ class WorkoutExercise(models.Model):
         related_name="workout_entries",
     )
     position = models.IntegerField()
+    snapshot = models.JSONField(null=True, blank=True)
     created_at = models.BigIntegerField()
     updated_at = models.BigIntegerField()
 

@@ -17,6 +17,7 @@ from apps.common.errors import ToolError
 from .exercises import (
     list_custom_exercises,
     load_exercise_rows,
+    load_exercise_snapshots,
     load_secondary_groups,
     merge_custom_from_sync,
     to_exercise_ref,
@@ -68,6 +69,13 @@ def validate_sync_shape(payload: Mapping) -> None:
         for item_raw in exercises_list:
             if not isinstance(item_raw, Mapping):
                 raise ToolError("INVALID_INPUT", "sets must be an array of at most 500 items.")
+            if "exerciseSnapshot" in item_raw:
+                snapshot_value = item_raw.get("exerciseSnapshot")
+                if snapshot_value is not None and not isinstance(snapshot_value, Mapping):
+                    raise ToolError(
+                        "INVALID_INPUT",
+                        "exerciseSnapshot must be an object or null.",
+                    )
             sets = item_raw.get("sets")
             if not isinstance(sets, (list, tuple)) or len(sets) > 500:
                 raise ToolError("INVALID_INPUT", "sets must be an array of at most 500 items.")
@@ -113,6 +121,18 @@ def validate_sync_shape(payload: Mapping) -> None:
                 raise ToolError(
                     "INVALID_INPUT", "meal items must be an array of at most 100 items."
                 )
+            for item_raw in items:
+                if not isinstance(item_raw, Mapping):
+                    continue
+                if "foodSnapshot" in item_raw:
+                    snapshot_value = item_raw.get("foodSnapshot")
+                    if snapshot_value is not None and not isinstance(
+                        snapshot_value, Mapping
+                    ):
+                        raise ToolError(
+                            "INVALID_INPUT",
+                            "foodSnapshot must be an object or null.",
+                        )
 
 
 def merge_notes(server: str | None, client: str | None) -> str | None:
@@ -345,6 +365,7 @@ def apply_sync_training(user_id, payload: Mapping) -> None:
                 + ", ".join(shown)
                 + ". Pass them in customExercises.",
             )
+        derived_snapshots = load_exercise_snapshots(all_exercise_ids_order, uid)
 
         incoming_set_ids: list[str] = []
         seen_set_ids: set[str] = set()
@@ -474,7 +495,30 @@ def apply_sync_training(user_id, payload: Mapping) -> None:
             for item in bundle["exercises"]:
                 original = as_str(item["raw"].get("exerciseId"))
                 exercise_id = remap.get(original, original)
-                if exercise_id in entry_by_exercise:
+                raw = item["raw"]
+                incoming_snapshot = raw.get("exerciseSnapshot")
+                provided_snapshot = (
+                    dict(incoming_snapshot)
+                    if isinstance(incoming_snapshot, Mapping)
+                    else None
+                )
+                existing_entry = entry_by_exercise.get(exercise_id)
+                if existing_entry is not None:
+                    if isinstance(existing_entry, WorkoutExercise):
+                        target_snapshot = None
+                        if provided_snapshot is not None:
+                            if existing_entry.snapshot != provided_snapshot:
+                                target_snapshot = provided_snapshot
+                        elif not isinstance(existing_entry.snapshot, Mapping):
+                            target_snapshot = derived_snapshots.get(exercise_id)
+                        if (
+                            target_snapshot is not None
+                            and target_snapshot != existing_entry.snapshot
+                        ):
+                            WorkoutExercise.objects.filter(
+                                id=existing_entry.id
+                            ).update(snapshot=target_snapshot)
+                            existing_entry.snapshot = target_snapshot
                     continue
                 next_entry_position += 1
                 candidate = item.get("id")
@@ -489,16 +533,21 @@ def apply_sync_training(user_id, payload: Mapping) -> None:
                     entry_id = public_uuid()
                 known_entry_ids.add(entry_id)
                 position = next_entry_position
-                raw = item["raw"]
                 if "position" in raw and raw.get("position") is not None:
                     value, ok = as_int(raw.get("position"))
                     if ok:
                         position = value
+                snapshot = (
+                    provided_snapshot
+                    if provided_snapshot is not None
+                    else derived_snapshots.get(exercise_id)
+                )
                 new_entry = {
                     "id": entry_id,
                     "workout_id": workout_id,
                     "exercise_id": exercise_id,
                     "position": position,
+                    "snapshot": snapshot,
                     "created_at": now,
                     "updated_at": now,
                 }
@@ -511,6 +560,7 @@ def apply_sync_training(user_id, payload: Mapping) -> None:
                         workout_id=new_entry["workout_id"],
                         exercise_id=new_entry["exercise_id"],
                         position=new_entry["position"],
+                        snapshot=new_entry.get("snapshot"),
                         created_at=new_entry["created_at"],
                         updated_at=new_entry["updated_at"],
                     )

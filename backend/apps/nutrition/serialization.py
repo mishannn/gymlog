@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
+
 from .models import FoodItem, Meal, MealItem
 from .validation import NUTRIENT_KEYS, round_half_away
 
@@ -20,6 +22,27 @@ def add_nutrients(target: dict, food: FoodItem) -> dict:
     for key in NUTRIENT_KEYS:
         target[key] = _nullable_float(getattr(food, key, None))
     return target
+
+
+def food_snapshot_from_food(food: FoodItem) -> dict:
+    """Build a diary snapshot from the current food catalog row."""
+    return {
+        "id": food.id,
+        "name": food.name,
+        "normalizedName": food.normalized_name,
+        "defaultUnit": food.default_unit,
+        "calories": _nullable_float(food.calories),
+        "protein": _nullable_float(food.protein),
+        "fat": _nullable_float(food.fat),
+        "carbs": _nullable_float(food.carbs),
+    }
+
+
+def _stored_snapshot(item: MealItem) -> dict | None:
+    snapshot = getattr(item, "snapshot", None)
+    if isinstance(snapshot, Mapping):
+        return dict(snapshot)
+    return None
 
 
 def food_item_value(food: FoodItem) -> dict:
@@ -79,12 +102,21 @@ def meal_value(meal: Meal) -> dict:
 
 
 def meal_item_nutrient(food: FoodItem | None, item: MealItem, key: str) -> float | None:
-    if food is None or food.default_unit != item.unit:
+    if food is not None:
+        default_unit = food.default_unit
+        raw = getattr(food, key, None)
+    else:
+        snapshot = _stored_snapshot(item)
+        if snapshot is None:
+            return None
+        default_unit = snapshot.get("defaultUnit")
+        raw = snapshot.get(key)
+    if default_unit != item.unit or raw is None:
         return None
-    raw = getattr(food, key, None)
-    if raw is None:
+    try:
+        value = float(raw)
+    except (TypeError, ValueError):
         return None
-    value = float(raw)
     amount = float(item.amount)
     factor = amount if item.unit == "pcs" else amount / 100.0
     return round_half_away(value * factor, 1)
@@ -99,8 +131,18 @@ def meal_item_nutrition(food: FoodItem | None, item: MealItem) -> dict[str, floa
 
 
 def meal_item_value(item: MealItem, food: FoodItem | None) -> dict:
+    snapshot = _stored_snapshot(item)
+    if snapshot is None and food is not None:
+        snapshot = food_snapshot_from_food(food)
     if food is not None:
         ref = food_item_ref(food)
+    elif snapshot is not None:
+        ref = {
+            "id": snapshot.get("id") or item.food_id,
+            "name": snapshot.get("name") or item.food_id,
+            "defaultUnit": snapshot.get("defaultUnit") or item.unit,
+            **{key: snapshot.get(key) for key in NUTRIENT_KEYS},
+        }
     else:
         ref = {
             "id": item.food_id,
@@ -113,6 +155,7 @@ def meal_item_value(item: MealItem, food: FoodItem | None) -> dict:
         "mealId": item.meal_id,
         "foodItemId": item.food_id,
         "foodItem": ref,
+        "foodSnapshot": snapshot,
         "position": item.position,
         "amount": item.amount,
         "unit": item.unit,

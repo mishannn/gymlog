@@ -10,9 +10,12 @@ contracts used by the SPA with a migration-managed database schema.
 - OAuth 2.1 Authorization Code + PKCE for the SPA and MCP clients, refresh-token
   rotation/replay protection, RS256 JWTs, resource audiences, CIMD discovery and
   SSRF guards, and pinned metadata fallbacks for known clients;
+- `/api/catalog/common` — public read-only snapshot of the common exercise and
+  food catalog with a stable content revision for one-way client replication;
 - `/api/sync` for workouts, custom exercises, meals and the personal food
   catalog with merge, ownership checks, soft deletes, tombstones and atomic
-  rollback across both domains;
+  rollback across both domains; workout entries and meal items keep snapshots
+  of names and nutrition values;
 - `/mcp` Streamable HTTP JSON-RPC with 28 tools, request-id idempotency,
   two-step deletion confirmations, audit snapshots and undo;
 - the seeded 1,324-exercise catalog, personal exercises, workout history,

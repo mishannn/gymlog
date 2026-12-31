@@ -1981,3 +1981,432 @@ def test_sync_rejects_foreign_custom_exercise_reference(monkeypatch, seeded):
     assert "Unknown exercises" in body["error"]["message"]
     assert get_sync(client, token).json()["workouts"] == []
     assert training_services.Exercise.objects.get(id=custom["id"]).owner_id == owner.id
+
+
+# ---------------------------------------------------------------------------
+# Diary snapshots (workout exercise / meal item)
+# ---------------------------------------------------------------------------
+
+
+def test_sync_snapshot_roundtrip_and_catalog_rename_keeps_stored_values(
+    monkeypatch, seeded
+):
+    user = make_user("snapshot-roundtrip@example.com")
+    token = patch_auth(monkeypatch, user)
+    client = Client()
+
+    workout_id = "snapshot-workout-1"
+    entry_id = "snapshot-entry-1"
+    food_id = "22222222-3333-4444-8555-666666666671"
+    meal_id = "22222222-3333-4444-8555-666666666672"
+    item_id = "22222222-3333-4444-8555-666666666673"
+
+    exercise_snapshot = {
+        "id": "ds-0025",
+        "name": "Client bench press",
+        "nameRu": "Клиентский жим",
+        "aliasRu": "жим",
+        "category": "chest",
+        "equipment": "barbell",
+        "target": "pectorals",
+        "muscleGroup": "pectorals",
+        "secondaryMuscles": ["triceps"],
+        "searchText": "client bench press",
+    }
+    food_snapshot = {
+        "id": food_id,
+        "name": "Клиентская гречка",
+        "normalizedName": "клиентская гречка",
+        "defaultUnit": "g",
+        "calories": 123,
+        "protein": 4.5,
+        "fat": 1.5,
+        "carbs": 25,
+    }
+
+    bundle = make_bundle(workout_id, updated=10, entry_id=entry_id)
+    bundle["exercises"][0]["exerciseSnapshot"] = exercise_snapshot
+    response = post_sync(
+        client,
+        token,
+        {
+            "workouts": [bundle],
+            "foodItems": [
+                {
+                    "id": food_id,
+                    "name": "Гречка",
+                    "defaultUnit": "g",
+                    "calories": 343,
+                    "protein": 13,
+                    "fat": 2,
+                    "carbs": 71.6,
+                    "isActive": True,
+                    "createdAt": 100,
+                    "updatedAt": 100,
+                }
+            ],
+            "meals": [
+                {
+                    "meal": {
+                        "id": meal_id,
+                        "date": "2026-12-05",
+                        "mealType": "lunch",
+                        "createdAt": 100,
+                        "updatedAt": 100,
+                    },
+                    "items": [
+                        {
+                            "id": item_id,
+                            "foodItemId": food_id,
+                            "position": 1,
+                            "amount": 100,
+                            "unit": "g",
+                            "foodSnapshot": food_snapshot,
+                            "createdAt": 100,
+                            "updatedAt": 100,
+                        }
+                    ],
+                }
+            ],
+        },
+    )
+    assert response.status_code == 200, response.content
+    state = response.json()
+    entry = find_workout(state, workout_id)["exercises"][0]
+    assert entry["exerciseSnapshot"] == exercise_snapshot
+    assert entry["exercise"]["id"] == "ds-0025"
+    item = find_meal(state, meal_id)["items"][0]
+    assert item["foodSnapshot"] == food_snapshot
+    assert item["foodItem"]["name"] == "Гречка"
+
+    pulled = get_sync(client, token).json()
+    assert (
+        find_workout(pulled, workout_id)["exercises"][0]["exerciseSnapshot"]
+        == exercise_snapshot
+    )
+    assert find_meal(pulled, meal_id)["items"][0]["foodSnapshot"] == food_snapshot
+
+    # Domain/MCP serialization exposes the same snapshots.
+    domain_workout = training_services.get_workout(user.id, {"id": workout_id})
+    assert domain_workout["exercises"][0]["exerciseSnapshot"] == exercise_snapshot
+    domain_meal = nutrition_services.get_meal(user.id, meal_id)
+    assert domain_meal["items"][0]["foodSnapshot"] == food_snapshot
+    logged_meal = nutrition_services.log_meal(
+        user,
+        {
+            "date": "2026-12-06",
+            "meal_type": "snack",
+            "items": [{"food_item": food_id, "amount": 50}],
+        },
+    )
+    assert logged_meal["items"][0]["foodSnapshot"]["id"] == food_id
+
+    # Old clients omitting snapshots must not clear stored snapshots.
+    response = post_sync(
+        client,
+        token,
+        {
+            "workouts": [make_bundle(workout_id, updated=11, entry_id=entry_id)],
+            "meals": [
+                {
+                    "meal": {
+                        "id": meal_id,
+                        "date": "2026-12-05",
+                        "mealType": "dinner",
+                        "createdAt": 100,
+                        "updatedAt": 200,
+                    },
+                    "items": [
+                        {
+                            "id": item_id,
+                            "foodItemId": food_id,
+                            "position": 1,
+                            "amount": 100,
+                            "unit": "g",
+                            "createdAt": 100,
+                            "updatedAt": 200,
+                        }
+                    ],
+                }
+            ],
+        },
+    )
+    assert response.status_code == 200, response.content
+    state = response.json()
+    assert (
+        find_workout(state, workout_id)["exercises"][0]["exerciseSnapshot"]
+        == exercise_snapshot
+    )
+    assert find_meal(state, meal_id)["items"][0]["foodSnapshot"] == food_snapshot
+
+    # Explicitly provided snapshots on update replace old stored snapshots.
+    updated_exercise_snapshot = {
+        **exercise_snapshot,
+        "name": "Updated bench press",
+        "searchText": "updated bench press",
+    }
+    updated_food_snapshot = {
+        **food_snapshot,
+        "name": "Обновлённая гречка",
+        "calories": 150,
+    }
+    bundle = make_bundle(workout_id, updated=12, entry_id=entry_id)
+    bundle["exercises"][0]["exerciseSnapshot"] = updated_exercise_snapshot
+    response = post_sync(
+        client,
+        token,
+        {
+            "workouts": [bundle],
+            "meals": [
+                {
+                    "meal": {
+                        "id": meal_id,
+                        "date": "2026-12-05",
+                        "mealType": "dinner",
+                        "createdAt": 100,
+                        "updatedAt": 250,
+                    },
+                    "items": [
+                        {
+                            "id": item_id,
+                            "foodItemId": food_id,
+                            "position": 1,
+                            "amount": 100,
+                            "unit": "g",
+                            "foodSnapshot": updated_food_snapshot,
+                            "createdAt": 100,
+                            "updatedAt": 250,
+                        }
+                    ],
+                }
+            ],
+        },
+    )
+    assert response.status_code == 200, response.content
+    state = response.json()
+    assert (
+        find_workout(state, workout_id)["exercises"][0]["exerciseSnapshot"]
+        == updated_exercise_snapshot
+    )
+    assert (
+        find_meal(state, meal_id)["items"][0]["foodSnapshot"]
+        == updated_food_snapshot
+    )
+    exercise_snapshot = updated_exercise_snapshot
+    food_snapshot = updated_food_snapshot
+
+    # Renaming catalog rows must not mutate stored snapshots.
+    training_services.Exercise.objects.filter(id="ds-0025").update(
+        name_en="Renamed bench press", name_ru="Переименованный жим"
+    )
+    nutrition_services.update_food_item(
+        user, food_id, {"name": "Гречка новая", "calories": 999}
+    )
+    pulled = get_sync(client, token).json()
+    entry = find_workout(pulled, workout_id)["exercises"][0]
+    assert entry["exerciseSnapshot"] == exercise_snapshot
+    assert entry["exercise"]["name_en"] == "Renamed bench press"
+    item = find_meal(pulled, meal_id)["items"][0]
+    assert item["foodSnapshot"] == food_snapshot
+    assert item["foodItem"]["name"] == "Гречка новая"
+
+
+def test_sync_old_client_gets_server_derived_snapshots_and_null_fallback(
+    monkeypatch, seeded
+):
+    user = make_user("snapshot-derived@example.com")
+    token = patch_auth(monkeypatch, user)
+    client = Client()
+
+    workout_id = "derived-workout-1"
+    entry_id = "derived-entry-1"
+    food_id = "33333333-4444-4555-8666-777777777771"
+    meal_id = "33333333-4444-4555-8666-777777777772"
+    item_id = "33333333-4444-4555-8666-777777777773"
+
+    # Omit exerciseSnapshot and pass foodSnapshot explicitly as null.
+    response = post_sync(
+        client,
+        token,
+        {
+            "workouts": [make_bundle(workout_id, updated=10, entry_id=entry_id)],
+            "foodItems": [
+                {
+                    "id": food_id,
+                    "name": "Овсянка",
+                    "defaultUnit": "g",
+                    "calories": 370,
+                    "protein": 13,
+                    "fat": 7,
+                    "carbs": 60,
+                    "isActive": True,
+                    "createdAt": 100,
+                    "updatedAt": 100,
+                }
+            ],
+            "meals": [
+                {
+                    "meal": {
+                        "id": meal_id,
+                        "date": "2026-12-05",
+                        "mealType": "breakfast",
+                        "createdAt": 100,
+                        "updatedAt": 100,
+                    },
+                    "items": [
+                        {
+                            "id": item_id,
+                            "foodItemId": food_id,
+                            "position": 1,
+                            "amount": 100,
+                            "unit": "g",
+                            "foodSnapshot": None,
+                            "createdAt": 100,
+                            "updatedAt": 100,
+                        }
+                    ],
+                }
+            ],
+        },
+    )
+    assert response.status_code == 200, response.content
+    state = response.json()
+    entry = find_workout(state, workout_id)["exercises"][0]
+    derived_exercise = entry["exerciseSnapshot"]
+    assert derived_exercise["id"] == "ds-0025"
+    assert derived_exercise["name"] == "barbell bench press"
+    assert derived_exercise["nameRu"] == "Жим штанги лёжа"
+    assert derived_exercise["category"] == "chest"
+    assert derived_exercise["equipment"] == "barbell"
+    assert derived_exercise["target"] == "pectorals"
+    assert (
+        derived_exercise["muscleGroup"]
+        == entry["exercise"]["primary_muscle_group"]["id"]
+    )
+    assert derived_exercise["secondaryMuscles"] == [
+        group["id"] for group in entry["exercise"]["secondary_muscle_groups"]
+    ]
+    assert "barbell bench press" in derived_exercise["searchText"]
+    assert entry["exercise"]["id"] == "ds-0025"
+
+    item = find_meal(state, meal_id)["items"][0]
+    derived_food = item["foodSnapshot"]
+    assert derived_food == {
+        "id": food_id,
+        "name": "Овсянка",
+        "normalizedName": "овсянка",
+        "defaultUnit": "g",
+        "calories": 370.0,
+        "protein": 13.0,
+        "fat": 7.0,
+        "carbs": 60.0,
+    }
+    assert item["foodItem"]["name"] == "Овсянка"
+
+    # Derived snapshots are persisted for new sync rows.
+    stored_entry = training_services.WorkoutExercise.objects.get(pk=entry_id)
+    assert stored_entry.snapshot == derived_exercise
+    stored_item = nutrition_services.MealItem.objects.get(pk=item_id)
+    assert stored_item.snapshot == derived_food
+
+    # Rows whose snapshot is still null fall back to the current catalog on GET.
+    training_services.WorkoutExercise.objects.filter(pk=entry_id).update(snapshot=None)
+    nutrition_services.MealItem.objects.filter(pk=item_id).update(snapshot=None)
+    training_services.Exercise.objects.filter(id="ds-0025").update(
+        name_en="Renamed bench", name_ru="Новый жим"
+    )
+    nutrition_services.update_food_item(
+        user, food_id, {"name": "Овсянка новая", "calories": 380}
+    )
+    pulled = get_sync(client, token).json()
+    fallback_entry = find_workout(pulled, workout_id)["exercises"][0]
+    assert fallback_entry["exerciseSnapshot"]["name"] == "Renamed bench"
+    assert fallback_entry["exerciseSnapshot"]["nameRu"] == "Новый жим"
+    fallback_item = find_meal(pulled, meal_id)["items"][0]
+    assert fallback_item["foodSnapshot"]["name"] == "Овсянка новая"
+    assert fallback_item["foodSnapshot"]["calories"] == 380.0
+
+
+def test_sync_rejects_invalid_snapshot_types(monkeypatch, seeded):
+    user = make_user("snapshot-invalid@example.com")
+    token = patch_auth(monkeypatch, user)
+    client = Client()
+
+    for bad in ("bad", 123, ["id"], True):
+        bundle = make_bundle("invalid-snapshot-workout", updated=10)
+        bundle["exercises"][0]["exerciseSnapshot"] = bad
+        response = post_sync(
+            client,
+            token,
+            {"workouts": [bundle]},
+        )
+        assert response.status_code == 400, (bad, response.content)
+        body = response.json()
+        assert body["error"]["code"] == "INVALID_INPUT"
+        assert "exerciseSnapshot" in body["error"]["message"]
+
+        response = post_sync(
+            client,
+            token,
+            {
+                "workouts": [],
+                "meals": [
+                    {
+                        "meal": {
+                            "id": "invalid-snapshot-meal",
+                            "date": "2026-12-05",
+                            "mealType": "lunch",
+                            "createdAt": 1,
+                            "updatedAt": 1,
+                        },
+                        "items": [
+                            {
+                                "id": "invalid-snapshot-item",
+                                "foodItemId": "missing",
+                                "position": 1,
+                                "amount": 100,
+                                "unit": "g",
+                                "foodSnapshot": bad,
+                                "createdAt": 1,
+                                "updatedAt": 1,
+                            }
+                        ],
+                    }
+                ],
+            },
+        )
+        assert response.status_code == 400, (bad, response.content)
+        body = response.json()
+        assert body["error"]["code"] == "INVALID_INPUT"
+        assert "foodSnapshot" in body["error"]["message"]
+
+    # Direct nutrition sync validation also rejects non-object snapshots.
+    with pytest.raises(ToolError) as exc:
+        nutrition_services.apply_sync_nutrition(
+            user,
+            {
+                "meals": [
+                    {
+                        "meal": {
+                            "id": "direct-invalid-meal",
+                            "date": "2026-12-05",
+                            "mealType": "lunch",
+                        },
+                        "items": [
+                            {
+                                "id": "direct-invalid-item",
+                                "foodItemId": "missing",
+                                "amount": 100,
+                                "unit": "g",
+                                "foodSnapshot": "bad",
+                            }
+                        ],
+                    }
+                ]
+            },
+        )
+    assert exc.value.code == "INVALID_INPUT"
+    assert "foodSnapshot" in exc.value.message
+
+    assert get_sync(client, token).json()["workouts"] == []
+    assert get_sync(client, token).json()["meals"] == []

@@ -72,6 +72,7 @@ INSTALLED_APPS = [
     "apps.training",
     "apps.nutrition",
     "apps.sync_api",
+    "apps.catalog_api",
     "apps.mcp_api",
     "apps.web",
 ]

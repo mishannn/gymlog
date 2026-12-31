@@ -7,5 +7,6 @@ urlpatterns = [
     path("", include("apps.accounts.urls")),
     path("", include("apps.oauth.urls")),
     path("", include("apps.sync_api.urls")),
+    path("", include("apps.catalog_api.urls")),
     path("", include("apps.mcp_api.urls")),
 ]
