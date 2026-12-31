@@ -136,8 +136,12 @@ function installHooks() {
     if (!applying) markMealDirty(obj.mealId);
   });
 
-  db.foodItems.hook('creating', (_primKey, obj) => markFoodItemDirty(obj.id));
-  db.foodItems.hook('updating', (_mods, primKey) => markFoodItemDirty(String(primKey)));
+  db.foodItems.hook('creating', (_primKey, obj) => {
+    if (obj.scope !== 'common') markFoodItemDirty(obj.id);
+  });
+  db.foodItems.hook('updating', (_mods, primKey, obj) => {
+    if (!applying && obj.scope !== 'common') markFoodItemDirty(String(primKey));
+  });
 }
 
 installHooks();
@@ -305,7 +309,7 @@ async function collectChanges(initial: boolean, lastSyncedAt: number): Promise<C
     db.workoutExercises.toArray(),
     db.sets.toArray(),
     db.exercises.where('source').equals('custom').toArray(),
-    db.foodItems.toArray(),
+    db.foodItems.filter((item) => item.scope !== 'common').toArray(),
     db.meals.toArray(),
     db.mealItems.toArray(),
   ]);
@@ -423,6 +427,7 @@ function buildMealInputs(
           position: item.position,
           amount: item.amount,
           unit: item.unit,
+          foodSnapshot: item.foodSnapshot ?? null,
           createdAt: item.createdAt,
           updatedAt: item.updatedAt,
         })),
@@ -475,6 +480,7 @@ function buildWorkoutInputs(
           id: entry.id,
           exerciseId: entry.exerciseId,
           position: entry.position,
+          exerciseSnapshot: entry.exerciseSnapshot ?? null,
           sets: (setsByWorkoutExercise.get(`${workout.id}\u0000${entry.exerciseId}`) ?? [])
             .sort((a, b) => a.position - b.position)
             .map((set) => ({
@@ -520,7 +526,11 @@ async function hasLocalChangesSinceMeal(mealId: string, since: number) {
   return Boolean(item);
 }
 
-async function applyUnion(response: SyncResponse, requestStart: number) {
+async function applyUnion(
+  response: SyncResponse,
+  requestStart: number,
+  ownerId: string | undefined,
+) {
   const tombstones = await readTombstones();
   const deletedWorkouts = new Set(tombstones.workouts);
   const deletedSets = new Set(tombstones.sets);
@@ -564,6 +574,7 @@ async function applyUnion(response: SyncResponse, requestStart: number) {
           workoutId: id,
           exerciseId: entry.exerciseId,
           position: entry.position,
+          exerciseSnapshot: entry.exerciseSnapshot ?? undefined,
           createdAt: remote.workout.createdAt,
           updatedAt: remote.workout.updatedAt,
         }));
@@ -603,6 +614,8 @@ async function applyUnion(response: SyncResponse, requestStart: number) {
         normalizedName: remote.normalizedName || normalizeFoodName(remote.name),
         defaultUnit,
         ...remoteFoodNutrients(remote),
+        scope: 'personal',
+        syncOwner: ownerId,
         isActive: remote.isActive,
         createdAt: remote.createdAt,
         updatedAt: remote.updatedAt,
@@ -610,7 +623,7 @@ async function applyUnion(response: SyncResponse, requestStart: number) {
     }
     // Two offline devices may create the same food under different ids.
     // The server chooses one canonical row and remaps meal items to it.
-    const localFoods = await db.foodItems.toArray();
+    const localFoods = (await db.foodItems.toArray()).filter((item) => item.scope !== 'common');
     const duplicateIds = localFoods
       .filter(
         (item) =>
@@ -656,6 +669,7 @@ async function applyUnion(response: SyncResponse, requestStart: number) {
             position: item.position,
             amount: item.amount,
             unit: (isFoodUnit(item.unit) ? item.unit : 'g') as FoodUnit,
+            foodSnapshot: item.foodSnapshot ?? undefined,
             createdAt: item.createdAt,
             updatedAt: item.updatedAt,
           }));
@@ -672,6 +686,8 @@ async function applyUnion(response: SyncResponse, requestStart: number) {
         id: remote.id,
         datasetId: remote.datasetId,
         source: 'custom',
+        scope: 'personal',
+        syncOwner: ownerId,
         name: remote.name,
         nameRu: remote.nameRu,
         aliasRu: remote.aliasRu,
@@ -791,7 +807,7 @@ async function doPush() {
     ) {
       throw new Error(t('sync.error.nutritionUnsupported'));
     }
-    if (response) await applyUnion(response, requestStart);
+    if (response) await applyUnion(response, requestStart, session.user.id);
     // The request start is the watermark: anything edited after it stays dirty
     // for the next push, even if it happened while the response was in flight.
     await writeLastSyncedAt(requestStart);
@@ -904,7 +920,7 @@ export async function discardLocalSyncedData() {
       await db.exercises.where('source').equals('custom').delete();
       await db.mealItems.clear();
       await db.meals.clear();
-      await db.foodItems.clear();
+      await db.foodItems.filter((item) => item.scope !== 'common').delete();
     },
   );
   tombstoneCache = { workouts: [], sets: [], exercises: [], meals: [], mealItems: [] };
@@ -915,7 +931,7 @@ export async function discardLocalSyncedData() {
   dirtyMealIds.clear();
   dirtyFoodItemIds.clear();
   await writeOwner(session.user.id);
-  await applyUnion(response, requestStart);
+  await applyUnion(response, requestStart, session.user.id);
   await writeLastSyncedAt(requestStart);
   await requestPush();
 }

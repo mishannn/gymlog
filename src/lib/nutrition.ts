@@ -248,14 +248,18 @@ export type MealNutritionSummary = Record<FoodNutrientKey, MealNutrientSummary>;
 export type MealCaloriesSummary = MealNutrientSummary;
 
 export function summarizeMealNutrition(
-  items: ReadonlyArray<Pick<MealItem, 'foodItemId' | 'amount' | 'unit'>>,
+  items: ReadonlyArray<
+    Pick<MealItem, 'foodItemId' | 'amount' | 'unit'> & {
+      foodSnapshot?: Pick<FoodItem, FoodNutrientKey | 'defaultUnit'>;
+    }
+  >,
   foods: ReadonlyMap<string, Pick<FoodItem, FoodNutrientKey | 'defaultUnit'>>,
 ): MealNutritionSummary {
   const totals: Record<FoodNutrientKey, number> = { calories: 0, protein: 0, fat: 0, carbs: 0 };
   const known: Record<FoodNutrientKey, number> = { calories: 0, protein: 0, fat: 0, carbs: 0 };
   const unknown: Record<FoodNutrientKey, number> = { calories: 0, protein: 0, fat: 0, carbs: 0 };
   for (const item of items) {
-    const food = foods.get(item.foodItemId);
+    const food = item.foodSnapshot ?? foods.get(item.foodItemId);
     for (const key of FOOD_NUTRIENT_KEYS) {
       const value = mealItemNutrient(food, item.amount, item.unit, key);
       if (value === null) unknown[key] += 1;

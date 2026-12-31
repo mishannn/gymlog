@@ -1,5 +1,4 @@
 import Dexie, { type Table } from 'dexie';
-import { getAlias, buildSearchText } from './aliases';
 import type {
   AppSetting,
   Exercise,
@@ -76,88 +75,59 @@ class GymlogDB extends Dexie {
       meta: 'key',
       settings: 'key',
     });
+    this.version(5)
+      .stores({
+        exercises: 'id, datasetId, source, scope, name, nameRu, category, equipment, updatedAt',
+        workouts: 'id, date, updatedAt',
+        workoutExercises: 'id, workoutId, [workoutId+position], updatedAt',
+        sets: 'id, workoutId, exerciseId, [workoutId+exerciseId], updatedAt',
+        foodItems: 'id, normalizedName, scope, isActive, updatedAt',
+        meals: 'id, date, updatedAt',
+        mealItems: 'id, mealId, foodItemId, [mealId+position], updatedAt',
+        meta: 'key',
+        settings: 'key',
+      })
+      .upgrade(async (transaction) => {
+        const ownerRecord = await transaction.table<AppSetting>('settings').get('sync.ownerId');
+        const owner = typeof ownerRecord?.value === 'string' ? ownerRecord.value : undefined;
+        await transaction
+          .table<FoodItem>('foodItems')
+          .toCollection()
+          .modify((item) => {
+            item.scope = item.scope ?? 'personal';
+            if (owner && !item.syncOwner) item.syncOwner = owner;
+          });
+        await transaction
+          .table<Exercise>('exercises')
+          .toCollection()
+          .modify((exercise) => {
+            exercise.scope = exercise.scope ?? (exercise.source === 'dataset' ? 'common' : 'personal');
+            if (owner && exercise.source === 'custom' && !exercise.syncOwner) {
+              exercise.syncOwner = owner;
+            }
+          });
+      });
   }
 }
 
 export const db = new GymlogDB();
 
-const SEED_VERSION = 3;
-const DATASET_URL = `${import.meta.env.BASE_URL}data/exercises.json`;
-
-interface RawExercise {
-  id: string;
-  name: string;
-  name_ru?: string;
-  category: string;
-  equipment: string;
-  target: string;
-  muscle_group: string;
-  secondary_muscles: string[];
-  steps_en?: string[];
-  steps_ru: string[];
-  image: string;
-  gif: string;
-  attribution: string;
-}
-
 let seedPromise: Promise<void> | null = null;
 
+/**
+ * Opens the local database and runs pending IndexedDB migrations. The catalog
+ * itself is a synchronized replica: it is fetched separately and never seeded
+ * from a bundled dataset.
+ */
 export function ensureSeeded() {
-  seedPromise ??= seedExercises().catch((error) => {
-    seedPromise = null;
-    throw error;
-  });
+  seedPromise ??= db
+    .open()
+    .then(() => undefined)
+    .catch((error) => {
+      seedPromise = null;
+      throw error;
+    });
   return seedPromise;
-}
-
-async function seedExercises() {
-  const seedVersion = await db.meta.get('seedVersion');
-  const count = await db.exercises.count();
-  if (seedVersion?.value === SEED_VERSION && count > 1000) return;
-
-  const response = await fetch(DATASET_URL);
-  if (!response.ok) {
-    throw new Error(`Could not load the exercise catalog (${response.status})`);
-  }
-  const raw = (await response.json()) as RawExercise[];
-
-  const existing = await db.exercises.where('source').equals('dataset').toArray();
-  const existingById = new Map(existing.map((exercise) => [exercise.id, exercise]));
-  const now = Date.now();
-
-  const records: Exercise[] = raw.map((item) => {
-    const id = `ds-${item.id}`;
-    const aliasRu = getAlias(item.name);
-    const nameRu = item.name_ru;
-    const previous = existingById.get(id);
-    return {
-      id,
-      datasetId: item.id,
-      source: 'dataset',
-      name: item.name,
-      nameRu,
-      aliasRu,
-      category: item.category,
-      equipment: item.equipment,
-      target: item.target,
-      muscleGroup: item.muscle_group,
-      secondaryMuscles: item.secondary_muscles ?? [],
-      instructionStepsEn: item.steps_en ?? [],
-      instructionStepsRu: item.steps_ru ?? [],
-      imagePath: item.image,
-      gifPath: item.gif,
-      attribution: item.attribution,
-      isActive: previous ? previous.isActive : true,
-      searchText: buildSearchText(item.name, nameRu, aliasRu),
-      createdAt: previous?.createdAt ?? now,
-      updatedAt: now,
-    };
-  });
-
-  await db.transaction('rw', db.exercises, db.meta, async () => {
-    await db.exercises.bulkPut(records);
-    await db.meta.put({ key: 'seedVersion', value: SEED_VERSION });
-  });
 }
 
 export async function clearAllData() {

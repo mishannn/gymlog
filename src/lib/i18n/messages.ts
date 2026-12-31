@@ -10,8 +10,8 @@ export type Message = string | PluralMessage;
 export const en = {
   'app.title': 'Gymlog — training and nutrition journal',
   'app.description': 'Gymlog is a workout and meal journal: exercises, sets, meals, and progress.',
-  'app.splash': 'Loading the exercise catalog…',
-  'app.loadErrorTitle': "Couldn't load the catalog",
+  'app.splash': 'Loading data…',
+  'app.loadErrorTitle': "Couldn't load the app data",
   'app.loadErrorUnknown': 'Unknown error',
   'app.retry': 'Try again',
   'app.notFound': 'Page not found',
@@ -962,6 +962,16 @@ export const en = {
 
   'sync.error.nutritionUnsupported':
     'The server does not support nutrition sync yet. Update the backend; local meals are kept.',
+
+  'catalog.commonBadge': 'Common',
+  'catalog.personalBadge': 'Personal',
+  'catalog.localBadge': 'On device',
+  'catalog.emptyTitle': 'No exercises yet',
+  'catalog.emptyDescription':
+    'Connect to the internet to load the common catalog, or add your own exercise.',
+  'catalog.addCustom': 'Add exercise',
+  'foods.commonBadge': 'Common',
+  'foods.localBadge': 'On device',
 } as const satisfies Record<string, Message>;
 
 export type MessageKey = keyof typeof en;
@@ -970,8 +980,8 @@ const ru: Record<MessageKey, Message> = {
   'app.title': 'Gymlog — дневник тренировок и питания',
   'app.description':
     'Gymlog — дневник тренировок и питания: упражнения, подходы, приёмы пищи и прогресс.',
-  'app.splash': 'Загружаем каталог упражнений…',
-  'app.loadErrorTitle': 'Не удалось загрузить каталог',
+  'app.splash': 'Загружаем данные…',
+  'app.loadErrorTitle': 'Не удалось загрузить данные приложения',
   'app.loadErrorUnknown': 'Неизвестная ошибка',
   'app.retry': 'Попробовать снова',
   'app.notFound': 'Страница не найдена',
@@ -1955,6 +1965,16 @@ const ru: Record<MessageKey, Message> = {
 
   'sync.error.nutritionUnsupported':
     'Сервер пока не поддерживает синхронизацию питания. Обновите backend; локальные приёмы сохранены.',
+
+  'catalog.commonBadge': 'Общее',
+  'catalog.personalBadge': 'Личное',
+  'catalog.localBadge': 'На устройстве',
+  'catalog.emptyTitle': 'Упражнений пока нет',
+  'catalog.emptyDescription':
+    'Подключитесь к интернету, чтобы загрузить общий справочник, или добавьте своё упражнение.',
+  'catalog.addCustom': 'Добавить упражнение',
+  'foods.commonBadge': 'Общее',
+  'foods.localBadge': 'На устройстве',
 };
 
 export const messages = { en, ru } as const;

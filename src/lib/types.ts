@@ -31,6 +31,10 @@ export interface Exercise {
   id: string;
   datasetId?: string;
   source: ExerciseSource;
+  /** Common records are a one-way replica of the server catalog. */
+  scope?: 'common' | 'personal';
+  /** Account that owns a synchronized personal record. */
+  syncOwner?: string;
   name: string;
   nameRu?: string;
   aliasRu?: string;
@@ -63,11 +67,26 @@ export interface Workout {
   updatedAt: number;
 }
 
+export interface ExerciseSnapshot {
+  id: string;
+  name: string;
+  nameRu?: string;
+  aliasRu?: string;
+  category: string;
+  equipment: string;
+  target: string;
+  muscleGroup?: string;
+  secondaryMuscles: string[];
+  searchText?: string;
+}
+
 export interface WorkoutExercise {
   id: string;
   workoutId: string;
   exerciseId: string;
   position: number;
+  /** Name and classification captured when the exercise was added. */
+  exerciseSnapshot?: ExerciseSnapshot;
   createdAt: number;
   updatedAt: number;
 }
@@ -121,9 +140,20 @@ export interface FoodItem extends FoodNutrients {
   name: string;
   normalizedName: string;
   defaultUnit: FoodUnit;
+  /** Common records are read-only replicas; personal records sync both ways. */
+  scope?: 'common' | 'personal';
+  /** Account that owns a synchronized personal record. */
+  syncOwner?: string;
   isActive: boolean;
   createdAt: number;
   updatedAt: number;
+}
+
+export interface FoodSnapshot extends FoodNutrients {
+  id: string;
+  name: string;
+  normalizedName: string;
+  defaultUnit: FoodUnit;
 }
 
 export interface Meal {
@@ -145,6 +175,8 @@ export interface MealItem {
   position: number;
   amount: number;
   unit: FoodUnit;
+  /** Food values captured when the item was added, so history stays stable. */
+  foodSnapshot?: FoodSnapshot;
   createdAt: number;
   updatedAt: number;
 }

@@ -2,8 +2,10 @@ import { db } from './db';
 import { buildSearchText } from './aliases';
 import type {
   Exercise,
+  ExerciseSnapshot,
   FoodItem,
   FoodNutrients,
+  FoodSnapshot,
   FoodUnit,
   Meal,
   MealItem,
@@ -25,6 +27,34 @@ import {
   normalizeFoodNutrient,
   normalizeFoodName,
 } from './nutrition';
+
+function snapshotExercise(exercise: Exercise): ExerciseSnapshot {
+  return {
+    id: exercise.id,
+    name: exercise.name,
+    nameRu: exercise.nameRu,
+    aliasRu: exercise.aliasRu,
+    category: exercise.category,
+    equipment: exercise.equipment,
+    target: exercise.target,
+    muscleGroup: exercise.muscleGroup,
+    secondaryMuscles: [...exercise.secondaryMuscles],
+    searchText: exercise.searchText,
+  };
+}
+
+function snapshotFood(food: FoodItem): FoodSnapshot {
+  return {
+    id: food.id,
+    name: food.name,
+    normalizedName: food.normalizedName,
+    defaultUnit: food.defaultUnit,
+    calories: food.calories,
+    protein: food.protein,
+    fat: food.fat,
+    carbs: food.carbs,
+  };
+}
 
 export async function createWorkout(date = todayKey()): Promise<string> {
   const now = Date.now();
@@ -60,9 +90,18 @@ export async function updateWorkoutSchedule(
 }
 
 export async function addExerciseToWorkout(workoutId: string, exerciseId: string) {
+  const exercise = await db.exercises.get(exerciseId);
   const entries = await db.workoutExercises.where('workoutId').equals(workoutId).toArray();
   const existing = entries.find((entry) => entry.exerciseId === exerciseId);
-  if (existing) return existing.id;
+  if (existing) {
+    if (!existing.exerciseSnapshot && exercise) {
+      await db.workoutExercises.update(existing.id, {
+        exerciseSnapshot: snapshotExercise(exercise),
+        updatedAt: Date.now(),
+      });
+    }
+    return existing.id;
+  }
 
   const now = Date.now();
   const position = entries.reduce((max, entry) => Math.max(max, entry.position), 0) + 1;
@@ -71,6 +110,7 @@ export async function addExerciseToWorkout(workoutId: string, exerciseId: string
     workoutId,
     exerciseId,
     position,
+    exerciseSnapshot: exercise ? snapshotExercise(exercise) : undefined,
     createdAt: now,
     updatedAt: now,
   };
@@ -152,6 +192,7 @@ export async function createCustomExercise(input: CustomExerciseInput) {
   const exercise: Exercise = {
     id: crypto.randomUUID(),
     source: 'custom',
+    scope: 'personal',
     name,
     nameRu,
     aliasRu,
@@ -267,7 +308,8 @@ function validateAmount(amount: number) {
 
 export async function createFoodItem(input: FoodItemInput) {
   const prepared = validateFoodItemInput(input);
-  const existing = await db.foodItems.where('normalizedName').equals(prepared.normalizedName).first();
+  const existing = (await db.foodItems.where('normalizedName').equals(prepared.normalizedName).toArray())
+    .find((item) => item.scope !== 'common');
   if (existing?.isActive) throw new FoodItemConflictError(existing);
   const now = Date.now();
   if (existing) {
@@ -275,6 +317,7 @@ export async function createFoodItem(input: FoodItemInput) {
     const item: FoodItem = {
       ...existing,
       ...prepared,
+      scope: 'personal',
       isActive: true,
       updatedAt: now,
     };
@@ -284,6 +327,7 @@ export async function createFoodItem(input: FoodItemInput) {
   const item: FoodItem = {
     id: crypto.randomUUID(),
     ...prepared,
+    scope: 'personal',
     isActive: true,
     createdAt: now,
     updatedAt: now,
@@ -294,13 +338,17 @@ export async function createFoodItem(input: FoodItemInput) {
 
 export async function updateFoodItem(id: string, input: FoodItemInput) {
   const current = await db.foodItems.get(id);
-  if (!current || !current.isActive) throw new Error('FOOD_ITEM_NOT_FOUND');
+  if (!current || !current.isActive || current.scope === 'common') {
+    throw new Error('FOOD_ITEM_NOT_FOUND');
+  }
   const prepared = validateFoodItemInput(input);
-  const existing = await db.foodItems.where('normalizedName').equals(prepared.normalizedName).first();
-  if (existing && existing.id !== id) throw new FoodItemConflictError(existing);
+  const existing = (await db.foodItems.where('normalizedName').equals(prepared.normalizedName).toArray())
+    .find((item) => item.id !== id && item.scope !== 'common');
+  if (existing) throw new FoodItemConflictError(existing);
   const next: FoodItem = {
     ...current,
     ...prepared,
+    scope: 'personal',
     updatedAt: Date.now(),
   };
   await db.foodItems.put(next);
@@ -310,6 +358,7 @@ export async function updateFoodItem(id: string, input: FoodItemInput) {
 export async function deleteFoodItem(id: string) {
   const current = await db.foodItems.get(id);
   if (!current) return null;
+  if (current.scope === 'common') throw new Error('COMMON_FOOD_READ_ONLY');
   if (!current.isActive) return current;
   const next: FoodItem = { ...current, isActive: false, updatedAt: Date.now() };
   await db.foodItems.put(next);
@@ -395,7 +444,12 @@ export async function addMealItem(
   const existing = previous.find((item) => item.foodItemId === foodItemId);
   if (existing) {
     const nextAmount = validateAmount(amount);
-    await db.mealItems.update(existing.id, { amount: nextAmount, unit, updatedAt: Date.now() });
+    await db.mealItems.update(existing.id, {
+      amount: nextAmount,
+      unit,
+      ...(existing.foodSnapshot ? {} : { foodSnapshot: snapshotFood(foodItem) }),
+      updatedAt: Date.now(),
+    });
     await db.meals.update(mealId, { updatedAt: Date.now() });
     return { ...existing, amount: nextAmount, unit };
   }
@@ -407,6 +461,7 @@ export async function addMealItem(
     position: previous.reduce((max, entry) => Math.max(max, entry.position), 0) + 1,
     amount: validateAmount(amount),
     unit,
+    foodSnapshot: snapshotFood(foodItem),
     createdAt: now,
     updatedAt: now,
   };
@@ -428,14 +483,15 @@ export async function createFoodItemAndAddToMeal(
       const meal = await db.meals.get(mealId);
       if (!meal) throw new Error('MEAL_NOT_FOUND');
       const now = Date.now();
-      let foodItem = await db.foodItems
+      let foodItem = (await db.foodItems
         .where('normalizedName')
         .equals(prepared.normalizedName)
-        .first();
+        .toArray()).find((item) => item.scope !== 'common');
       if (!foodItem) {
         foodItem = {
           id: crypto.randomUUID(),
           ...prepared,
+          scope: 'personal',
           isActive: true,
           createdAt: now,
           updatedAt: now,
@@ -445,6 +501,7 @@ export async function createFoodItemAndAddToMeal(
         foodItem = {
           ...foodItem,
           ...prepared,
+          scope: 'personal',
           isActive: true,
           updatedAt: now,
         };
@@ -453,7 +510,13 @@ export async function createFoodItemAndAddToMeal(
       const previous = await db.mealItems.where('mealId').equals(mealId).toArray();
       const existing = previous.find((item) => item.foodItemId === foodItem.id);
       if (existing) {
-        const updated = { ...existing, amount, unit: input.defaultUnit, updatedAt: now };
+        const updated = {
+          ...existing,
+          amount,
+          unit: input.defaultUnit,
+          ...(existing.foodSnapshot ? {} : { foodSnapshot: snapshotFood(foodItem) }),
+          updatedAt: now,
+        };
         await db.mealItems.put(updated);
         await db.meals.update(mealId, { updatedAt: now });
         return { foodItem, item: updated, created: false };
@@ -465,6 +528,7 @@ export async function createFoodItemAndAddToMeal(
         position: previous.reduce((max, entry) => Math.max(max, entry.position), 0) + 1,
         amount,
         unit: input.defaultUnit,
+        foodSnapshot: snapshotFood(foodItem),
         createdAt: now,
         updatedAt: now,
       };

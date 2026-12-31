@@ -2,6 +2,7 @@ import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { Dumbbell, RefreshCw } from 'lucide-react';
 import { ensureSeeded } from './lib/db';
+import { startCommonCatalogSync } from './lib/catalog/common';
 import { AppShell } from './components/AppShell';
 import { Toaster } from '@/components/ui/sonner';
 import { Button } from '@/components/ui/button';
@@ -79,7 +80,10 @@ export default function App() {
   const load = useCallback(() => {
     setStatus('loading');
     ensureSeeded()
-      .then(() => setStatus('ready'))
+      .then(() => {
+        startCommonCatalogSync();
+        setStatus('ready');
+      })
       .catch((reason: unknown) => {
         setError(reason instanceof Error ? reason.message : t('app.loadErrorUnknown'));
         setStatus('error');

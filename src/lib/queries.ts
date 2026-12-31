@@ -5,7 +5,9 @@ import { normalizeProfile, PROFILE_KEY } from './profile';
 import { summarizeMealNutrition, type MealNutritionSummary } from './nutrition';
 import type {
   Exercise,
+  ExerciseSnapshot,
   FoodItem,
+  FoodSnapshot,
   Meal,
   MealItem,
   Workout,
@@ -14,6 +16,75 @@ import type {
 } from './types';
 import { startOfWeekKey, todayKey, workoutTimestamp } from './utils';
 import { useI18n } from './i18n';
+
+const AUTH_SETTING_KEY = 'sync.auth';
+
+/** Account currently signed in, or null when the app is in local-only mode. */
+async function currentViewerId(): Promise<string | null> {
+  const record = await db.settings.get(AUTH_SETTING_KEY);
+  const value = record?.value as { user?: { id?: unknown } } | undefined;
+  return typeof value?.user?.id === 'string' && value.user.id ? value.user.id : null;
+}
+
+function isCommonRecord(record: { scope?: string; source?: string }): boolean {
+  return record.scope === 'common' || record.source === 'dataset';
+}
+
+/**
+ * Common records are public. Personal records are visible to their account,
+ * while records created locally without an account stay local drafts.
+ */
+export function canSeeCatalogRecord(
+  record: { scope?: string; source?: string; syncOwner?: string },
+  viewerId: string | null,
+): boolean {
+  if (isCommonRecord(record)) return true;
+  return !record.syncOwner || record.syncOwner === viewerId;
+}
+
+function exerciseFromSnapshot(snapshot: ExerciseSnapshot): Exercise {
+  return {
+    id: snapshot.id,
+    source: 'custom',
+    name: snapshot.name,
+    nameRu: snapshot.nameRu,
+    aliasRu: snapshot.aliasRu,
+    category: snapshot.category,
+    equipment: snapshot.equipment,
+    target: snapshot.target,
+    muscleGroup: snapshot.muscleGroup,
+    secondaryMuscles: snapshot.secondaryMuscles ?? [],
+    instructionStepsEn: [],
+    instructionStepsRu: [],
+    isActive: true,
+    searchText: snapshot.searchText ?? `${snapshot.name} ${snapshot.nameRu ?? ''}`.toLowerCase(),
+    createdAt: 0,
+    updatedAt: 0,
+  };
+}
+
+function foodFromSnapshot(snapshot: FoodSnapshot): FoodItem {
+  return {
+    ...snapshot,
+    scope: 'personal',
+    isActive: true,
+    createdAt: 0,
+    updatedAt: 0,
+  };
+}
+
+function foodForMealItem(item: MealItem, catalog: Map<string, FoodItem>): FoodItem | undefined {
+  if (item.foodSnapshot) return foodFromSnapshot(item.foodSnapshot);
+  return catalog.get(item.foodItemId);
+}
+
+function exerciseForEntry(
+  entry: WorkoutExercise,
+  catalog: Map<string, Exercise>,
+): Exercise | undefined {
+  if (entry.exerciseSnapshot) return exerciseFromSnapshot(entry.exerciseSnapshot);
+  return catalog.get(entry.exerciseId);
+}
 
 export interface WorkoutBundleItem {
   entry: WorkoutExercise;
@@ -44,9 +115,12 @@ export interface ExerciseStats {
 export function useAllExercises() {
   const { locale } = useI18n();
   return useLiveQuery(async () => {
-    const exercises = await db.exercises.toArray();
+    const [exercises, viewerId] = await Promise.all([
+      db.exercises.toArray(),
+      currentViewerId(),
+    ]);
     return exercises
-      .filter((exercise) => exercise.isActive)
+      .filter((exercise) => exercise.isActive && canSeeCatalogRecord(exercise, viewerId))
       .sort((a, b) =>
         exerciseDisplayName(a).localeCompare(
           exerciseDisplayName(b),
@@ -59,20 +133,30 @@ export function useAllExercises() {
 export function useAllExercisesIncludingHidden() {
   const { locale } = useI18n();
   return useLiveQuery(async () => {
-    const exercises = await db.exercises.toArray();
-    return exercises.sort((a, b) =>
-      exerciseDisplayName(a).localeCompare(
-        exerciseDisplayName(b),
-        locale === 'ru' ? 'ru' : 'en',
-      ),
-    );
+    const [exercises, viewerId] = await Promise.all([
+      db.exercises.toArray(),
+      currentViewerId(),
+    ]);
+    return exercises
+      .filter((exercise) => canSeeCatalogRecord(exercise, viewerId))
+      .sort((a, b) =>
+        exerciseDisplayName(a).localeCompare(
+          exerciseDisplayName(b),
+          locale === 'ru' ? 'ru' : 'en',
+        ),
+      );
   }, [locale]);
 }
 
 export function useExerciseById(exerciseId?: string) {
   return useLiveQuery(async () => {
     if (!exerciseId) return null;
-    return (await db.exercises.get(exerciseId)) ?? null;
+    const [exercise, viewerId] = await Promise.all([
+      db.exercises.get(exerciseId),
+      currentViewerId(),
+    ]);
+    if (!exercise || !canSeeCatalogRecord(exercise, viewerId)) return null;
+    return exercise;
   }, [exerciseId]);
 }
 
@@ -92,7 +176,7 @@ export function useWorkoutBundle(workoutId?: string) {
     const sortedEntries = entries.sort((a, b) => a.position - b.position);
     const items: WorkoutBundleItem[] = [];
     for (const entry of sortedEntries) {
-      const exercise = exerciseMap.get(entry.exerciseId);
+      const exercise = exerciseForEntry(entry, exerciseMap);
       if (!exercise) continue;
       items.push({
         entry,
@@ -135,7 +219,7 @@ export function useWorkoutSummaries(limit?: number) {
       const workoutSets = sets.filter((set) => set.workoutId === workout.id);
       const exerciseNames: string[] = [];
       for (const entry of workoutEntries) {
-        const exercise = exerciseMap.get(entry.exerciseId);
+        const exercise = exerciseForEntry(entry, exerciseMap);
         if (!exercise) continue;
         const name = exerciseDisplayName(exercise);
         if (!exerciseNames.includes(name)) exerciseNames.push(name);
@@ -225,8 +309,13 @@ export function useRecentExercises(limit = 6) {
       if (ids.length >= limit) break;
     }
     if (!ids.length) return [] as Exercise[];
-    const exercises = (await db.exercises.bulkGet(ids)).filter(
-      (exercise): exercise is Exercise => Boolean(exercise) && exercise!.isActive,
+    const [rawExercises, viewerId] = await Promise.all([
+      db.exercises.bulkGet(ids),
+      currentViewerId(),
+    ]);
+    const exercises = rawExercises.filter(
+      (exercise): exercise is Exercise =>
+        Boolean(exercise) && exercise!.isActive && canSeeCatalogRecord(exercise!, viewerId),
     );
     const map = new Map(exercises.map((exercise) => [exercise.id, exercise]));
     return ids.map((id) => map.get(id)).filter((exercise): exercise is Exercise => Boolean(exercise));
@@ -274,9 +363,12 @@ export type JournalSummary =
 export function useFoodItems() {
   const { locale } = useI18n();
   return useLiveQuery(async () => {
-    const items = await db.foodItems.toArray();
+    const [items, viewerId] = await Promise.all([
+      db.foodItems.toArray(),
+      currentViewerId(),
+    ]);
     return items
-      .filter((item) => item.isActive)
+      .filter((item) => item.isActive && canSeeCatalogRecord(item, viewerId))
       .sort((a, b) => a.name.localeCompare(b.name, locale === 'ru' ? 'ru' : 'en'));
   }, [locale]);
 }
@@ -307,7 +399,7 @@ export function useMealBundle(mealId?: string) {
       meal,
       items: items
         .map((item) => {
-          const foodItem = map.get(item.foodItemId);
+          const foodItem = foodForMealItem(item, map);
           return foodItem ? { item, foodItem } : null;
         })
         .filter((entry): entry is MealBundleItem => Boolean(entry)),
@@ -339,7 +431,7 @@ export function useMealSummaries(limit?: number) {
         .sort((a, b) => a.position - b.position);
       const foodNames: string[] = [];
       for (const item of mealItems) {
-        const food = foodMap.get(item.foodItemId);
+        const food = foodForMealItem(item, foodMap);
         if (food && !foodNames.includes(food.name)) foodNames.push(food.name);
       }
       return {
@@ -380,7 +472,7 @@ export function useJournalSummaries(limit?: number) {
       const workoutSets = sets.filter((set) => set.workoutId === workout.id);
       const exerciseNames: string[] = [];
       for (const entry of workoutEntries) {
-        const exercise = exerciseMap.get(entry.exerciseId);
+        const exercise = exerciseForEntry(entry, exerciseMap);
         if (!exercise) continue;
         const name = exerciseDisplayName(exercise);
         if (!exerciseNames.includes(name)) exerciseNames.push(name);
@@ -399,7 +491,7 @@ export function useJournalSummaries(limit?: number) {
         .sort((a, b) => a.position - b.position);
       const foodNames: string[] = [];
       for (const item of items) {
-        const food = foodMap.get(item.foodItemId);
+        const food = foodForMealItem(item, foodMap);
         if (food && !foodNames.includes(food.name)) foodNames.push(food.name);
       }
       return {
@@ -441,8 +533,13 @@ export function useRecentFoodItems(limit = 6) {
       if (ids.length >= limit) break;
     }
     if (!ids.length) return [] as FoodItem[];
-    const items = (await db.foodItems.bulkGet(ids)).filter(
-      (item): item is FoodItem => Boolean(item) && item!.isActive,
+    const [rawItems, viewerId] = await Promise.all([
+      db.foodItems.bulkGet(ids),
+      currentViewerId(),
+    ]);
+    const items = rawItems.filter(
+      (item): item is FoodItem =>
+        Boolean(item) && item!.isActive && canSeeCatalogRecord(item!, viewerId),
     );
     const map = new Map(items.map((item) => [item.id, item]));
     return ids
@@ -501,9 +598,25 @@ export function useCoachData() {
       db.sets.toArray(),
     ]);
     const exerciseIds = [...new Set(sets.map((set) => set.exerciseId))];
-    const exercises = (
-      exerciseIds.length ? await db.exercises.bulkGet(exerciseIds) : []
-    ).filter((exercise): exercise is Exercise => Boolean(exercise));
+    if (!exerciseIds.length) return { exercises: [], workouts, sets } as CoachData;
+    const [catalogRows, entries] = await Promise.all([
+      db.exercises.bulkGet(exerciseIds),
+      db.workoutExercises.toArray(),
+    ]);
+    const catalog = new Map(
+      catalogRows.filter((exercise): exercise is Exercise => Boolean(exercise)).map((exercise) => [
+        exercise.id,
+        exercise,
+      ]),
+    );
+    const snapshotByExercise = new Map(
+      entries
+        .filter((entry) => entry.exerciseSnapshot)
+        .map((entry) => [entry.exerciseId, entry.exerciseSnapshot!] as const),
+    );
+    const exercises = exerciseIds
+      .map((id) => catalog.get(id) ?? (snapshotByExercise.has(id) ? exerciseFromSnapshot(snapshotByExercise.get(id)!) : undefined))
+      .filter((exercise): exercise is Exercise => Boolean(exercise));
     return { exercises, workouts, sets } as CoachData;
   }, []);
 }

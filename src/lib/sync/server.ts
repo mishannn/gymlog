@@ -29,6 +29,11 @@ export async function applyServerUrl(input: string): Promise<ServerUrlChangeResu
 
   if (changed) {
     await db.settings.where('key').startsWith('sync.').delete();
+    await db.settings.where('key').startsWith('catalog.').delete();
+    await db.transaction('rw', [db.exercises, db.foodItems], async () => {
+      await db.exercises.where('source').equals('dataset').delete();
+      await db.foodItems.where('scope').equals('common').delete();
+    });
     for (const key of OAUTH_SESSION_KEYS) sessionStorage.removeItem(key);
     resetSyncStatus();
   }

@@ -25,6 +25,7 @@ import {
 } from '../lib/nutrition';
 import type { FoodItem, FoodUnit } from '../lib/types';
 import { useI18n } from '../lib/i18n';
+import { cn } from '../lib/utils';
 import { PageLoading } from '@/components/ui/PageState';
 
 export function FoodCatalogView() {
@@ -91,45 +92,65 @@ export function FoodCatalogView() {
 
       {filtered.length ? (
         <div className="divide-y divide-line/60">
-          {filtered.map((item) => (
-            <div key={item.id} className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => openEdit(item)}
-                className="flex min-w-0 flex-1 items-center gap-3 rounded-xl px-1 py-1.5 text-left transition-colors hover:bg-ink/[0.03] active:bg-ink/5"
-              >
-                <span className="grid h-14 w-14 shrink-0 place-items-center overflow-hidden rounded-xl border border-line bg-panel-2 text-quiet">
-                  <Utensils size={20} />
-                </span>
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate text-[15px] font-semibold text-ink">
-                    {item.name}
-                  </span>
-                  <span className="mt-0.5 block truncate text-xs text-quiet tnum">
-                    {foodNutritionMeta(item)} · {t('foods.uses', { count: usage?.get(item.id) ?? 0 })}
-                  </span>
-                </span>
-              </button>
-              <div className="flex shrink-0 items-center gap-0.5">
+          {filtered.map((item) => {
+            const isCommon = item.scope === 'common';
+            const badge = isCommon
+              ? t('foods.commonBadge')
+              : !item.syncOwner
+                ? t('foods.localBadge')
+                : null;
+            return (
+              <div key={item.id} className="flex items-center gap-2">
                 <button
                   type="button"
-                  onClick={() => openEdit(item)}
-                  aria-label={t('foods.editAria', { name: item.name })}
-                  className="grid h-8 w-8 place-items-center rounded-lg text-quiet transition-colors hover:bg-ink/5 hover:text-ink"
+                  onClick={isCommon ? undefined : () => openEdit(item)}
+                  className={cn(
+                    'flex min-w-0 flex-1 items-center gap-3 rounded-xl px-1 py-1.5 text-left transition-colors',
+                    !isCommon && 'hover:bg-ink/[0.03] active:bg-ink/5',
+                  )}
                 >
-                  <Pencil size={14} />
+                  <span className="grid h-14 w-14 shrink-0 place-items-center overflow-hidden rounded-xl border border-line bg-panel-2 text-quiet">
+                    <Utensils size={20} />
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="flex items-center gap-2">
+                      <span className="truncate text-[15px] font-semibold text-ink">
+                        {item.name}
+                      </span>
+                      {badge ? (
+                        <span className="shrink-0 rounded-full border border-line bg-panel-2 px-1.5 py-0.5 text-[10px] font-medium text-quiet">
+                          {badge}
+                        </span>
+                      ) : null}
+                    </span>
+                    <span className="mt-0.5 block truncate text-xs text-quiet tnum">
+                      {foodNutritionMeta(item)} · {t('foods.uses', { count: usage?.get(item.id) ?? 0 })}
+                    </span>
+                  </span>
                 </button>
-                <button
-                  type="button"
-                  onClick={() => setDeleteTarget(item)}
-                  aria-label={t('foods.deleteAria', { name: item.name })}
-                  className="grid h-8 w-8 place-items-center rounded-lg text-quiet transition-colors hover:bg-danger/10 hover:text-danger"
-                >
-                  <Trash2 size={14} />
-                </button>
+                {!isCommon ? (
+                  <div className="flex shrink-0 items-center gap-0.5">
+                    <button
+                      type="button"
+                      onClick={() => openEdit(item)}
+                      aria-label={t('foods.editAria', { name: item.name })}
+                      className="grid h-8 w-8 place-items-center rounded-lg text-quiet transition-colors hover:bg-ink/5 hover:text-ink"
+                    >
+                      <Pencil size={14} />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setDeleteTarget(item)}
+                      aria-label={t('foods.deleteAria', { name: item.name })}
+                      className="grid h-8 w-8 place-items-center rounded-lg text-quiet transition-colors hover:bg-danger/10 hover:text-danger"
+                    >
+                      <Trash2 size={14} />
+                    </button>
+                  </div>
+                ) : null}
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       ) : normalizedQuery ? (
         <p className="px-2 py-12 text-center text-sm text-quiet">{t('foods.nothingFound')}</p>

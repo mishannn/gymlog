@@ -1,6 +1,7 @@
 import { API_URL, SYNC_CONFIGURED } from './config';
 import { getAccessToken, refreshAccessToken } from './oauth';
 import { t } from '../i18n';
+import type { ExerciseSnapshot, FoodSnapshot } from '../types';
 
 export interface SyncSetInput {
   id: string;
@@ -15,6 +16,7 @@ export interface SyncWorkoutExerciseInput {
   id?: string;
   exerciseId: string;
   position?: number;
+  exerciseSnapshot?: ExerciseSnapshot | null;
   sets: SyncSetInput[];
 }
 
@@ -68,6 +70,7 @@ export interface SyncMealItemInput {
   position?: number;
   amount: number;
   unit: string;
+  foodSnapshot?: FoodSnapshot | null;
   createdAt?: number;
   updatedAt?: number;
 }
@@ -117,6 +120,7 @@ export interface SyncWorkoutOutput {
     exerciseId: string;
     position: number;
     exercise: unknown;
+    exerciseSnapshot?: ExerciseSnapshot | null;
     sets: Array<{
       id: string;
       position: number;
@@ -182,6 +186,7 @@ export interface SyncMealOutput {
     position: number;
     amount: number;
     unit: string;
+    foodSnapshot?: FoodSnapshot | null;
     createdAt: number;
     updatedAt: number;
     deletedAt: number | null;

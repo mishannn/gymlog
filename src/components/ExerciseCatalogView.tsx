@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useNavigationType, useSearchParams } from 'react-router-dom';
-import { ChevronDown, Plus, Search, SlidersHorizontal } from 'lucide-react';
+import { ChevronDown, Dumbbell, Plus, Search, SlidersHorizontal } from 'lucide-react';
 import { useAllExercises } from '../lib/queries';
 import { createWorkoutWithExercise } from '../lib/repo';
 import {
@@ -13,6 +13,8 @@ import type { Exercise } from '../lib/types';
 import { cn } from '../lib/utils';
 import { ExerciseListItem } from './ExerciseListItem';
 import { Input } from '@/components/ui/input';
+import { Button } from '@/components/ui/button';
+import { EmptyState } from '@/components/ui/EmptyState';
 import { PageLoading } from '@/components/ui/PageState';
 import { useI18n } from '../lib/i18n';
 
@@ -192,7 +194,21 @@ export function ExerciseCatalogView() {
         </div>
       </div>
 
-      {visible.length ? (
+      {!exercises.length && !query.trim() && category === 'all' && equipment === 'all' ? (
+        <EmptyState
+          icon={Dumbbell}
+          title={t('catalog.emptyTitle')}
+          description={t('catalog.emptyDescription')}
+          action={
+            <Button asChild>
+              <Link to="/manage">
+                <Plus size={16} />
+                {t('catalog.addCustom')}
+              </Link>
+            </Button>
+          }
+        />
+      ) : visible.length ? (
         <div className="divide-y divide-line/60">
           {visible.map((exercise) => {
             const adding = addingId === exercise.id;
