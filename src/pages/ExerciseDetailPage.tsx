@@ -219,7 +219,25 @@ export function ExerciseDetailPage() {
       </section>
 
       <p className="pb-2 text-[10px] leading-relaxed text-quiet/60">
-        {t('exercise.attribution')}
+        {t('exercise.attributionBefore')}
+        <a
+          href="https://github.com/hasaneyldrm/exercises-dataset"
+          target="_blank"
+          rel="noreferrer"
+          className="underline underline-offset-2 hover:text-ink"
+        >
+          exercises-dataset
+        </a>
+        {t('exercise.attributionBetween')}
+        <a
+          href="https://gymvisual.com/"
+          target="_blank"
+          rel="noreferrer"
+          className="underline underline-offset-2 hover:text-ink"
+        >
+          © Gym visual
+        </a>
+        {t('exercise.attributionAfter')}
       </p>
     </div>
   );

@@ -14,6 +14,7 @@ import {
 } from './repo';
 import type { FoodItem } from './types';
 import { canSeeCatalogRecord } from './queries';
+import { mediaUrl } from './labels';
 
 function response(payload: unknown, ok = true) {
   return Promise.resolve({
@@ -118,6 +119,16 @@ describe('common catalog replica', () => {
     expect(unchanged.status).toBe('unchanged');
     const calledUrl = String(fetchMock.mock.calls.at(-1)?.[0]);
     expect(calledUrl).toContain('knownRevision=r1');
+  });
+
+  it('resolves both absolute server media URLs and legacy relative dataset paths', () => {
+    const absolute =
+      'https://cdn.jsdelivr.net/gh/hasaneyldrm/exercises-dataset@main/videos/0001-2gPfomN.gif';
+    expect(mediaUrl(absolute)).toBe(absolute);
+    expect(mediaUrl('videos/0001-2gPfomN.gif')).toBe(
+      'https://cdn.jsdelivr.net/gh/hasaneyldrm/exercises-dataset@main/videos/0001-2gPfomN.gif',
+    );
+    expect(mediaUrl(undefined)).toBeUndefined();
   });
 
   it('marks common rows missing from the server snapshot as inactive', async () => {

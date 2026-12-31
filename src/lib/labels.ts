@@ -5,7 +5,11 @@ import { getLocale, translateCatalog } from './i18n';
 const MEDIA_BASE = 'https://cdn.jsdelivr.net/gh/hasaneyldrm/exercises-dataset@main/';
 
 export function mediaUrl(path?: string) {
-  return path ? MEDIA_BASE + path : undefined;
+  if (!path) return undefined;
+  // Catalog rows coming from the server already carry an absolute CDN URL;
+  // older locally stored dataset rows keep the relative path.
+  if (/^(?:https?:)?\/\//i.test(path) || path.startsWith('data:')) return path;
+  return MEDIA_BASE + path;
 }
 
 export const CATEGORY_ORDER = [
