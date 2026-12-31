@@ -277,9 +277,6 @@ export const en = {
   'exercise.noInstructions': 'No instructions added yet.',
   'exercise.attribution':
     'Exercise from the open exercises-dataset (data — MIT). Media: © Gym visual.',
-  'exercise.attributionBefore': 'Exercise from the open ',
-  'exercise.attributionBetween': ' (data — MIT). Media: ',
-  'exercise.attributionAfter': '.',
 
   'manage.toCatalog': 'Catalog',
   'manage.counts': 'Custom: {custom} · From dataset: {dataset}',
@@ -1248,9 +1245,6 @@ const ru: Record<MessageKey, Message> = {
   'exercise.noInstructions': 'Инструкция пока не добавлена.',
   'exercise.attribution':
     'Упражнение из открытого exercises-dataset (данные — MIT). Медиа: © Gym visual.',
-  'exercise.attributionBefore': 'Упражнение из открытого ',
-  'exercise.attributionBetween': ' (данные — MIT). Медиа: ',
-  'exercise.attributionAfter': '.',
 
   'manage.toCatalog': 'Каталог',
   'manage.counts': 'Своих: {custom} · Из датасета: {dataset}',

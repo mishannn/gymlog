@@ -29,6 +29,23 @@ import {
 import { formatDate, formatWeight } from '../lib/utils';
 import { useI18n } from '../lib/i18n';
 
+function linkifyAttribution(text: string) {
+  return text.split(/(https?:\/\/[^\s]+)/g).map((part, index) => {
+    if (!/^https?:\/\//i.test(part)) return part;
+    return (
+      <a
+        key={`${index}-${part}`}
+        href={part}
+        target="_blank"
+        rel="noreferrer"
+        className="underline underline-offset-2 hover:text-ink"
+      >
+        {part}
+      </a>
+    );
+  });
+}
+
 export function ExerciseDetailPage() {
   const { t } = useI18n();
   const { id } = useParams<{ id: string }>();
@@ -219,25 +236,9 @@ export function ExerciseDetailPage() {
       </section>
 
       <p className="pb-2 text-[10px] leading-relaxed text-quiet/60">
-        {t('exercise.attributionBefore')}
-        <a
-          href="https://github.com/hasaneyldrm/exercises-dataset"
-          target="_blank"
-          rel="noreferrer"
-          className="underline underline-offset-2 hover:text-ink"
-        >
-          exercises-dataset
-        </a>
-        {t('exercise.attributionBetween')}
-        <a
-          href="https://gymvisual.com/"
-          target="_blank"
-          rel="noreferrer"
-          className="underline underline-offset-2 hover:text-ink"
-        >
-          © Gym visual
-        </a>
-        {t('exercise.attributionAfter')}
+        {exercise.attribution
+          ? linkifyAttribution(exercise.attribution)
+          : t('exercise.attribution')}
       </p>
     </div>
   );
