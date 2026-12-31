@@ -41,6 +41,8 @@ def test_exercise_catalog_is_registered_and_visible_in_admin():
         category_id="chest",
         target_id="pectorals",
         instructions_ru=["Лечь", "Жать"],
+        image_url="https://cdn.jsdelivr.net/gh/hasaneyldrm/exercises-dataset@main/images/test.jpg",
+        media_url="https://cdn.jsdelivr.net/gh/hasaneyldrm/exercises-dataset@main/videos/test.gif",
         is_custom=False,
         is_active=True,
         created_at=1,
@@ -58,10 +60,16 @@ def test_exercise_catalog_is_registered_and_visible_in_admin():
     body = changelist.content.decode()
     assert "Тестовый жим лёжа" in body
     assert "Common" in body
+    assert "Open image" in body
+    assert "Open GIF" in body
 
     change = client.get(reverse("admin:training_exercise_change", args=[exercise.pk]))
     assert change.status_code == 200
-    assert "Тестовый жим лёжа" in change.content.decode()
+    change_body = change.content.decode()
+    assert "Тестовый жим лёжа" in change_body
+    assert 'name="image_url"' in change_body
+    assert 'name="media_url"' in change_body
+    assert 'name="attribution"' in change_body
 
     for model in (MuscleGroup, Equipment, ExerciseCategory, ExerciseTarget):
         assert django_admin.site.is_registered(model)

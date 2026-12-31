@@ -23,6 +23,7 @@ def _exercise_item(row: Exercise, secondary_ids: list[str]) -> dict:
         "secondaryMuscles": secondary_ids,
         "instructionStepsRu": parse_instructions(row.instructions_ru),
         "instructionStepsEn": [],
+        "imagePath": row.image_url or None,
         "gifPath": row.media_url or None,
         "attribution": row.attribution or None,
         "createdAt": row.created_at,

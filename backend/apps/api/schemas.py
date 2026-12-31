@@ -22,6 +22,7 @@ class CommonExercise(Schema):
     secondaryMuscles: list[str]
     instructionStepsRu: list[str]
     instructionStepsEn: list[str]
+    imagePath: str | None
     gifPath: str | None
     attribution: str | None
     createdAt: int

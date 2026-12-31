@@ -108,7 +108,12 @@ class Exercise(models.Model):
         related_name="exercises",
     )
     instructions_ru = models.JSONField(default=list, blank=True)
-    media_url = models.TextField(null=True, blank=True)
+    image_url = models.TextField(
+        null=True, blank=True, verbose_name="Image URL (preview)"
+    )
+    media_url = models.TextField(
+        null=True, blank=True, verbose_name="GIF / video URL"
+    )
     attribution = models.TextField(null=True, blank=True)
     is_custom = models.BooleanField(default=False)
     is_active = models.BooleanField(default=True)

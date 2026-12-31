@@ -165,10 +165,12 @@ def seed_dataset(dataset: list[dict], *, now: int | None = None) -> dict[str, in
             target_value = as_str(raw.get("target"))
             target_id = target_value if target_value else None
 
+            image = as_str(raw.get("image"))
             media = as_str(raw.get("gif"))
             if not media:
-                media = as_str(raw.get("image"))
+                media = image
             media_base = defs.media_base or ""
+            image_url = (media_base + image) if image else None
             media_url = (media_base + media) if media else None
             attribution = as_str(raw.get("attribution"))
             attribution_value = attribution if attribution else None
@@ -188,6 +190,7 @@ def seed_dataset(dataset: list[dict], *, now: int | None = None) -> dict[str, in
                     "category_id": category_id,
                     "target_id": target_id,
                     "instructions_ru": instructions,
+                    "image_url": image_url,
                     "media_url": media_url,
                     "attribution": attribution_value,
                 }
@@ -248,6 +251,7 @@ def seed_dataset(dataset: list[dict], *, now: int | None = None) -> dict[str, in
                         category_id=item["category_id"],
                         target_id=item["target_id"],
                         instructions_ru=item["instructions_ru"],
+                        image_url=item["image_url"],
                         media_url=item["media_url"],
                         attribution=item["attribution"],
                         is_custom=False,
@@ -267,6 +271,7 @@ def seed_dataset(dataset: list[dict], *, now: int | None = None) -> dict[str, in
                 existing.category_id = item["category_id"]
                 existing.target_id = item["target_id"]
                 existing.instructions_ru = item["instructions_ru"]
+                existing.image_url = item["image_url"]
                 existing.media_url = item["media_url"]
                 existing.attribution = item["attribution"]
                 existing.is_custom = False
@@ -290,6 +295,7 @@ def seed_dataset(dataset: list[dict], *, now: int | None = None) -> dict[str, in
                     "category",
                     "target",
                     "instructions_ru",
+                    "image_url",
                     "media_url",
                     "attribution",
                     "is_custom",

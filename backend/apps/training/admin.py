@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from django.contrib import admin
+from django.utils.html import format_html
 
 from .models import (
     Equipment,
@@ -38,6 +39,8 @@ class ExerciseAdmin(admin.ModelAdmin):
         "equipment",
         "category",
         "is_active",
+        "image_link",
+        "gif_link",
         "updated_at",
     )
     list_filter = (
@@ -82,6 +85,7 @@ class ExerciseAdmin(admin.ModelAdmin):
             {
                 "fields": (
                     "instructions_ru",
+                    "image_url",
                     "media_url",
                     "attribution",
                 )
@@ -93,6 +97,24 @@ class ExerciseAdmin(admin.ModelAdmin):
     @admin.display(description="Scope", ordering="owner_id")
     def scope(self, obj: Exercise) -> str:
         return "Common" if obj.owner_id is None else "Personal"
+
+    @admin.display(description="Image")
+    def image_link(self, obj: Exercise):
+        if not obj.image_url:
+            return "—"
+        return format_html(
+            '<a href="{}" target="_blank" rel="noreferrer">Open image</a>',
+            obj.image_url,
+        )
+
+    @admin.display(description="GIF")
+    def gif_link(self, obj: Exercise):
+        if not obj.media_url:
+            return "—"
+        return format_html(
+            '<a href="{}" target="_blank" rel="noreferrer">Open GIF</a>',
+            obj.media_url,
+        )
 
 
 @admin.register(MuscleGroup)

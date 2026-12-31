@@ -158,6 +158,7 @@ def test_anonymous_common_catalog_filters_personal_and_inactive_rows(seeded):
         "secondaryMuscles",
         "instructionStepsRu",
         "instructionStepsEn",
+        "imagePath",
         "gifPath",
         "attribution",
         "createdAt",
@@ -179,6 +180,7 @@ def test_anonymous_common_catalog_filters_personal_and_inactive_rows(seeded):
     )
     assert first["instructionStepsRu"] == ["Лечь", "Подняться"]
     assert first["instructionStepsEn"] == []
+    assert first["imagePath"].endswith("images/0001.jpg")
     assert first["gifPath"].endswith("videos/0001.gif")
     assert first["attribution"] == "test"
     assert isinstance(first["createdAt"], int)
