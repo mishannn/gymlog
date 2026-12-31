@@ -26,7 +26,6 @@ _SYSTEM_APPS = {
     "sessions",
     "messages",
     "staticfiles",
-    "rest_framework",
 }
 
 # Optional service contracts accepted from domain modules.

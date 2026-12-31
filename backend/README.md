@@ -1,7 +1,9 @@
 # Gymlog API (Django)
 
-Django implementation of the Gymlog backend. It preserves the HTTP and MCP
-contracts used by the SPA with a migration-managed database schema.
+Django implementation of the Gymlog backend. Every HTTP/JSON API route, OAuth
+discovery route and the MCP endpoint is exposed through Django Ninja with an
+OpenAPI schema; the API preserves the existing HTTP and MCP contracts used by
+the SPA with a migration-managed database schema.
 
 ## What is included
 
@@ -93,9 +95,11 @@ SQLite and PostgreSQL 17.
 ## URLs
 
 The SPA keeps using the same OAuth, discovery, `/api/sync`, `/mcp`, `/account`
-and sign-in URLs. The retired Go admin panel and its JSON admin API are replaced
-by Django admin at `/admin/`. OAuth discovery and JWKS remain at their existing
-URLs.
+and sign-in URLs. All API, OAuth and MCP routes are Django Ninja operations;
+OpenAPI is available at `/api/openapi.json` and interactive docs at `/api/docs`.
+Server-rendered pages (`/`, `/sign-in`, `/consent`, `/account`) remain regular
+Django views. The retired Go admin panel and its JSON admin API are replaced
+by Django admin at `/admin/`.
 
 ## Deployment
 
